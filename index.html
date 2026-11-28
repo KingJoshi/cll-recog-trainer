@@ -886,6 +886,10 @@
         <span class="solve-modal-label">Session Options</span>
         <div class="session-modal-toggles">
           <label class="solve-toggle-label">
+            <input type="checkbox" id="sessionShowInDropdownCheckbox" checked>
+            <span>Show in session dropdown</span>
+          </label>
+          <label class="solve-toggle-label">
             <input type="checkbox" id="sessionShowCubeCheckbox" checked>
             <span>Show 3D Virtual Cube</span>
           </label>
@@ -915,6 +919,7 @@
       <nav class="settings-nav" role="tablist" aria-label="Settings Categories">
         <button type="button" class="settings-nav-btn active" role="tab" data-settings-tab="general" aria-selected="true"><span class="settings-nav-icon" aria-hidden="true">🖥️</span><span class="settings-nav-label">General &amp; Display</span></button>
         <button type="button" class="settings-nav-btn" role="tab" data-settings-tab="solve" aria-selected="false"><span class="settings-nav-icon" aria-hidden="true">⏱️</span><span class="settings-nav-label">Solve &amp; Timer</span></button>
+        <button type="button" class="settings-nav-btn" role="tab" data-settings-tab="sessions" aria-selected="false"><span class="settings-nav-icon" aria-hidden="true">🗂️</span><span class="settings-nav-label">Sessions</span></button>
         <button type="button" class="settings-nav-btn" role="tab" data-settings-tab="events" aria-selected="false"><span class="settings-nav-icon" aria-hidden="true">🏆</span><span class="settings-nav-label">Events</span></button>
         <button type="button" class="settings-nav-btn" role="tab" data-settings-tab="event-specific" aria-selected="false"><span class="settings-nav-icon" aria-hidden="true">🧩</span><span class="settings-nav-label">Event Settings</span></button>
         <button type="button" class="settings-nav-btn" role="tab" data-settings-tab="colors" aria-selected="false"><span class="settings-nav-icon" aria-hidden="true">🎨</span><span class="settings-nav-label">Theme &amp; Colors</span></button>
@@ -1086,6 +1091,72 @@
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+
+        <!-- Tab: Sessions Management -->
+        <div class="settings-tab-panel" data-settings-panel="sessions" role="tabpanel" hidden>
+          <div class="settings-section">
+            <div class="settings-section-head settings-events-head">
+              <div>
+                <h4 class="settings-section-title">🗂️ Sessions &amp; Dropdown Visibility</h4>
+                <span class="settings-section-desc">Ordered most recently used first. Choose which sessions appear in your dropdown, or create, rename, and edit session options.</span>
+              </div>
+              <div class="settings-events-actions">
+                <button type="button" id="settingsNewSessionBtn" class="btn btn-xs btn-primary">+ New Session</button>
+                <button type="button" id="settingsSessionsShowAllBtn" class="btn btn-xs">Show All</button>
+                <button type="button" id="settingsSessionsHideEmptyBtn" class="btn btn-xs">Hide Empty</button>
+              </div>
+            </div>
+
+            <div class="settings-sessions-toolbar">
+              <label class="settings-sessions-filter-label" for="settingsSessionsPuzzleFilter">
+                <span>Puzzle:</span>
+                <select id="settingsSessionsPuzzleFilter" class="sim-select" aria-label="Filter sessions by puzzle"></select>
+              </label>
+              <span id="settingsSessionsCountHint" class="settings-section-desc"></span>
+            </div>
+
+            <div id="settingsSessionEditor" class="settings-session-editor" hidden>
+              <div class="settings-session-editor-head">
+                <strong id="settingsSessionEditorTitle">Edit Session</strong>
+              </div>
+              <div class="settings-session-editor-grid">
+                <label class="settings-session-field">
+                  <span>Session Name</span>
+                  <input type="text" id="settingsSessionNameInput" class="session-text-input" maxlength="40" placeholder="Session name">
+                </label>
+                <label class="settings-session-field">
+                  <span>Puzzle</span>
+                  <select id="settingsSessionPuzzleSelect" class="sim-select"></select>
+                </label>
+                <label class="settings-session-field">
+                  <span>Default Solve Target</span>
+                  <select id="settingsSessionTargetSelect" class="sim-select"></select>
+                </label>
+              </div>
+              <div class="settings-toggles-list" style="margin-top: 8px;">
+                <label class="solve-toggle-label">
+                  <input type="checkbox" id="settingsSessionVisibleCb" checked>
+                  <span>Show in Solve session dropdown</span>
+                </label>
+                <label class="solve-toggle-label">
+                  <input type="checkbox" id="settingsSessionShowCubeCb" checked>
+                  <span>Show 3D Virtual Cube (per-session option)</span>
+                </label>
+                <label class="solve-toggle-label">
+                  <input type="checkbox" id="settingsSessionInspectionCb" checked>
+                  <span>15s WCA Inspection (per-session option)</span>
+                </label>
+              </div>
+              <p id="settingsSessionEditorScopeHint" class="hint" style="margin: 4px 0 0; font-size: 0.78rem;"></p>
+              <div class="settings-session-editor-actions">
+                <button type="button" id="settingsSessionSaveBtn" class="btn btn-xs btn-primary">Save Session</button>
+                <button type="button" id="settingsSessionCancelBtn" class="btn btn-xs">Cancel</button>
+              </div>
+            </div>
+
+            <div id="settingsSessionsList" class="settings-sessions-list"></div>
           </div>
         </div>
 

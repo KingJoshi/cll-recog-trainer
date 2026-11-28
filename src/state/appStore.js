@@ -645,11 +645,22 @@ export class AppStore {
   setSolves(nextSolves) {
     const sess = this.getActiveSession();
     sess.solves = nextSolves;
+    sess.lastUsedAt = Date.now();
     this.saveSessions({ silent: true });
     if (!isIndexedDbAvailable()) {
       writeStorageJSON(STORAGE_KEYS.SOLVES, Array.isArray(nextSolves) ? nextSolves.slice(-200) : []);
     }
     this._emitPersist("solves", { sessionId: sess.id });
+  }
+
+  setSessionDropdownVisible(sessId, visible) {
+    const sess = this.state.sessions.find(s => s.id === sessId);
+    if (!sess) return false;
+    sess.hiddenFromDropdown = !visible;
+    sess.updatedAt = Date.now();
+    this.saveSessions();
+    this.notify("sessions", { sessionId: sessId, hiddenFromDropdown: sess.hiddenFromDropdown });
+    return true;
   }
 
   saveSessions({ silent = false } = {}) {
@@ -686,6 +697,7 @@ export class AppStore {
       s.sessions.push(result.session);
     }
     const sess = result.session;
+    sess.lastUsedAt = Date.now();
     s.activeSessionId = sess.id;
     s.solveTarget = target;
     this.syncEffectiveSolveOptions();

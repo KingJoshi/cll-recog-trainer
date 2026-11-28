@@ -2,6 +2,7 @@
 
 import { getSolveTargetsForPuzzle } from '../../data/algRegistry.js';
 import { isBetaTrack, isTrackEnabled } from '../../state/appStore.js';
+import { getDropdownSessionsForPuzzle } from '../../state/sessionStore.js';
 import { escapeHtml } from '../../services/htmlUtils.js';
 import { recordTombstone } from '../../services/syncStorage.js';
 import { showToast } from '../../ui/toastService.js';
@@ -19,6 +20,7 @@ export function createSessionModalController({
   const defaultTarget = typeof document !== "undefined" ? document.getElementById("sessionDefaultTarget") : null;
   const showCubeCheckbox = typeof document !== "undefined" ? document.getElementById("sessionShowCubeCheckbox") : null;
   const inspectionCheckbox = typeof document !== "undefined" ? document.getElementById("sessionInspectionCheckbox") : null;
+  const showInDropdownCheckbox = typeof document !== "undefined" ? document.getElementById("sessionShowInDropdownCheckbox") : null;
   const optionsScopeHint = typeof document !== "undefined" ? document.getElementById("sessionOptionsScopeHint") : null;
   const closeBtn = typeof document !== "undefined" ? document.getElementById("sessionModalCloseBtn") : null;
   const cancelBtn = typeof document !== "undefined" ? document.getElementById("sessionModalCancelBtn") : null;
@@ -34,9 +36,9 @@ export function createSessionModalController({
 
   function populateSessionSelect() {
     const s = appStore.state;
-    const matching = s.sessions.filter(sess => (sess.puzzle || "222") === s.currentPuzzle);
+    const ordered = getDropdownSessionsForPuzzle(s.sessions, s.currentPuzzle, s.activeSessionId);
     if (solveSessionSelect) {
-      solveSessionSelect.innerHTML = matching.map(sess =>
+      solveSessionSelect.innerHTML = ordered.map(sess =>
         `<option value="${sess.id}" ${sess.id === s.activeSessionId ? "selected" : ""}>${escapeHtml(sess.name)} (${sess.solves ? sess.solves.length : 0})</option>`
       ).join("");
     }
@@ -86,6 +88,7 @@ export function createSessionModalController({
       if (nameInput) nameInput.value = current.name;
       if (showCubeCheckbox) showCubeCheckbox.checked = current.showCube ?? defaultShowCube;
       if (inspectionCheckbox) inspectionCheckbox.checked = current.inspection ?? defaultInspection;
+      if (showInDropdownCheckbox) showInDropdownCheckbox.checked = !current.hiddenFromDropdown;
     } else {
       const pName = s.currentPuzzle === "222" ? "2x2" : s.currentPuzzle === "333oh" ? "3x3 OH" : s.currentPuzzle === "333" ? "3x3" : s.currentPuzzle === "444" ? "4x4" : "5x5";
       if (titleEl) titleEl.textContent = `New ${pName} Session`;
@@ -93,6 +96,7 @@ export function createSessionModalController({
       if (nameInput) nameInput.value = `${s.currentPuzzle === "222" ? "Session" : `${pName} Session`} ${matching.length + 1}`;
       if (showCubeCheckbox) showCubeCheckbox.checked = defaultShowCube;
       if (inspectionCheckbox) inspectionCheckbox.checked = defaultInspection;
+      if (showInDropdownCheckbox) showInDropdownCheckbox.checked = true;
     }
 
     modalManager.open(modal, { initialFocus: nameInput });
@@ -108,6 +112,7 @@ export function createSessionModalController({
     if (!s.sessions.some(sess => sess.id === sessId)) return;
     s.activeSessionId = sessId;
     const sess = appStore.getActiveSession();
+    if (sess) sess.lastUsedAt = Date.now();
     s.solveTarget = sess.target || "full";
     appStore.syncEffectiveSolveOptions?.();
     const solves = sess.solves || [];
@@ -161,6 +166,8 @@ export function createSessionModalController({
     const defaultInspection = Boolean(s.globalSolveInspection ?? s.solveInspection ?? true);
     const showCube = showCubeCheckbox ? showCubeCheckbox.checked : defaultShowCube;
     const inspection = inspectionCheckbox ? inspectionCheckbox.checked : defaultInspection;
+    const hiddenFromDropdown = showInDropdownCheckbox ? !showInDropdownCheckbox.checked : false;
+    const now = Date.now();
 
     if (sessionModalMode === "edit" || sessionModalMode === "rename") {
       const sess = appStore.getActiveSession();
@@ -168,9 +175,11 @@ export function createSessionModalController({
       sess.target = target;
       sess.showCube = showCube;
       sess.inspection = inspection;
-      sess.updatedAt = Date.now();
+      sess.hiddenFromDropdown = hiddenFromDropdown;
+      sess.updatedAt = now;
+      sess.lastUsedAt = Math.max(Number(sess.lastUsedAt || 0), now);
     } else {
-      const newId = `session-${Date.now()}`;
+      const newId = `session-${now}`;
       s.sessions.push({
         id: newId,
         puzzle: s.currentPuzzle,
@@ -178,7 +187,9 @@ export function createSessionModalController({
         target,
         inspection,
         showCube,
-        updatedAt: Date.now(),
+        hiddenFromDropdown,
+        updatedAt: now,
+        lastUsedAt: now,
         solves: []
       });
       s.activeSessionId = newId;

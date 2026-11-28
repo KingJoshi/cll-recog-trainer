@@ -127,10 +127,15 @@ test('index.html has 3-slot mode bar, icon-only header, 3-tab Devices modal, spl
   const genPanelStart = html.indexOf('data-settings-panel="general"');
   const solvePanelStart = html.indexOf('data-settings-panel="solve"');
   assert.ok(!html.slice(genPanelStart, solvePanelStart).includes('id="settingsBetaFeatures"'));
+  const solveTabIdx = html.indexOf('data-settings-tab="solve"');
+  const sessionsTabIdx = html.indexOf('data-settings-tab="sessions"');
+  const eventsTabIdx = html.indexOf('data-settings-tab="events"');
   const devicesTabIdx = html.indexOf('data-settings-tab="devices"');
   const syncTabIdx = html.indexOf('data-settings-tab="sync"');
   const expTabIdx = html.indexOf('data-settings-tab="experimental"');
+  assert.ok(solveTabIdx > 0 && sessionsTabIdx > solveTabIdx && eventsTabIdx > sessionsTabIdx);
   assert.ok(devicesTabIdx > 0 && syncTabIdx > devicesTabIdx && expTabIdx > syncTabIdx);
+  assert.ok(html.includes('data-settings-panel="sessions"'));
   const expPanelStart = html.indexOf('data-settings-panel="experimental"');
   const expPanelSlice = html.slice(expPanelStart, settingsEnd);
   assert.ok(expPanelSlice.includes('id="settingsExpCheckAllBtn"'));
@@ -145,7 +150,7 @@ test('index.html has 3-slot mode bar, icon-only header, 3-tab Devices modal, spl
   }
   assert.ok(!expPanelSlice.includes('beta-sup'), 'Experimental tab omits β superscript');
   const settingsNavMatches = html.match(/class="settings-nav-btn[\s\S]*?<\/button>/g) || [];
-  assert.strictEqual(settingsNavMatches.length, 8);
+  assert.strictEqual(settingsNavMatches.length, 9);
   for (const btnHtml of settingsNavMatches) {
     assert.ok(btnHtml.includes('class="settings-nav-icon"'));
     assert.ok(btnHtml.includes('class="settings-nav-label"'));

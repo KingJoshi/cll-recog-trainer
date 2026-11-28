@@ -8,8 +8,10 @@ import {
   clearSvgCache,
   applyColorsTo3DCube
 } from '../../caseVisualizer.js';
-import { PUZZLES, CUSTOM_EVENT_SCRAMBLE_LABELS } from '../../data/algRegistry.js';
-import { sanitizeHexColor, isTimerViewMode, DEFAULT_VISIBLE_EVENTS, ALL_BUILTIN_EVENT_IDS, isBetaPuzzle, isExperimentalEnabled } from '../../state/appStore.js';
+import { PUZZLES, CUSTOM_EVENT_SCRAMBLE_LABELS, getSolveTargetsForPuzzle, getSolveTargetLabel } from '../../data/algRegistry.js';
+import { sanitizeHexColor, isTimerViewMode, DEFAULT_VISIBLE_EVENTS, ALL_BUILTIN_EVENT_IDS, isBetaPuzzle, isExperimentalEnabled, isTrackEnabled, isPuzzleEnabled } from '../../state/appStore.js';
+import { getSessionLastUsedAt } from '../../state/sessionStore.js';
+import { recordTombstone } from '../../services/syncStorage.js';
 import {
   DEFAULT_THEME_COLORS,
   THEME_COLOR_FIELDS,
@@ -17,7 +19,7 @@ import {
   sanitizeThemeHex,
   sanitizeThemeColors
 } from '../../services/themeColors.js';
-import { escapeHtml } from '../../services/htmlUtils.js';
+import { escapeHtml, formatSolveDate } from '../../services/htmlUtils.js';
 import { ALL_SOLVER_FACES } from '../solve/solverWidgetsView.js';
 import { ALL_BOTTOM_FACES } from '../../services/scrambleService.js';
 import { renderBottomLayerPickerHtml, bindBottomLayerPickerEvents } from '../../ui/bottomLayerPicker.js';
@@ -61,6 +63,68 @@ const COLOR_PRESETS = {
   }
 };
 
+export function renderSessionsManagerListHtml({
+  sessions = [],
+  activeSessionId = "",
+  puzzleFilter = "all"
+} = {}) {
+  const all = Array.isArray(sessions) ? sessions : [];
+  const filtered = puzzleFilter && puzzleFilter !== "all"
+    ? all.filter(s => s && (s.puzzle || "222") === puzzleFilter)
+    : all.filter(Boolean);
+
+  if (filtered.length === 0) {
+    return `<div class="settings-custom-events-empty">No sessions for this puzzle filter yet. Click <strong>+ New Session</strong> to create one.</div>`;
+  }
+
+  const origIdx = new Map(filtered.map((s, i) => [s, i]));
+  const ordered = [...filtered].sort((a, b) => {
+    const diff = getSessionLastUsedAt(b) - getSessionLastUsedAt(a);
+    if (diff !== 0) return diff;
+    if (a.id === activeSessionId && b.id !== activeSessionId) return -1;
+    if (b.id === activeSessionId && a.id !== activeSessionId) return 1;
+    return (origIdx.get(a) ?? 0) - (origIdx.get(b) ?? 0);
+  });
+
+  return ordered.map(sess => {
+    const pid = sess.puzzle || "222";
+    const puzzleName = PUZZLES[pid]?.shortName || pid;
+    const targetName = getSolveTargetLabel(pid, sess.target || "full");
+    const solveCount = Array.isArray(sess.solves) ? sess.solves.length : 0;
+    const isActive = sess.id === activeSessionId;
+    const isVisible = !sess.hiddenFromDropdown;
+    const lastUsedTs = getSessionLastUsedAt(sess);
+    const lastUsedStr = lastUsedTs > 0 ? formatSolveDate(lastUsedTs) : "Unused";
+    const samePuzzleCount = all.filter(x => x && (x.puzzle || "222") === pid).length;
+
+    return `
+      <div class="settings-session-item ${isActive ? "active" : ""} ${!isVisible ? "is-hidden-dropdown" : ""}" data-session-id="${escapeHtml(sess.id)}">
+        <label class="settings-session-check" title="Include this session in the Solve session dropdown">
+          <input type="checkbox" data-session-visible-id="${escapeHtml(sess.id)}" ${isVisible ? "checked" : ""}>
+        </label>
+        <div class="settings-session-meta">
+          <div class="settings-session-title-row">
+            <strong>${escapeHtml(sess.name || "Session")}</strong>
+            ${isActive ? '<span class="badge badge-primary">Active</span>' : ""}
+            ${!isVisible ? '<span class="badge badge-subtle">Hidden</span>' : ""}
+          </div>
+          <div class="settings-session-badges">
+            <span class="settings-custom-event-badge">${escapeHtml(puzzleName)}</span>
+            <span class="settings-custom-event-badge">${escapeHtml(targetName)}</span>
+            <span class="settings-custom-event-badge">${solveCount} solve${solveCount === 1 ? "" : "s"}</span>
+            <span class="settings-session-opts-meta">${sess.showCube !== false ? "3D" : "No 3D"} &middot; ${sess.inspection !== false ? "Insp" : "No Insp"} &middot; ${escapeHtml(lastUsedStr)}</span>
+          </div>
+        </div>
+        <div class="settings-session-actions">
+          <button type="button" class="btn btn-xs" data-session-select-id="${escapeHtml(sess.id)}" ${isActive ? "disabled" : ""}>${isActive ? "Active" : "Select"}</button>
+          <button type="button" class="btn btn-xs" data-session-edit-id="${escapeHtml(sess.id)}">Edit</button>
+          <button type="button" class="btn btn-xs btn-danger" data-session-delete-id="${escapeHtml(sess.id)}" ${samePuzzleCount <= 1 ? 'disabled title="At least one session is required per puzzle"' : ""} aria-label="Delete ${escapeHtml(sess.name || "session")}">&times;</button>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
 export function createSettingsModalController({
   appStore,
   modalManager,
@@ -71,6 +135,9 @@ export function createSettingsModalController({
   getNavCtrl = () => null,
   getSmartCubeCtrl = () => null,
   getCloudSyncCtrl = () => null,
+  getSessionModal = () => null,
+  getSolvePanel = () => null,
+  getStatsCtrl = () => null,
   onOpenWizard = null,
   onOpenShortcuts = null,
   onTooltipsChange = null
@@ -135,6 +202,23 @@ export function createSettingsModalController({
   const settingsCustomEventScramble = typeof document !== "undefined" ? document.getElementById("settingsCustomEventScramble") : null;
   const settingsAddCustomEventBtn = typeof document !== "undefined" ? document.getElementById("settingsAddCustomEventBtn") : null;
   const settingsCustomEventsList = typeof document !== "undefined" ? document.getElementById("settingsCustomEventsList") : null;
+  const settingsSessionsPuzzleFilter = typeof document !== "undefined" ? document.getElementById("settingsSessionsPuzzleFilter") : null;
+  const settingsSessionsCountHint = typeof document !== "undefined" ? document.getElementById("settingsSessionsCountHint") : null;
+  const settingsSessionsList = typeof document !== "undefined" ? document.getElementById("settingsSessionsList") : null;
+  const settingsNewSessionBtn = typeof document !== "undefined" ? document.getElementById("settingsNewSessionBtn") : null;
+  const settingsSessionsShowAllBtn = typeof document !== "undefined" ? document.getElementById("settingsSessionsShowAllBtn") : null;
+  const settingsSessionsHideEmptyBtn = typeof document !== "undefined" ? document.getElementById("settingsSessionsHideEmptyBtn") : null;
+  const settingsSessionEditor = typeof document !== "undefined" ? document.getElementById("settingsSessionEditor") : null;
+  const settingsSessionEditorTitle = typeof document !== "undefined" ? document.getElementById("settingsSessionEditorTitle") : null;
+  const settingsSessionNameInput = typeof document !== "undefined" ? document.getElementById("settingsSessionNameInput") : null;
+  const settingsSessionPuzzleSelect = typeof document !== "undefined" ? document.getElementById("settingsSessionPuzzleSelect") : null;
+  const settingsSessionTargetSelect = typeof document !== "undefined" ? document.getElementById("settingsSessionTargetSelect") : null;
+  const settingsSessionVisibleCb = typeof document !== "undefined" ? document.getElementById("settingsSessionVisibleCb") : null;
+  const settingsSessionShowCubeCb = typeof document !== "undefined" ? document.getElementById("settingsSessionShowCubeCb") : null;
+  const settingsSessionInspectionCb = typeof document !== "undefined" ? document.getElementById("settingsSessionInspectionCb") : null;
+  const settingsSessionEditorScopeHint = typeof document !== "undefined" ? document.getElementById("settingsSessionEditorScopeHint") : null;
+  const settingsSessionSaveBtn = typeof document !== "undefined" ? document.getElementById("settingsSessionSaveBtn") : null;
+  const settingsSessionCancelBtn = typeof document !== "undefined" ? document.getElementById("settingsSessionCancelBtn") : null;
   const settingsStorageStatus = typeof document !== "undefined" ? document.getElementById("settingsStorageStatus") : null;
   const settingsRequestPersistBtn = typeof document !== "undefined" ? document.getElementById("settingsRequestPersistBtn") : null;
   const settingsNavBtns = typeof document !== "undefined" ? Array.from(document.querySelectorAll("[data-settings-tab]")) : [];
@@ -143,6 +227,8 @@ export function createSettingsModalController({
   const colorWidgets = typeof document !== "undefined" ? Array.from(document.querySelectorAll("[data-color-widget]")) : [];
   let activeTab = "general";
   let activeColorSubtab = appStore?.state?.darkMode ? "dark" : "light";
+  let editingSessionId = null;
+  let sessionFilterValue = "";
 
   function setActiveColorSubtab(subtabId = "light") {
     const valid = ["light", "dark", "cube", "bld"];
@@ -169,6 +255,8 @@ export function createSettingsModalController({
     });
     if (activeTab === "colors") {
       setActiveColorSubtab(activeColorSubtab);
+    } else if (activeTab === "sessions") {
+      renderSessionsManager({ resetFilterToCurrent: !sessionFilterValue });
     } else if (activeTab === "devices") {
       getSmartCubeCtrl()?.syncExperimentalDevicesUI?.();
       getSmartCubeCtrl()?.updateBluetoothUI?.();
@@ -651,14 +739,135 @@ export function createSettingsModalController({
     }).join("");
   }
 
+  function populateSessionEditorTargets(puzzleId, selectedTarget = "full") {
+    if (!settingsSessionTargetSelect) return;
+    const targets = getSolveTargetsForPuzzle(puzzleId).filter(
+      t => isTrackEnabled(appStore?.state, puzzleId, t.id)
+    );
+    settingsSessionTargetSelect.innerHTML = targets.map(t =>
+      `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)}</option>`
+    ).join("");
+    settingsSessionTargetSelect.value = targets.some(t => t.id === selectedTarget) ? selectedTarget : "full";
+  }
+
+  function populateSessionPuzzleSelect(selectEl, includeAll = false, selectedVal = "222") {
+    if (!selectEl) return;
+    const s = appStore.state;
+    const puzzleIds = Object.keys(PUZZLES).filter(pid => isPuzzleEnabled(s, pid));
+    for (const sess of (s.sessions || [])) {
+      const pid = sess?.puzzle || "222";
+      if (PUZZLES[pid] && !puzzleIds.includes(pid)) puzzleIds.push(pid);
+    }
+    const opts = [];
+    if (includeAll) opts.push(`<option value="all">All Puzzles</option>`);
+    for (const pid of puzzleIds) {
+      const pName = PUZZLES[pid]?.name || PUZZLES[pid]?.shortName || pid;
+      opts.push(`<option value="${escapeHtml(pid)}">${escapeHtml(pName)}</option>`);
+    }
+    selectEl.innerHTML = opts.join("");
+    selectEl.value = (includeAll && selectedVal === "all") || puzzleIds.includes(selectedVal)
+      ? selectedVal
+      : (includeAll ? "all" : (puzzleIds[0] || "222"));
+  }
+
+  function closeSessionEditor() {
+    editingSessionId = null;
+    if (settingsSessionEditor) settingsSessionEditor.hidden = true;
+  }
+
+  function openSessionEditor(sess = null) {
+    if (!settingsSessionEditor) return;
+    const s = appStore.state;
+    const isEdit = Boolean(sess);
+    editingSessionId = isEdit ? sess.id : null;
+    const defaultPid = isEdit
+      ? (sess.puzzle || "222")
+      : (sessionFilterValue && sessionFilterValue !== "all" ? sessionFilterValue : (s.currentPuzzle || "222"));
+
+    populateSessionPuzzleSelect(settingsSessionPuzzleSelect, false, defaultPid);
+    if (settingsSessionPuzzleSelect) settingsSessionPuzzleSelect.disabled = isEdit;
+
+    const chosenPid = settingsSessionPuzzleSelect?.value || defaultPid;
+    const defaultShowCube = Boolean(s.globalSolveShowCube ?? s.solveShowCube ?? true);
+    const defaultInspection = Boolean(s.globalSolveInspection ?? s.solveInspection ?? true);
+
+    if (settingsSessionEditorTitle) {
+      settingsSessionEditorTitle.textContent = isEdit ? `Edit "${sess.name}"` : "Create New Session";
+    }
+    if (settingsSessionNameInput) {
+      if (isEdit) {
+        settingsSessionNameInput.value = sess.name || "";
+      } else {
+        const count = (s.sessions || []).filter(x => (x.puzzle || "222") === chosenPid).length;
+        const pShort = PUZZLES[chosenPid]?.shortName || chosenPid;
+        settingsSessionNameInput.value = `${chosenPid === "222" ? "Session" : `${pShort} Session`} ${count + 1}`;
+      }
+    }
+    populateSessionEditorTargets(chosenPid, isEdit ? (sess.target || "full") : "full");
+    if (settingsSessionVisibleCb) settingsSessionVisibleCb.checked = isEdit ? !sess.hiddenFromDropdown : true;
+    if (settingsSessionShowCubeCb) settingsSessionShowCubeCb.checked = isEdit ? (sess.showCube ?? defaultShowCube) : defaultShowCube;
+    if (settingsSessionInspectionCb) settingsSessionInspectionCb.checked = isEdit ? (sess.inspection ?? defaultInspection) : defaultInspection;
+    if (settingsSessionEditorScopeHint) {
+      settingsSessionEditorScopeHint.textContent = s.allowSessionOverrides
+        ? "Per-session overrides are active — 3D Cube and Inspection apply to this session."
+        : "Saved on this session. Enable Per-Session Overrides in Solve & Timer to apply per-session 3D Cube / Inspection.";
+    }
+    settingsSessionEditor.hidden = false;
+    settingsSessionNameInput?.focus?.();
+    settingsSessionNameInput?.select?.();
+  }
+
+  function renderSessionsManager({ resetFilterToCurrent = false } = {}) {
+    if (!settingsSessionsList) return;
+    const s = appStore.state;
+    if (resetFilterToCurrent || !sessionFilterValue) {
+      sessionFilterValue = s.currentPuzzle || "all";
+    }
+    populateSessionPuzzleSelect(settingsSessionsPuzzleFilter, true, sessionFilterValue);
+    sessionFilterValue = settingsSessionsPuzzleFilter?.value || sessionFilterValue || "all";
+
+    const matching = sessionFilterValue === "all"
+      ? (s.sessions || [])
+      : (s.sessions || []).filter(x => (x.puzzle || "222") === sessionFilterValue);
+    const shownCount = matching.filter(x => !x.hiddenFromDropdown || x.id === s.activeSessionId).length;
+    if (settingsSessionsCountHint) {
+      settingsSessionsCountHint.textContent = `${matching.length} session${matching.length === 1 ? "" : "s"} · ${shownCount} shown in dropdown`;
+    }
+    settingsSessionsList.innerHTML = renderSessionsManagerListHtml({
+      sessions: s.sessions,
+      activeSessionId: s.activeSessionId,
+      puzzleFilter: sessionFilterValue
+    });
+  }
+
+  function syncAfterSessionChange({ switchedPuzzle = false } = {}) {
+    appStore.syncEffectiveSolveOptions?.();
+    appStore.saveSessions();
+    appStore.saveSettings();
+    getSessionModal()?.populateSessionSelect?.();
+    if (switchedPuzzle) {
+      getNavCtrl()?.renderPuzzleBar?.();
+    }
+    getNavCtrl()?.renderTrackBar?.();
+    getNavCtrl()?.renderStage?.();
+    getSolvePanel()?.renderSolvePanel?.();
+    getStatsCtrl()?.updateStatsTable?.();
+    getNavCtrl()?.regenerateScramble?.();
+    renderSessionsManager();
+    renderToggles();
+  }
+
   function open() {
     if (!modal) return;
     setPickingColor(false);
+    closeSessionEditor();
+    sessionFilterValue = appStore?.state?.currentPuzzle || "all";
     setActiveTab(activeTab);
     setActiveColorSubtab(activeColorSubtab);
     renderColorPickers();
     renderToggles();
     renderCustomEvents();
+    renderSessionsManager();
     solverWidgets?.updateFaceChipsUI?.();
     solverWidgets?.updateCrossFacesUI?.();
     getCloudSyncCtrl()?.render?.();
@@ -1054,6 +1263,186 @@ export function createSettingsModalController({
     }
   });
 
+  // Sessions management tab handlers
+  settingsSessionsPuzzleFilter?.addEventListener("change", () => {
+    sessionFilterValue = settingsSessionsPuzzleFilter.value || "all";
+    closeSessionEditor();
+    renderSessionsManager();
+  });
+
+  settingsSessionPuzzleSelect?.addEventListener("change", () => {
+    populateSessionEditorTargets(settingsSessionPuzzleSelect.value || "222", "full");
+  });
+
+  settingsNewSessionBtn?.addEventListener("click", () => openSessionEditor(null));
+  settingsSessionCancelBtn?.addEventListener("click", closeSessionEditor);
+
+  const saveSettingsSessionEditor = () => {
+    const s = appStore.state;
+    const name = settingsSessionNameInput?.value.trim() || "";
+    if (!name) {
+      showToast("Please enter a session name.", "warning", 2200);
+      settingsSessionNameInput?.focus?.();
+      return;
+    }
+    const pid = settingsSessionPuzzleSelect?.value || s.currentPuzzle || "222";
+    const target = settingsSessionTargetSelect?.value || "full";
+    const visible = settingsSessionVisibleCb ? Boolean(settingsSessionVisibleCb.checked) : true;
+    const showCube = settingsSessionShowCubeCb ? Boolean(settingsSessionShowCubeCb.checked) : true;
+    const inspection = settingsSessionInspectionCb ? Boolean(settingsSessionInspectionCb.checked) : true;
+    const now = Date.now();
+
+    if (editingSessionId) {
+      const targetSess = s.sessions.find(x => x.id === editingSessionId);
+      if (!targetSess) return;
+      targetSess.name = name;
+      targetSess.target = target;
+      targetSess.hiddenFromDropdown = !visible;
+      targetSess.showCube = showCube;
+      targetSess.inspection = inspection;
+      targetSess.updatedAt = now;
+      targetSess.lastUsedAt = Math.max(Number(targetSess.lastUsedAt || 0), now);
+      if (targetSess.id === s.activeSessionId) {
+        s.solveTarget = target;
+      }
+      closeSessionEditor();
+      syncAfterSessionChange();
+      showToast(`Saved session "${name}".`, "success", 2000);
+    } else {
+      const newId = `session-${now}`;
+      s.sessions.push({
+        id: newId,
+        puzzle: pid,
+        name,
+        target,
+        inspection,
+        showCube,
+        hiddenFromDropdown: !visible,
+        updatedAt: now,
+        lastUsedAt: now,
+        solves: []
+      });
+      closeSessionEditor();
+      if (pid !== s.currentPuzzle) {
+        getNavCtrl()?.setPuzzle?.(pid);
+      }
+      s.activeSessionId = newId;
+      s.solveTarget = target;
+      s.lastSolve = null;
+      syncAfterSessionChange({ switchedPuzzle: pid !== s.currentPuzzle });
+      showToast(`Created session "${name}".`, "success", 2000);
+    }
+  };
+
+  settingsSessionSaveBtn?.addEventListener("click", saveSettingsSessionEditor);
+  settingsSessionNameInput?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      saveSettingsSessionEditor();
+    }
+  });
+
+  settingsSessionsShowAllBtn?.addEventListener("click", () => {
+    const s = appStore.state;
+    const now = Date.now();
+    let changed = 0;
+    for (const sess of (s.sessions || [])) {
+      if (sessionFilterValue !== "all" && (sess.puzzle || "222") !== sessionFilterValue) continue;
+      if (sess.hiddenFromDropdown) {
+        sess.hiddenFromDropdown = false;
+        sess.updatedAt = now;
+        changed++;
+      }
+    }
+    if (changed > 0) syncAfterSessionChange();
+  });
+
+  settingsSessionsHideEmptyBtn?.addEventListener("click", () => {
+    const s = appStore.state;
+    const now = Date.now();
+    let changed = 0;
+    for (const sess of (s.sessions || [])) {
+      if (sessionFilterValue !== "all" && (sess.puzzle || "222") !== sessionFilterValue) continue;
+      const count = Array.isArray(sess.solves) ? sess.solves.length : 0;
+      if (sess.id !== s.activeSessionId && count === 0 && !sess.hiddenFromDropdown) {
+        sess.hiddenFromDropdown = true;
+        sess.updatedAt = now;
+        changed++;
+      }
+    }
+    if (changed > 0) syncAfterSessionChange();
+  });
+
+  settingsSessionsList?.addEventListener("change", (e) => {
+    const cb = e.target.closest("input[data-session-visible-id]");
+    if (!cb) return;
+    const sessId = cb.dataset.sessionVisibleId;
+    appStore.setSessionDropdownVisible?.(sessId, Boolean(cb.checked));
+    getSessionModal()?.populateSessionSelect?.();
+    renderSessionsManager();
+  });
+
+  settingsSessionsList?.addEventListener("click", async (e) => {
+    const selBtn = e.target.closest("[data-session-select-id]");
+    if (selBtn) {
+      const sessId = selBtn.dataset.sessionSelectId;
+      const sess = appStore.state.sessions.find(x => x.id === sessId);
+      if (!sess) return;
+      const pid = sess.puzzle || "222";
+      if (pid !== appStore.state.currentPuzzle) {
+        getNavCtrl()?.setPuzzle?.(pid);
+      }
+      if (sess.hiddenFromDropdown) {
+        sess.hiddenFromDropdown = false;
+      }
+      getSessionModal()?.switchSession?.(sess.id);
+      renderSessionsManager();
+      renderToggles();
+      return;
+    }
+
+    const editBtn = e.target.closest("[data-session-edit-id]");
+    if (editBtn) {
+      const sessId = editBtn.dataset.sessionEditId;
+      const sess = appStore.state.sessions.find(x => x.id === sessId);
+      if (sess) openSessionEditor(sess);
+      return;
+    }
+
+    const delBtn = e.target.closest("[data-session-delete-id]");
+    if (delBtn) {
+      const sessId = delBtn.dataset.sessionDeleteId;
+      const s = appStore.state;
+      const sess = s.sessions.find(x => x.id === sessId);
+      if (!sess) return;
+      const pid = sess.puzzle || "222";
+      const matching = s.sessions.filter(x => (x.puzzle || "222") === pid);
+      if (matching.length <= 1) {
+        showToast("You must have at least one session for this puzzle.", "warning");
+        return;
+      }
+      const ok = await modalManager.confirmDialog({
+        title: "Delete Session",
+        message: `Delete session "${sess.name}" and all ${sess.solves?.length || 0} recorded solves?`,
+        confirmLabel: "Delete Session",
+        danger: true
+      });
+      if (!ok) return;
+      recordTombstone("sessions", sess.id);
+      s.sessions = s.sessions.filter(x => x.id !== sess.id);
+      if (editingSessionId === sess.id) closeSessionEditor();
+      if (s.activeSessionId === sess.id) {
+        const remaining = s.sessions.filter(x => (x.puzzle || "222") === pid);
+        if (remaining.length > 0) {
+          s.activeSessionId = remaining[0].id;
+          getSessionModal()?.switchSession?.(remaining[0].id);
+        }
+      }
+      syncAfterSessionChange();
+      showToast(`Deleted "${sess.name}".`, "info", 2200);
+    }
+  });
+
   [settingsOhHandLeftBtn, settingsOhHandRightBtn].forEach(btn => {
     btn?.addEventListener("click", () => {
       const next = btn.dataset.settingsOhHand;
@@ -1106,11 +1495,14 @@ export function createSettingsModalController({
       renderEventsGrid();
     } else if (evt === "customEvents") {
       renderCustomEvents();
+    } else if (evt === "sessions") {
+      if (activeTab === "sessions") renderSessionsManager();
     } else if (evt === "hydrate") {
       renderColorPickers();
       renderToggles();
       renderEventsGrid();
       renderCustomEvents();
+      if (activeTab === "sessions") renderSessionsManager();
       solverWidgets?.updateFaceChipsUI?.();
       solverWidgets?.updateCrossFacesUI?.();
     }

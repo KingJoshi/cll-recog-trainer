@@ -522,6 +522,7 @@ function mergeSessions(localSessions = [], remoteSessions = [], mergedTombstones
 
     const mergedSolves = filterAndMergeSolves(lSess.solves || [], rSess.solves || [], solveTombstones);
     const maxUpdated = Math.max(lUpdated, rUpdated);
+    const maxLastUsed = Math.max(Number(lSess.lastUsedAt || 0), Number(rSess.lastUsedAt || 0));
 
     const outSess = {
       id,
@@ -531,9 +532,11 @@ function mergeSessions(localSessions = [], remoteSessions = [], mergedTombstones
       size: metaWinner.size || metaWinner.widgetSize || metaOther.size || "medium",
       showCube: metaWinner.showCube !== false,
       inspection: metaWinner.inspection !== false,
+      hiddenFromDropdown: Boolean(metaWinner.hiddenFromDropdown),
       solves: mergedSolves
     };
     if (maxUpdated > 0) outSess.updatedAt = maxUpdated;
+    if (maxLastUsed > 0) outSess.lastUsedAt = maxLastUsed;
     mergedSessions.push(outSess);
   }
 

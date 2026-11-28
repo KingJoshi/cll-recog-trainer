@@ -31,7 +31,7 @@ export function createDefaultSession(puzzle = "222", name = "Session 1") {
 }
 
 function normalizeSession(s) {
-  return {
+  const out = {
     ...s,
     id: s.id || "session-" + Math.random().toString(36).slice(2, 7),
     name: s.name || "Session",
@@ -40,8 +40,13 @@ function normalizeSession(s) {
     size: s.widgetSize || s.size || "medium",
     showCube: s.showCube !== false,
     inspection: s.inspection !== false,
+    hiddenFromDropdown: Boolean(s.hiddenFromDropdown),
     solves: Array.isArray(s.solves) ? s.solves : []
   };
+  if (typeof s.lastUsedAt === "number" && Number.isFinite(s.lastUsedAt) && s.lastUsedAt > 0) {
+    out.lastUsedAt = s.lastUsedAt;
+  }
+  return out;
 }
 
 function getValidLegacySolves(key) {
@@ -194,8 +199,11 @@ export function mergeSessionLists(primarySessions = [], secondarySessions = []) 
       existing.size = norm.size || existing.size;
       existing.showCube = norm.showCube;
       existing.inspection = norm.inspection;
+      existing.hiddenFromDropdown = Boolean(norm.hiddenFromDropdown);
       existing.updatedAt = Math.max(existingTs, incomingTs);
     }
+    const maxLastUsed = Math.max(Number(existing.lastUsedAt || 0), Number(norm.lastUsedAt || 0));
+    if (maxLastUsed > 0) existing.lastUsedAt = maxLastUsed;
     existing.solves = mergeSolveLists(existing.solves || [], norm.solves || []);
   };
 
@@ -302,6 +310,43 @@ export function setActiveSessionId(id) {
 
 export function getSessionsForPuzzle(sessions, puzzle) {
   return (sessions || []).filter(s => !s.puzzle || s.puzzle === puzzle);
+}
+
+/**
+ * Most recent activity timestamp for a session (lastUsedAt, updatedAt, or newest solve).
+ */
+export function getSessionLastUsedAt(sess) {
+  if (!sess || typeof sess !== "object") return 0;
+  let maxTs = Math.max(Number(sess.lastUsedAt || 0), Number(sess.updatedAt || 0));
+  if (Array.isArray(sess.solves)) {
+    for (const sv of sess.solves) {
+      const t = Number(sv?.at || 0);
+      if (Number.isFinite(t) && t > maxTs) maxTs = t;
+    }
+  }
+  return Number.isFinite(maxTs) ? maxTs : 0;
+}
+
+/**
+ * Return puzzle sessions filtered by dropdown visibility and ordered Most Recently Used first.
+ * Always keeps the active session visible (and falls back to all matching if none remain).
+ */
+export function getDropdownSessionsForPuzzle(sessions = [], puzzle = "222", activeSessionId = "") {
+  const matching = (Array.isArray(sessions) ? sessions : []).filter(
+    sess => sess && (sess.puzzle || "222") === puzzle
+  );
+  const visible = matching.filter(
+    sess => !sess.hiddenFromDropdown || sess.id === activeSessionId
+  );
+  const pool = visible.length > 0 ? visible : matching;
+  const origIdx = new Map(pool.map((sess, i) => [sess, i]));
+  return [...pool].sort((a, b) => {
+    const diff = getSessionLastUsedAt(b) - getSessionLastUsedAt(a);
+    if (diff !== 0) return diff;
+    if (a.id === activeSessionId && b.id !== activeSessionId) return -1;
+    if (b.id === activeSessionId && a.id !== activeSessionId) return 1;
+    return (origIdx.get(a) ?? 0) - (origIdx.get(b) ?? 0);
+  });
 }
 
 function makeUniqueSessionName(sessions = [], baseName = "Session") {
