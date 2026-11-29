@@ -349,6 +349,53 @@ export function getDropdownSessionsForPuzzle(sessions = [], puzzle = "222", acti
   });
 }
 
+/**
+ * Returns zero-solve sessions eligible for bulk deletion under `puzzleFilter`,
+ * guaranteeing at least one session remains for every puzzle group.
+ */
+export function collectDeletableEmptySessions(sessions = [], { puzzleFilter = "all", activeSessionId = "" } = {}) {
+  const list = Array.isArray(sessions) ? sessions : [];
+  const filtered = list.filter(
+    sess => sess && (puzzleFilter === "all" || (sess.puzzle || "222") === puzzleFilter)
+  );
+  const byPuzzle = new Map();
+  for (const sess of filtered) {
+    const puzzle = sess.puzzle || "222";
+    if (!byPuzzle.has(puzzle)) byPuzzle.set(puzzle, []);
+    byPuzzle.get(puzzle).push(sess);
+  }
+
+  const deletableIds = new Set();
+  for (const group of byPuzzle.values()) {
+    const empty = group.filter(sess => !Array.isArray(sess.solves) || sess.solves.length === 0);
+    if (empty.length === 0) continue;
+
+    if (empty.length < group.length) {
+      for (const sess of empty) deletableIds.add(sess.id);
+      continue;
+    }
+
+    // All sessions in this puzzle group are empty: keep active if present, else most recently used.
+    let keep = empty.find(sess => sess.id === activeSessionId);
+    if (!keep) {
+      keep = empty[0];
+      let bestTs = getSessionLastUsedAt(keep);
+      for (let i = 1; i < empty.length; i++) {
+        const ts = getSessionLastUsedAt(empty[i]);
+        if (ts > bestTs) {
+          keep = empty[i];
+          bestTs = ts;
+        }
+      }
+    }
+    for (const sess of empty) {
+      if (sess !== keep) deletableIds.add(sess.id);
+    }
+  }
+
+  return filtered.filter(sess => deletableIds.has(sess.id));
+}
+
 function makeUniqueSessionName(sessions = [], baseName = "Session") {
   const existingNames = new Set((sessions || []).map(s => (s?.name || "").trim().toLowerCase()));
   let finalName = baseName;

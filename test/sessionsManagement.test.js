@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert';
 import {
+  collectDeletableEmptySessions,
   getSessionLastUsedAt,
   getDropdownSessionsForPuzzle,
   mergeSessionLists
@@ -146,4 +147,51 @@ test('renderSessionsManagerListHtml and index.html expose Sessions tab controls 
   assert.ok(listHtml.includes('data-session-delete-id="b"'));
   assert.ok(listHtml.includes('Hidden'));
   assert.ok(listHtml.includes('Active'));
+});
+
+test('collectDeletableEmptySessions deletes all empty sessions when puzzle has non-empty session, and keeps one when all empty', () => {
+  const sessions = [
+    // 222 has non-empty session 'full-222', so both empty sessions (including active 'empty-active-222') are deletable
+    { id: 'full-222', puzzle: '222', solves: [{ id: 's1' }], lastUsedAt: 100 },
+    { id: 'empty-active-222', puzzle: '222', solves: [], lastUsedAt: 200 },
+    { id: 'empty-other-222', puzzle: '222', solves: [], lastUsedAt: 50 },
+    // 333 has ONLY empty sessions, none active -> keep most recently used ('empty-new-333')
+    { id: 'empty-old-333', puzzle: '333', solves: [], lastUsedAt: 100 },
+    { id: 'empty-new-333', puzzle: '333', solves: [], lastUsedAt: 500 },
+    { id: 'empty-mid-333', puzzle: '333', solves: [], lastUsedAt: 300 },
+    // skewb has ONLY empty sessions, with an active session -> keep active even if older
+    { id: 'empty-active-skewb', puzzle: 'skewb', solves: [], lastUsedAt: 10 },
+    { id: 'empty-newer-skewb', puzzle: 'skewb', solves: [], lastUsedAt: 900 }
+  ];
+
+  const allDeletable = collectDeletableEmptySessions(sessions, {
+    puzzleFilter: 'all',
+    activeSessionId: 'empty-active-222'
+  }).map(s => s.id);
+  assert.deepStrictEqual(allDeletable, [
+    'empty-active-222',
+    'empty-other-222',
+    'empty-old-333',
+    'empty-mid-333',
+    'empty-active-skewb'
+  ]);
+
+  // Respects puzzleFilter scoping
+  const only333 = collectDeletableEmptySessions(sessions, {
+    puzzleFilter: '333',
+    activeSessionId: 'empty-active-222'
+  }).map(s => s.id);
+  assert.deepStrictEqual(only333, ['empty-old-333', 'empty-mid-333']);
+
+  // Preserves active session when all sessions in the filtered puzzle are empty
+  const onlySkewb = collectDeletableEmptySessions(sessions, {
+    puzzleFilter: 'skewb',
+    activeSessionId: 'empty-active-skewb'
+  }).map(s => s.id);
+  assert.deepStrictEqual(onlySkewb, ['empty-newer-skewb']);
+});
+
+test('Settings Sessions panel includes Delete All Empty button', () => {
+  const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.ok(html.includes('id="settingsSessionsDeleteEmptyBtn"'));
 });

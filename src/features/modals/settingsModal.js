@@ -10,7 +10,7 @@ import {
 } from '../../caseVisualizer.js';
 import { PUZZLES, CUSTOM_EVENT_SCRAMBLE_LABELS, getSolveTargetsForPuzzle, getSolveTargetLabel } from '../../data/algRegistry.js';
 import { sanitizeHexColor, isTimerViewMode, DEFAULT_VISIBLE_EVENTS, ALL_BUILTIN_EVENT_IDS, isBetaPuzzle, isExperimentalEnabled, isTrackEnabled, isPuzzleEnabled } from '../../state/appStore.js';
-import { getSessionLastUsedAt } from '../../state/sessionStore.js';
+import { collectDeletableEmptySessions, getDropdownSessionsForPuzzle, getSessionLastUsedAt } from '../../state/sessionStore.js';
 import { recordTombstone } from '../../services/syncStorage.js';
 import {
   DEFAULT_THEME_COLORS,
@@ -208,6 +208,7 @@ export function createSettingsModalController({
   const settingsNewSessionBtn = typeof document !== "undefined" ? document.getElementById("settingsNewSessionBtn") : null;
   const settingsSessionsShowAllBtn = typeof document !== "undefined" ? document.getElementById("settingsSessionsShowAllBtn") : null;
   const settingsSessionsHideEmptyBtn = typeof document !== "undefined" ? document.getElementById("settingsSessionsHideEmptyBtn") : null;
+  const settingsSessionsDeleteEmptyBtn = typeof document !== "undefined" ? document.getElementById("settingsSessionsDeleteEmptyBtn") : null;
   const settingsSessionEditor = typeof document !== "undefined" ? document.getElementById("settingsSessionEditor") : null;
   const settingsSessionEditorTitle = typeof document !== "undefined" ? document.getElementById("settingsSessionEditorTitle") : null;
   const settingsSessionNameInput = typeof document !== "undefined" ? document.getElementById("settingsSessionNameInput") : null;
@@ -833,6 +834,16 @@ export function createSettingsModalController({
     if (settingsSessionsCountHint) {
       settingsSessionsCountHint.textContent = `${matching.length} session${matching.length === 1 ? "" : "s"} · ${shownCount} shown in dropdown`;
     }
+    if (settingsSessionsDeleteEmptyBtn) {
+      const deletableEmpty = collectDeletableEmptySessions(s.sessions, {
+        puzzleFilter: sessionFilterValue,
+        activeSessionId: s.activeSessionId
+      });
+      settingsSessionsDeleteEmptyBtn.disabled = deletableEmpty.length === 0;
+      settingsSessionsDeleteEmptyBtn.textContent = deletableEmpty.length > 0
+        ? `Delete All Empty (${deletableEmpty.length})`
+        : "Delete All Empty";
+    }
     settingsSessionsList.innerHTML = renderSessionsManagerListHtml({
       sessions: s.sessions,
       activeSessionId: s.activeSessionId,
@@ -1371,6 +1382,51 @@ export function createSettingsModalController({
       }
     }
     if (changed > 0) syncAfterSessionChange();
+  });
+
+  settingsSessionsDeleteEmptyBtn?.addEventListener("click", async () => {
+    const s = appStore.state;
+    const deletable = collectDeletableEmptySessions(s.sessions, {
+      puzzleFilter: sessionFilterValue,
+      activeSessionId: s.activeSessionId
+    });
+    if (deletable.length === 0) return;
+
+    const noun = deletable.length === 1 ? "session" : "sessions";
+    const scopeLabel = sessionFilterValue === "all"
+      ? "across all puzzles"
+      : `for ${PUZZLES[sessionFilterValue]?.label || sessionFilterValue}`;
+    const ok = await modalManager.confirmDialog({
+      title: `Delete ${deletable.length} Empty ${deletable.length === 1 ? "Session" : "Sessions"}`,
+      message: `Permanently delete ${deletable.length} empty ${noun} (0 solves) ${scopeLabel}? At least one session is kept per puzzle.`,
+      confirmLabel: "Delete Empty",
+      danger: true
+    });
+    if (!ok) return;
+
+    const deleteIds = new Set(deletable.map(sess => sess.id));
+    for (const id of deleteIds) {
+      recordTombstone("sessions", id);
+    }
+    s.sessions = (s.sessions || []).filter(sess => !deleteIds.has(sess.id));
+
+    if (editingSessionId && deleteIds.has(editingSessionId)) {
+      closeSessionEditor();
+    }
+    if (deleteIds.has(s.activeSessionId)) {
+      const fallback = getDropdownSessionsForPuzzle(s.sessions, s.currentPuzzle, "")[0];
+      if (fallback) {
+        const sessionModal = getSessionModal();
+        if (typeof sessionModal?.switchSession === "function") {
+          sessionModal.switchSession(fallback.id);
+        } else {
+          s.activeSessionId = fallback.id;
+        }
+      }
+    }
+
+    syncAfterSessionChange();
+    showToast(`Deleted ${deleteIds.size} empty ${noun}`, "success", 2500);
   });
 
   settingsSessionsList?.addEventListener("change", (e) => {
