@@ -798,6 +798,11 @@ export function createSmartCubeController({
     }
   });
   smartCube.addEventListener("solved", () => {
+    const s = appStore.state;
+    if (s.mode === "practice" && s.trainSubMode === "alg-drill") {
+      getAlgDrillView()?.handleSmartCubeSolved?.();
+      return;
+    }
     getTimerCtrl()?.handleSmartCubeSolved?.();
   });
 

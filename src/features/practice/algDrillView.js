@@ -65,6 +65,7 @@ export class AlgDrillView {
     this._timerUiStartedAt = null;
     this._svgLoadToken = 0;
     this._sensor222Map = null;
+    this._autoResetBanner = "";
   }
 
   _startLiveTimer() {
@@ -283,12 +284,13 @@ export class AlgDrillView {
     this.render();
   }
 
-  _loadCurrentCase({ resetDisplay = false, preserveSensorMap = false } = {}) {
+  _loadCurrentCase({ resetDisplay = false, preserveSensorMap = false, autoResetBanner = "" } = {}) {
     this._stopLiveTimer();
     if (this._advanceTimer) {
       clearTimeout(this._advanceTimer);
       this._advanceTimer = null;
     }
+    this._autoResetBanner = autoResetBanner || "";
     const track = getTrack(this.currentPuzzle, this.currentTrackId);
     if (!track || this.poolIds.length === 0) {
       this.currentCase = null;
@@ -387,6 +389,45 @@ export class AlgDrillView {
     this.render();
   }
 
+  handleSmartCubeSolved() {
+    if (!this.currentCase) return false;
+    if (this.phase === "done") {
+      this._sensor222Map = null;
+      return false;
+    }
+    const st = this.tracker.getStatus();
+    if (this.phase === "setup") {
+      if (!this.tracker.isComplete() && (st.hasError || this.tracker.currentIndex > 0 || this.tracker.currentSubAmount > 0)) {
+        this._loadCurrentCase({
+          resetDisplay: false,
+          preserveSensorMap: false,
+          autoResetBanner: "Cube solved — rep reset! Ready for Move 1"
+        });
+        this.render();
+        return true;
+      }
+      this._sensor222Map = null;
+      return false;
+    }
+    if (this.phase === "alg") {
+      if (!this.tracker.isComplete() && st.hasError) {
+        this._loadCurrentCase({
+          resetDisplay: false,
+          preserveSensorMap: false,
+          autoResetBanner: "Cube solved — rep reset! Ready for Move 1"
+        });
+        this.render();
+        return true;
+      }
+      if (this.tracker.currentIndex === 0 && this.tracker.currentSubAmount === 0 && this._sensor222Map) {
+        this._loadCurrentCase({ resetDisplay: false, preserveSensorMap: false });
+        this.render();
+        return true;
+      }
+    }
+    return false;
+  }
+
   handleSmartMove(moveStr, timestamp = null, isSolved = false) {
     if (!moveStr || !this.currentCase) return false;
     const tok = String(moveStr).trim();
@@ -398,6 +439,7 @@ export class AlgDrillView {
       return false;
     }
 
+    this._autoResetBanner = "";
     const now = typeof timestamp === "number" && Number.isFinite(timestamp)
       ? timestamp
       : (typeof performance !== "undefined" ? performance.now() : Date.now());
@@ -406,6 +448,9 @@ export class AlgDrillView {
       this.tracker.applyMove(tok);
       const st = this.tracker.getStatus();
       if (st.hasError) this.mistakesInRep++;
+      if (!this.tracker.isComplete() && isSolved && this.handleSmartCubeSolved()) {
+        return true;
+      }
       if (this.tracker.isComplete()) {
         this.phase = "alg";
         this._sensor222Map = this.currentPuzzle === "222" ? this.tracker.finalSensor222Map : null;
@@ -430,6 +475,9 @@ export class AlgDrillView {
       const st = this.tracker.getStatus();
       if (st.hasError) {
         this.mistakesInRep++;
+      }
+      if (!this.tracker.isComplete() && isSolved && this.handleSmartCubeSolved()) {
+        return true;
       }
       if (this.tracker.isComplete()) {
         this._sensor222Map = (this.currentPuzzle === "222" && !isSolved && this.execMode === "alg-only")
@@ -541,8 +589,11 @@ export class AlgDrillView {
       parts.push(`<span class="drill-tok is-pending">${escapeHtml(this.tracker.moves[i].text)}</span>`);
     }
 
+    const extraRestartHint = (status.corrections?.length || 0) >= 3
+      ? ` <span class="alg-drill-restart-hint">(or solve cube to restart)</span>`
+      : "";
     const undoHint = status.hasError && status.corrections?.length
-      ? `<div class="alg-drill-undo-hint">⚠️ Off track — undo with <strong>${escapeHtml(status.corrections.join(" "))}</strong></div>`
+      ? `<div class="alg-drill-undo-hint">⚠️ Off track — undo with <strong>${escapeHtml(status.corrections.join(" "))}</strong>${extraRestartHint}</div>`
       : "";
 
     return `<div class="alg-drill-tokens-wrap">${parts.join("")}</div>${undoHint}`;
@@ -682,13 +733,15 @@ export class AlgDrillView {
                   <span class="alg-drill-ble-badge ${connected ? "is-connected" : ""}">${connected ? "ᛒ Smart Cube Live" : "No Smart Cube"}</span>
                 </div>
                 <div class="alg-drill-phase-sub">
-                  ${this.phase === "setup"
-                    ? `Step 1/2 — Apply setup on cube: <strong>${escapeHtml(this.currentSetup)}</strong>`
-                    : (this.phase === "done"
-                      ? `✓ Done in <strong>${(this.lastRepResult.ms / 1000).toFixed(2)}s</strong> (${this.lastRepResult.tps} TPS)`
-                      : (connected
-                        ? "Execute the highlighted moves on your Smart Cube — timer starts automatically on Move 1"
-                        : "Press Space (or Start) before &amp; after executing the alg, or connect a Smart Cube"))}
+                  ${this._autoResetBanner && this.phase !== "done"
+                    ? `✓ ${escapeHtml(this._autoResetBanner)}`
+                    : (this.phase === "setup"
+                      ? `Step 1/2 — Apply setup on cube: <strong>${escapeHtml(this.currentSetup)}</strong>`
+                      : (this.phase === "done"
+                        ? `✓ Done in <strong>${(this.lastRepResult.ms / 1000).toFixed(2)}s</strong> (${this.lastRepResult.tps} TPS)`
+                        : (connected
+                          ? "Execute the highlighted moves on your Smart Cube — timer starts automatically on Move 1"
+                          : "Press Space (or Start) before &amp; after executing the alg, or connect a Smart Cube")))}
                   ${weakNote ? `<span class="alg-drill-weak-note">· ${escapeHtml(weakNote)}</span>` : ""}
                 </div>
               </div>

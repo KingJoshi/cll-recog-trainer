@@ -455,3 +455,99 @@ test('AlgDrillView matches 2x2 smart-cube moves under z2, across consecutive rep
 
   view.deactivate();
 });
+
+test('AlgDrillView auto-resets off-track reps when the smart cube is solved', () => {
+  const store = new AppStore();
+  store.state.currentPuzzle = '222';
+  store.state.currentTrackId = 'cll';
+  store.state.selectedCases = new Set(['L3']);
+  store.setTrainingBottomFaces(['white']);
+
+  const container = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+  const view = new AlgDrillView({
+    container,
+    appStore: store,
+    isCubeConnected: () => true
+  });
+  view.setTrack('222', 'cll');
+
+  // 1. String of wrong moves in alg-only mode -> shows undo + solve-to-restart hint
+  let ts = 1000;
+  view.handleSmartMove('R', ts); ts += 80;
+  view.handleSmartMove('F', ts); ts += 80;
+  view.handleSmartMove('U', ts); ts += 80;
+  assert.strictEqual(view.tracker.getStatus().hasError, true);
+  assert.ok(view.tracker.getStatus().corrections.length >= 3);
+  assert.ok(view._renderTeleprompterTokens().includes('solve cube to restart'));
+
+  // Delayed solved event (like MoYu BLE_FACELETS) auto-resets cleanly
+  assert.strictEqual(view.handleSmartCubeSolved(), true);
+  assert.strictEqual(view.phase, 'alg');
+  assert.strictEqual(view.tracker.getStatus().hasError, false);
+  assert.strictEqual(view.tracker.currentIndex, 0);
+  assert.strictEqual(view.mistakesInRep, 0);
+  assert.strictEqual(view.execStartedAt, null);
+  assert.strictEqual(view._sensor222Map, null);
+  assert.ok(container.innerHTML.includes('Cube solved — rep reset!'));
+
+  // Immediately execute the alg cleanly with 0 mistakes after auto-reset
+  for (const m of ['U', "F'", 'U', 'U', 'F', 'F', "R'", "U'", 'R', "F'", 'R', 'R', 'F']) {
+    view.handleSmartMove(m, ts);
+    ts += 80;
+  }
+  assert.strictEqual(view.phase, 'done');
+  assert.strictEqual(view.repHistory.length, 1);
+  assert.strictEqual(view.repHistory[0].mistakes, 0);
+
+  // 2. Inline isSolved=true on move packet also auto-resets when off track without treating it as rep completion
+  view._advanceToNextRep();
+  view.handleSmartMove('U', ts); ts += 80; // Move 1
+  view.handleSmartMove("R'", ts); ts += 80; // Wrong move
+  view.handleSmartMove('F', ts); ts += 80;  // Another wrong move
+  assert.strictEqual(view.tracker.getStatus().hasError, true);
+  assert.strictEqual(view.handleSmartMove("F'", ts, true), true);
+  assert.strictEqual(view.phase, 'alg');
+  assert.strictEqual(view.tracker.currentIndex, 0);
+  assert.strictEqual(view.tracker.getStatus().hasError, false);
+  assert.strictEqual(view.mistakesInRep, 0);
+  assert.strictEqual(view.repHistory.length, 1);
+
+  // 3. setup-alg mode: solving the cube mid-setup or while off-track during alg resets back to setup Move 0
+  view.execMode = 'setup-alg';
+  view._loadCurrentCase({ resetDisplay: false });
+  assert.strictEqual(view.phase, 'setup');
+  view.handleSmartMove("F'", ts); ts += 80;
+  view.handleSmartMove('U', ts); ts += 80; // off-track during setup
+  assert.strictEqual(view.handleSmartCubeSolved(), true);
+  assert.strictEqual(view.phase, 'setup');
+  assert.strictEqual(view.tracker.currentIndex, 0);
+  assert.strictEqual(view.tracker.getStatus().hasError, false);
+
+  // Complete setup cleanly, go off track in alg, solve cube -> back to setup Move 0
+  for (const m of ["F'", "R'", 'F', 'F', "U'", "R'", 'F', 'F', 'R', "F'", "U'", "F'"]) {
+    view.handleSmartMove(m, ts);
+    ts += 80;
+  }
+  assert.strictEqual(view.phase, 'alg');
+  view.handleSmartMove('F', ts); ts += 80; // off-track
+  assert.strictEqual(view.handleSmartCubeSolved(), true);
+  assert.strictEqual(view.phase, 'setup');
+  assert.strictEqual(view.tracker.currentIndex, 0);
+  assert.strictEqual(view.tracker.getStatus().hasError, false);
+
+  // 4. Completing a valid alg whose final move solves the cube still records completion (does NOT reset)
+  for (const m of ["F'", "R'", 'F', 'F', "U'", "R'", 'F', 'F', 'R', "F'", "U'", "F'"]) {
+    view.handleSmartMove(m, ts);
+    ts += 80;
+  }
+  const algMoves = ['U', "R'", 'U', 'U', 'R', 'R', "F'", "R'", 'U', "F'", 'U', 'U', 'F'];
+  for (let i = 0; i < algMoves.length; i++) {
+    view.handleSmartMove(algMoves[i], ts, i === algMoves.length - 1);
+    ts += 80;
+  }
+  assert.strictEqual(view.phase, 'done');
+  assert.strictEqual(view.repHistory.length, 2);
+  assert.strictEqual(view.repHistory[1].mistakes, 0);
+
+  view.deactivate();
+});
