@@ -5,6 +5,7 @@ import {
   collectDeletableEmptySessions,
   getSessionLastUsedAt,
   getDropdownSessionsForPuzzle,
+  mergeMultipleSessions,
   mergeSessionLists
 } from '../src/state/sessionStore.js';
 import { mergeSyncPayloads } from '../src/services/syncMerge.js';
@@ -191,7 +192,53 @@ test('collectDeletableEmptySessions deletes all empty sessions when puzzle has n
   assert.deepStrictEqual(onlySkewb, ['empty-newer-skewb']);
 });
 
-test('Settings Sessions panel includes Delete All Empty button', () => {
+test('Settings Sessions panel includes Delete All Empty and Merge controls', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   assert.ok(html.includes('id="settingsSessionsDeleteEmptyBtn"'));
+  assert.ok(html.includes('id="settingsSessionsMergeBtn"'));
+  assert.ok(html.includes('id="settingsSessionsMergePanel"'));
+});
+
+test('mergeMultipleSessions merges multiple same-puzzle sessions chronologically with deduplication', () => {
+  const s1 = { id: 'a', puzzle: '222', name: 'Main', lastUsedAt: 100, solves: [{ id: 's1', at: 100, ms: 2500 }, { id: 's3', at: 300, ms: 2100 }] };
+  const s2 = { id: 'b', puzzle: '222', name: 'Alt 1', lastUsedAt: 400, solves: [{ id: 's2', at: 200, ms: 2400 }, { id: 's3', at: 300, ms: 2100 }] };
+  const s3 = { id: 'c', puzzle: '222', name: 'Alt 2', lastUsedAt: 500, solves: [{ id: 's4', at: 500, ms: 1900 }] };
+  const other = { id: 'd', puzzle: '333', name: '3x3 Main', lastUsedAt: 200, solves: [{ id: 's9', at: 200, ms: 12000 }] };
+
+  // Reject cross-puzzle merge
+  const crossRes = mergeMultipleSessions([s1, s2, other], { sourceIds: ['b', 'd'], targetId: 'a' });
+  assert.strictEqual(crossRes.ok, false);
+
+  // Reject empty selection
+  const emptyRes = mergeMultipleSessions([s1, s2], { sourceIds: [], targetId: 'a' });
+  assert.strictEqual(emptyRes.ok, false);
+
+  // Keep source sessions when deleteSources: false
+  const keepRes = mergeMultipleSessions([s1, s2, s3, other], {
+    sourceIds: ['b', 'c'],
+    targetId: 'a',
+    deleteSources: false,
+    now: 9999
+  });
+  assert.strictEqual(keepRes.ok, true);
+  assert.deepStrictEqual(keepRes.removedIds, []);
+  assert.strictEqual(keepRes.sessions.length, 4);
+  assert.strictEqual(keepRes.addedSolves, 2);
+  assert.strictEqual(keepRes.totalSolves, 4);
+
+  // Merge 3 sessions into target 'a' and delete sources
+  const res = mergeMultipleSessions([s1, s2, s3, other], {
+    sourceIds: ['b', 'c', 'a'], // duplicate targetId ignored cleanly
+    targetId: 'a',
+    deleteSources: true,
+    now: 12345
+  });
+  assert.strictEqual(res.ok, true);
+  assert.deepStrictEqual(res.removedIds, ['b', 'c']);
+  assert.strictEqual(res.addedSolves, 2);
+  assert.strictEqual(res.totalSolves, 4);
+  assert.strictEqual(res.sessions.length, 2);
+  assert.deepStrictEqual(res.target.solves.map(s => s.id), ['s1', 's2', 's3', 's4']);
+  assert.strictEqual(res.target.lastUsedAt, 500);
+  assert.strictEqual(res.target.updatedAt, 12345);
 });

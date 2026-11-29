@@ -10,7 +10,7 @@ import {
 } from '../../caseVisualizer.js';
 import { PUZZLES, CUSTOM_EVENT_SCRAMBLE_LABELS, getSolveTargetsForPuzzle, getSolveTargetLabel } from '../../data/algRegistry.js';
 import { sanitizeHexColor, isTimerViewMode, DEFAULT_VISIBLE_EVENTS, ALL_BUILTIN_EVENT_IDS, isBetaPuzzle, isExperimentalEnabled, isTrackEnabled, isPuzzleEnabled } from '../../state/appStore.js';
-import { collectDeletableEmptySessions, getDropdownSessionsForPuzzle, getSessionLastUsedAt } from '../../state/sessionStore.js';
+import { collectDeletableEmptySessions, getDropdownSessionsForPuzzle, getSessionLastUsedAt, mergeMultipleSessions } from '../../state/sessionStore.js';
 import { recordTombstone } from '../../services/syncStorage.js';
 import {
   DEFAULT_THEME_COLORS,
@@ -206,6 +206,7 @@ export function createSettingsModalController({
   const settingsSessionsCountHint = typeof document !== "undefined" ? document.getElementById("settingsSessionsCountHint") : null;
   const settingsSessionsList = typeof document !== "undefined" ? document.getElementById("settingsSessionsList") : null;
   const settingsNewSessionBtn = typeof document !== "undefined" ? document.getElementById("settingsNewSessionBtn") : null;
+  const settingsSessionsMergeBtn = typeof document !== "undefined" ? document.getElementById("settingsSessionsMergeBtn") : null;
   const settingsSessionsShowAllBtn = typeof document !== "undefined" ? document.getElementById("settingsSessionsShowAllBtn") : null;
   const settingsSessionsHideEmptyBtn = typeof document !== "undefined" ? document.getElementById("settingsSessionsHideEmptyBtn") : null;
   const settingsSessionsDeleteEmptyBtn = typeof document !== "undefined" ? document.getElementById("settingsSessionsDeleteEmptyBtn") : null;
@@ -220,6 +221,16 @@ export function createSettingsModalController({
   const settingsSessionEditorScopeHint = typeof document !== "undefined" ? document.getElementById("settingsSessionEditorScopeHint") : null;
   const settingsSessionSaveBtn = typeof document !== "undefined" ? document.getElementById("settingsSessionSaveBtn") : null;
   const settingsSessionCancelBtn = typeof document !== "undefined" ? document.getElementById("settingsSessionCancelBtn") : null;
+  const settingsSessionsMergePanel = typeof document !== "undefined" ? document.getElementById("settingsSessionsMergePanel") : null;
+  const settingsMergePuzzleSelect = typeof document !== "undefined" ? document.getElementById("settingsMergePuzzleSelect") : null;
+  const settingsMergeTargetSelect = typeof document !== "undefined" ? document.getElementById("settingsMergeTargetSelect") : null;
+  const settingsMergeSourcesList = typeof document !== "undefined" ? document.getElementById("settingsMergeSourcesList") : null;
+  const settingsMergeSelectAllBtn = typeof document !== "undefined" ? document.getElementById("settingsMergeSelectAllBtn") : null;
+  const settingsMergeClearAllBtn = typeof document !== "undefined" ? document.getElementById("settingsMergeClearAllBtn") : null;
+  const settingsMergeDeleteSourcesCb = typeof document !== "undefined" ? document.getElementById("settingsMergeDeleteSourcesCb") : null;
+  const settingsMergeSummaryHint = typeof document !== "undefined" ? document.getElementById("settingsMergeSummaryHint") : null;
+  const settingsMergeConfirmBtn = typeof document !== "undefined" ? document.getElementById("settingsMergeConfirmBtn") : null;
+  const settingsMergeCancelBtn = typeof document !== "undefined" ? document.getElementById("settingsMergeCancelBtn") : null;
   const settingsStorageStatus = typeof document !== "undefined" ? document.getElementById("settingsStorageStatus") : null;
   const settingsRequestPersistBtn = typeof document !== "undefined" ? document.getElementById("settingsRequestPersistBtn") : null;
   const settingsNavBtns = typeof document !== "undefined" ? Array.from(document.querySelectorAll("[data-settings-tab]")) : [];
@@ -230,6 +241,7 @@ export function createSettingsModalController({
   let activeColorSubtab = appStore?.state?.darkMode ? "dark" : "light";
   let editingSessionId = null;
   let sessionFilterValue = "";
+  const mergeSelectedSourceIds = new Set();
 
   function setActiveColorSubtab(subtabId = "light") {
     const valid = ["light", "dark", "cube", "bld"];
@@ -776,8 +788,126 @@ export function createSettingsModalController({
     if (settingsSessionEditor) settingsSessionEditor.hidden = true;
   }
 
+  function closeMergePanel() {
+    mergeSelectedSourceIds.clear();
+    if (settingsSessionsMergePanel) settingsSessionsMergePanel.hidden = true;
+  }
+
+  function getMergeablePuzzleIds(sessions = []) {
+    const counts = new Map();
+    for (const sess of (Array.isArray(sessions) ? sessions : [])) {
+      if (!sess) continue;
+      const pid = sess.puzzle || "222";
+      counts.set(pid, (counts.get(pid) || 0) + 1);
+    }
+    return [...counts.entries()].filter(([, c]) => c >= 2).map(([pid]) => pid);
+  }
+
+  function getOrderedSessionsForPuzzle(puzzleId) {
+    const s = appStore.state;
+    const matching = (s.sessions || []).filter(x => x && (x.puzzle || "222") === puzzleId);
+    return [...matching].sort((a, b) => {
+      const diff = getSessionLastUsedAt(b) - getSessionLastUsedAt(a);
+      if (diff !== 0) return diff;
+      if (a.id === s.activeSessionId && b.id !== s.activeSessionId) return -1;
+      if (b.id === s.activeSessionId && a.id !== s.activeSessionId) return 1;
+      return 0;
+    });
+  }
+
+  function updateMergeSummary() {
+    const s = appStore.state;
+    const targetId = settingsMergeTargetSelect?.value || "";
+    const target = (s.sessions || []).find(x => x && x.id === targetId);
+    const count = mergeSelectedSourceIds.size;
+    if (settingsMergeConfirmBtn) {
+      settingsMergeConfirmBtn.disabled = !target || count === 0;
+      settingsMergeConfirmBtn.textContent = count > 0 ? `Merge ${count} Session${count === 1 ? "" : "s"}` : "Merge Sessions";
+    }
+    if (!settingsMergeSummaryHint) return;
+    if (!target || count === 0) {
+      settingsMergeSummaryHint.textContent = "Select one or more source sessions to merge into the chosen target session.";
+      return;
+    }
+    const sources = (s.sessions || []).filter(x => x && mergeSelectedSourceIds.has(x.id));
+    const sourceSolveTotal = sources.reduce((sum, x) => sum + (Array.isArray(x.solves) ? x.solves.length : 0), 0);
+    const deleteAfter = settingsMergeDeleteSourcesCb ? settingsMergeDeleteSourcesCb.checked : true;
+    settingsMergeSummaryHint.textContent = `${count} session${count === 1 ? "" : "s"} (${sourceSolveTotal} solve${sourceSolveTotal === 1 ? "" : "s"}) will merge into "${target.name}". ${deleteAfter ? "Source sessions will be deleted." : "Source sessions will be kept."}`;
+  }
+
+  function renderMergeSourcesList() {
+    if (!settingsMergeSourcesList) return;
+    const puzzleId = settingsMergePuzzleSelect?.value || "222";
+    const targetId = settingsMergeTargetSelect?.value || "";
+    const candidates = getOrderedSessionsForPuzzle(puzzleId).filter(x => x.id !== targetId);
+    const validIds = new Set(candidates.map(x => x.id));
+    for (const id of [...mergeSelectedSourceIds]) {
+      if (!validIds.has(id)) mergeSelectedSourceIds.delete(id);
+    }
+
+    if (candidates.length === 0) {
+      settingsMergeSourcesList.innerHTML = `<div class="hint" style="font-size: 0.8rem;">Need at least 2 sessions for this puzzle to merge.</div>`;
+    } else {
+      settingsMergeSourcesList.innerHTML = candidates.map(sess => {
+        const solveCount = Array.isArray(sess.solves) ? sess.solves.length : 0;
+        const checked = mergeSelectedSourceIds.has(sess.id) ? "checked" : "";
+        return `
+          <label class="settings-merge-source-item">
+            <span class="settings-merge-source-left">
+              <input type="checkbox" data-merge-source-id="${escapeHtml(sess.id)}" ${checked}>
+              <span class="settings-merge-source-name">${escapeHtml(sess.name || "Session")}</span>
+            </span>
+            <span class="settings-custom-event-badge">${solveCount} solve${solveCount === 1 ? "" : "s"}</span>
+          </label>
+        `;
+      }).join("");
+    }
+    updateMergeSummary();
+  }
+
+  function populateMergeTargetSelect(puzzleId) {
+    if (!settingsMergeTargetSelect) return;
+    const s = appStore.state;
+    const ordered = getOrderedSessionsForPuzzle(puzzleId);
+    settingsMergeTargetSelect.innerHTML = ordered.map(sess => {
+      const solveCount = Array.isArray(sess.solves) ? sess.solves.length : 0;
+      const activeTag = sess.id === s.activeSessionId ? " (Active)" : "";
+      return `<option value="${escapeHtml(sess.id)}">${escapeHtml(sess.name || "Session")}${activeTag} — ${solveCount} solve${solveCount === 1 ? "" : "s"}</option>`;
+    }).join("");
+    const activeInPuzzle = ordered.find(sess => sess.id === s.activeSessionId);
+    settingsMergeTargetSelect.value = (activeInPuzzle || ordered[0])?.id || "";
+  }
+
+  function openMergePanel() {
+    if (!settingsSessionsMergePanel) return;
+    const s = appStore.state;
+    const mergeablePuzzles = getMergeablePuzzleIds(s.sessions);
+    if (mergeablePuzzles.length === 0) return;
+
+    closeSessionEditor();
+    mergeSelectedSourceIds.clear();
+
+    if (settingsMergePuzzleSelect) {
+      settingsMergePuzzleSelect.innerHTML = mergeablePuzzles.map(pid => {
+        const pName = PUZZLES[pid]?.name || PUZZLES[pid]?.shortName || pid;
+        return `<option value="${escapeHtml(pid)}">${escapeHtml(pName)}</option>`;
+      }).join("");
+      const preferred = (sessionFilterValue && sessionFilterValue !== "all" && mergeablePuzzles.includes(sessionFilterValue))
+        ? sessionFilterValue
+        : (mergeablePuzzles.includes(s.currentPuzzle) ? s.currentPuzzle : mergeablePuzzles[0]);
+      settingsMergePuzzleSelect.value = preferred;
+    }
+
+    const chosenPuzzle = settingsMergePuzzleSelect?.value || mergeablePuzzles[0];
+    populateMergeTargetSelect(chosenPuzzle);
+    if (settingsMergeDeleteSourcesCb) settingsMergeDeleteSourcesCb.checked = true;
+    renderMergeSourcesList();
+    settingsSessionsMergePanel.hidden = false;
+  }
+
   function openSessionEditor(sess = null) {
     if (!settingsSessionEditor) return;
+    closeMergePanel();
     const s = appStore.state;
     const isEdit = Boolean(sess);
     editingSessionId = isEdit ? sess.id : null;
@@ -844,6 +974,13 @@ export function createSettingsModalController({
         ? `Delete All Empty (${deletableEmpty.length})`
         : "Delete All Empty";
     }
+    if (settingsSessionsMergeBtn) {
+      const mergeable = getMergeablePuzzleIds(s.sessions);
+      const canMerge = sessionFilterValue === "all"
+        ? mergeable.length > 0
+        : mergeable.includes(sessionFilterValue);
+      settingsSessionsMergeBtn.disabled = !canMerge;
+    }
     settingsSessionsList.innerHTML = renderSessionsManagerListHtml({
       sessions: s.sessions,
       activeSessionId: s.activeSessionId,
@@ -872,6 +1009,7 @@ export function createSettingsModalController({
     if (!modal) return;
     setPickingColor(false);
     closeSessionEditor();
+    closeMergePanel();
     sessionFilterValue = appStore?.state?.currentPuzzle || "all";
     setActiveTab(activeTab);
     setActiveColorSubtab(activeColorSubtab);
@@ -1427,6 +1565,108 @@ export function createSettingsModalController({
 
     syncAfterSessionChange();
     showToast(`Deleted ${deleteIds.size} empty ${noun}`, "success", 2500);
+  });
+
+  settingsSessionsMergeBtn?.addEventListener("click", () => {
+    if (settingsSessionsMergePanel && !settingsSessionsMergePanel.hidden) {
+      closeMergePanel();
+    } else {
+      openMergePanel();
+    }
+  });
+
+  settingsMergeCancelBtn?.addEventListener("click", closeMergePanel);
+
+  settingsMergePuzzleSelect?.addEventListener("change", () => {
+    mergeSelectedSourceIds.clear();
+    populateMergeTargetSelect(settingsMergePuzzleSelect.value);
+    renderMergeSourcesList();
+  });
+
+  settingsMergeTargetSelect?.addEventListener("change", () => {
+    mergeSelectedSourceIds.delete(settingsMergeTargetSelect.value);
+    renderMergeSourcesList();
+  });
+
+  settingsMergeSourcesList?.addEventListener("change", (e) => {
+    const cb = e.target.closest("input[data-merge-source-id]");
+    if (!cb) return;
+    const id = cb.dataset.mergeSourceId;
+    if (cb.checked) mergeSelectedSourceIds.add(id);
+    else mergeSelectedSourceIds.delete(id);
+    updateMergeSummary();
+  });
+
+  settingsMergeSelectAllBtn?.addEventListener("click", () => {
+    settingsMergeSourcesList?.querySelectorAll("input[data-merge-source-id]").forEach(cb => {
+      cb.checked = true;
+      mergeSelectedSourceIds.add(cb.dataset.mergeSourceId);
+    });
+    updateMergeSummary();
+  });
+
+  settingsMergeClearAllBtn?.addEventListener("click", () => {
+    mergeSelectedSourceIds.clear();
+    settingsMergeSourcesList?.querySelectorAll("input[data-merge-source-id]").forEach(cb => {
+      cb.checked = false;
+    });
+    updateMergeSummary();
+  });
+
+  settingsMergeDeleteSourcesCb?.addEventListener("change", updateMergeSummary);
+
+  settingsMergeConfirmBtn?.addEventListener("click", async () => {
+    const s = appStore.state;
+    const targetId = settingsMergeTargetSelect?.value || "";
+    const target = (s.sessions || []).find(x => x && x.id === targetId);
+    const sourceIds = [...mergeSelectedSourceIds];
+    const deleteSources = settingsMergeDeleteSourcesCb ? settingsMergeDeleteSourcesCb.checked : true;
+    if (!target || sourceIds.length === 0) return;
+
+    const noun = sourceIds.length === 1 ? "session" : "sessions";
+    const ok = await modalManager.confirmDialog({
+      title: `Merge ${sourceIds.length} ${sourceIds.length === 1 ? "Session" : "Sessions"}`,
+      message: `Merge ${sourceIds.length} ${noun} into "${target.name}"?${deleteSources ? " Source sessions will be deleted after merging." : ""}`,
+      confirmLabel: "Merge",
+      danger: deleteSources
+    });
+    if (!ok) return;
+
+    const res = mergeMultipleSessions(s.sessions, {
+      sourceIds,
+      targetId,
+      deleteSources,
+      now: Date.now()
+    });
+    if (!res.ok) {
+      showToast(res.reason || "Could not merge sessions.", "warning");
+      return;
+    }
+
+    for (const id of res.removedIds) {
+      recordTombstone("sessions", id);
+    }
+    s.sessions = res.sessions;
+
+    if (editingSessionId && res.removedIds.includes(editingSessionId)) {
+      closeSessionEditor();
+    }
+    if (res.removedIds.includes(s.activeSessionId) || s.activeSessionId === targetId) {
+      const sessionModal = getSessionModal();
+      if (typeof sessionModal?.switchSession === "function") {
+        sessionModal.switchSession(targetId);
+      } else {
+        s.activeSessionId = targetId;
+      }
+    }
+
+    closeMergePanel();
+    syncAfterSessionChange();
+    showToast(
+      `Merged ${sourceIds.length} ${noun} (+${res.addedSolves} solve${res.addedSolves === 1 ? "" : "s"}) into "${res.target.name}"`,
+      "success",
+      2800
+    );
   });
 
   settingsSessionsList?.addEventListener("change", (e) => {

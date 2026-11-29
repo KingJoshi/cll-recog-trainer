@@ -396,6 +396,73 @@ export function collectDeletableEmptySessions(sessions = [], { puzzleFilter = "a
   return filtered.filter(sess => deletableIds.has(sess.id));
 }
 
+/**
+ * Merge solves from one or more source sessions of the same puzzle into `targetId`,
+ * deduplicating and sorting chronologically via `mergeSolveLists`.
+ */
+export function mergeMultipleSessions(
+  sessions = [],
+  { sourceIds = [], targetId = "", deleteSources = true, now = Date.now() } = {}
+) {
+  const list = Array.isArray(sessions) ? sessions : [];
+  const target = list.find(s => s && s.id === targetId);
+  if (!target) {
+    return { ok: false, reason: "Target session not found." };
+  }
+
+  const seenSourceIds = new Set();
+  const sources = [];
+  for (const rawId of (Array.isArray(sourceIds) ? sourceIds : [])) {
+    if (!rawId || rawId === targetId || seenSourceIds.has(rawId)) continue;
+    seenSourceIds.add(rawId);
+    const found = list.find(s => s && s.id === rawId);
+    if (found) sources.push(found);
+  }
+  if (sources.length === 0) {
+    return { ok: false, reason: "Select at least one session to merge." };
+  }
+
+  const targetPuzzle = target.puzzle || "222";
+  if (sources.some(src => (src.puzzle || "222") !== targetPuzzle)) {
+    return { ok: false, reason: "Only sessions for the same puzzle can be merged." };
+  }
+
+  let mergedSolves = mergeSolveLists([], target.solves || []);
+  const targetBeforeCount = Array.isArray(target.solves) ? target.solves.length : 0;
+  for (const src of sources) {
+    mergedSolves = mergeSolveLists(mergedSolves, src.solves || []);
+  }
+  const addedSolves = Math.max(0, mergedSolves.length - targetBeforeCount);
+  const maxLastUsedAt = Math.max(
+    getSessionLastUsedAt(target),
+    ...sources.map(getSessionLastUsedAt)
+  );
+
+  const updatedTarget = {
+    ...target,
+    solves: mergedSolves,
+    updatedAt: now
+  };
+  if (maxLastUsedAt > 0) {
+    updatedTarget.lastUsedAt = maxLastUsedAt;
+  }
+
+  const removedIds = deleteSources ? sources.map(s => s.id) : [];
+  const removedSet = new Set(removedIds);
+  const nextSessions = list
+    .filter(s => s && !removedSet.has(s.id))
+    .map(s => (s.id === targetId ? updatedTarget : s));
+
+  return {
+    ok: true,
+    sessions: nextSessions,
+    target: updatedTarget,
+    removedIds,
+    addedSolves,
+    totalSolves: mergedSolves.length
+  };
+}
+
 function makeUniqueSessionName(sessions = [], baseName = "Session") {
   const existingNames = new Set((sessions || []).map(s => (s?.name || "").trim().toLowerCase()));
   let finalName = baseName;

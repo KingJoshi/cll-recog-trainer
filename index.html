@@ -1104,6 +1104,7 @@
               </div>
               <div class="settings-events-actions">
                 <button type="button" id="settingsNewSessionBtn" class="btn btn-xs btn-primary">+ New Session</button>
+                <button type="button" id="settingsSessionsMergeBtn" class="btn btn-xs">Merge…</button>
                 <button type="button" id="settingsSessionsShowAllBtn" class="btn btn-xs">Show All</button>
                 <button type="button" id="settingsSessionsHideEmptyBtn" class="btn btn-xs">Hide Empty</button>
                 <button type="button" id="settingsSessionsDeleteEmptyBtn" class="btn btn-xs btn-danger">Delete All Empty</button>
@@ -1154,6 +1155,41 @@
               <div class="settings-session-editor-actions">
                 <button type="button" id="settingsSessionSaveBtn" class="btn btn-xs btn-primary">Save Session</button>
                 <button type="button" id="settingsSessionCancelBtn" class="btn btn-xs">Cancel</button>
+              </div>
+            </div>
+
+            <div id="settingsSessionsMergePanel" class="settings-session-editor" hidden>
+              <div class="settings-session-editor-head">
+                <strong>Merge Multiple Sessions</strong>
+              </div>
+              <div class="settings-session-editor-grid">
+                <label class="settings-session-field">
+                  <span>Puzzle</span>
+                  <select id="settingsMergePuzzleSelect" class="sim-select"></select>
+                </label>
+                <label class="settings-session-field">
+                  <span>Merge Into</span>
+                  <select id="settingsMergeTargetSelect" class="sim-select"></select>
+                </label>
+              </div>
+              <div class="settings-merge-sources-head">
+                <span>Source sessions to merge from:</span>
+                <div class="settings-merge-sources-actions">
+                  <button type="button" id="settingsMergeSelectAllBtn" class="btn btn-xs">Select All</button>
+                  <button type="button" id="settingsMergeClearAllBtn" class="btn btn-xs">Clear</button>
+                </div>
+              </div>
+              <div id="settingsMergeSourcesList" class="settings-merge-sources-list"></div>
+              <div class="settings-toggles-list" style="margin-top: 8px;">
+                <label class="solve-toggle-label">
+                  <input type="checkbox" id="settingsMergeDeleteSourcesCb" checked>
+                  <span>Delete source sessions after merging</span>
+                </label>
+              </div>
+              <p id="settingsMergeSummaryHint" class="hint" style="margin: 6px 0 0; font-size: 0.78rem;"></p>
+              <div class="settings-session-editor-actions">
+                <button type="button" id="settingsMergeConfirmBtn" class="btn btn-xs btn-primary" disabled>Merge Sessions</button>
+                <button type="button" id="settingsMergeCancelBtn" class="btn btn-xs">Cancel</button>
               </div>
             </div>
 
