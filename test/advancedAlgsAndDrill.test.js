@@ -188,25 +188,28 @@ test('AppStore persists trainSubMode alg-drill cleanly and AlgDrillView tracks l
   assert.strictEqual(view.currentCase?.id, 'coll-S1');
   assert.strictEqual(view.currentAlg, "R U R' U R U2 R'");
 
+  // Default trainingBottomFaces is ['white'] -> z2 prefix transforms 3x3 moves:
+  // R -> L, U -> D, R' -> L', and off-track user D -> hardware U / U'
   let ts = 1000;
-  view.handleSmartMove('R', ts); ts += 120;
+  view.handleSmartMove('L', ts); ts += 120;
   assert.strictEqual(view.tracker.currentIndex, 1);
 
-  // Off-track mistake D, then undo D'
-  view.handleSmartMove('D', ts); ts += 100;
+  // Off-track mistake (hardware U / user D), then undo (hardware U' / user D')
+  view.handleSmartMove('U', ts); ts += 100;
   assert.strictEqual(view.mistakesInRep, 1);
   assert.strictEqual(view.tracker.getStatus().hasError, true);
-  view.handleSmartMove("D'", ts); ts += 100;
+  assert.deepStrictEqual(view.tracker.getStatus().corrections, ["D'"]);
+  view.handleSmartMove("U'", ts); ts += 100;
   assert.strictEqual(view.tracker.getStatus().hasError, false);
 
-  // Finish remaining moves including U2 split into U + U
-  view.handleSmartMove('U', ts); ts += 100;
-  view.handleSmartMove("R'", ts); ts += 100;
-  view.handleSmartMove('U', ts); ts += 100;
-  view.handleSmartMove('R', ts); ts += 100;
-  view.handleSmartMove('U', ts); ts += 80;
-  view.handleSmartMove('U', ts); ts += 100;
-  view.handleSmartMove("R'", ts);
+  // Finish remaining moves including U2 (hardware D2) split into D + D
+  view.handleSmartMove('D', ts); ts += 100;
+  view.handleSmartMove("L'", ts); ts += 100;
+  view.handleSmartMove('D', ts); ts += 100;
+  view.handleSmartMove('L', ts); ts += 100;
+  view.handleSmartMove('D', ts); ts += 80;
+  view.handleSmartMove('D', ts); ts += 100;
+  view.handleSmartMove("L'", ts);
 
   assert.strictEqual(view.phase, 'done');
   assert.strictEqual(view.repHistory.length, 1);
@@ -374,4 +377,81 @@ test('PracticeView refreshBottomOrientation re-renders bottom chips and regenera
   assert.ok(container.innerHTML.includes('data-bottom-face="white" aria-pressed="true"'));
   assert.ok(container.innerHTML.includes('data-bottom-face="yellow" aria-pressed="true"'));
   pv.deactivate();
+});
+
+test('AlgDrillView matches 2x2 smart-cube moves under z2, across consecutive reps, in setup-alg mode, and with White-top', () => {
+  const store = new AppStore();
+  store.state.currentPuzzle = '222';
+  store.state.currentTrackId = 'cll';
+  store.state.selectedCases = new Set(['L3']);
+  store.setTrainingBottomFaces(['white']);
+
+  const container = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+  const view = new AlgDrillView({
+    container,
+    appStore: store,
+    isCubeConnected: () => true
+  });
+  view.setTrack('222', 'cll');
+  assert.strictEqual(view.currentCase?.id, 'L3');
+  // CLL L3 default alg: U R' F2 R2 U' R' F R' F2 R
+  // Under z2 (White bottom) on 2x2 hardware sensors: U F' U2 F2 R' U' R F' R2 F
+  let ts = 1000;
+  view.handleSmartMove('U', ts); ts += 80;
+  view.handleSmartMove("F'", ts); ts += 80;
+  // Partial double turn on F2 (hardware U2) should render displayFace 'F' in teleprompter
+  view.handleSmartMove('U', ts); ts += 80;
+  const teleHtml = view._renderTeleprompterTokens();
+  assert.ok(teleHtml.includes('<span class="drill-tok is-current">F</span>'), `Expected displayFace F in teleprompter, got: ${teleHtml}`);
+  view.handleSmartMove('U', ts); ts += 80;
+
+  for (const m of ['F', 'F', "R'", "U'", 'R', "F'", 'R', 'R', 'F']) {
+    view.handleSmartMove(m, ts);
+    ts += 80;
+  }
+  assert.strictEqual(view.phase, 'done');
+  assert.strictEqual(view.repHistory.length, 1);
+  assert.strictEqual(view.repHistory[0].mistakes, 0);
+
+  // Advance immediately to Rep 2 in alg-only mode: 2x2 sensor frame must continue seamlessly
+  view._advanceToNextRep();
+  assert.strictEqual(view.phase, 'alg');
+  for (const m of ['R', "U'", 'R', 'R', 'U', 'U', "F'", "R'", 'F', "U'", 'F', 'F', 'U']) {
+    view.handleSmartMove(m, ts);
+    ts += 80;
+  }
+  assert.strictEqual(view.phase, 'done');
+  assert.strictEqual(view.repHistory.length, 2);
+  assert.strictEqual(view.repHistory[1].mistakes, 0);
+
+  // Switching to Bottom: Yellow (White on top, Green in front) removes z2 and resets sensor map
+  store.setTrainingBottomFaces(['yellow']);
+  view.refreshOrientation();
+  for (const m of ['U', "R'", 'F', 'F', 'R', 'R', "U'", "R'", 'F', "R'", 'F', 'F', 'R']) {
+    view.handleSmartMove(m, ts);
+    ts += 80;
+  }
+  assert.strictEqual(view.phase, 'done');
+  assert.strictEqual(view.repHistory.length, 3);
+  assert.strictEqual(view.repHistory[2].mistakes, 0);
+
+  // Setup + Alg mode with Bottom: White (z2): setup F' R' U2 F' R' U2 R F' U' R' -> alg U R' F2 R2 U' R' F R' F2 R
+  store.setTrainingBottomFaces(['white']);
+  view.execMode = 'setup-alg';
+  view._loadCurrentCase({ resetDisplay: false });
+  assert.strictEqual(view.phase, 'setup');
+  for (const m of ["F'", "R'", 'F', 'F', "U'", "R'", 'F', 'F', 'R', "F'", "U'", "F'"]) {
+    view.handleSmartMove(m, ts);
+    ts += 80;
+  }
+  assert.strictEqual(view.phase, 'alg');
+  for (const m of ['U', "R'", 'U', 'U', 'R', 'R', "F'", "R'", 'U', "F'", 'U', 'U', 'F']) {
+    view.handleSmartMove(m, ts);
+    ts += 80;
+  }
+  assert.strictEqual(view.phase, 'done');
+  assert.strictEqual(view.repHistory.length, 4);
+  assert.strictEqual(view.repHistory[3].mistakes, 0);
+
+  view.deactivate();
 });

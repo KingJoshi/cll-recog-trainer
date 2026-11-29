@@ -72,9 +72,11 @@ function buildHwToUserFaceMap(wcaFaceMap, sensor222Map, is2x2) {
  * physical smart-cube hardware turns (WCA coordinates for 3x3+, and pure {U, R, F}
  * DLB-anchored coordinates for 2x2) while preserving the original display text.
  */
-export function conjugateTokensToHardwareMoves(tokens = [], { is2x2 = false } = {}) {
+export function conjugateTokensToHardwareMoves(tokens = [], { is2x2 = false, initialSensor222Map = null } = {}) {
   let wcaFaceMap = { U: "U", D: "D", F: "F", B: "B", R: "R", L: "L" };
-  let sensor222Map = { U: "U", D: "D", F: "F", B: "B", R: "R", L: "L" };
+  let sensor222Map = initialSensor222Map
+    ? { ...initialSensor222Map }
+    : { U: "U", D: "D", F: "F", B: "B", R: "R", L: "L" };
   const leadingRotations = [];
   const moves = [];
 
@@ -115,7 +117,8 @@ export function conjugateTokensToHardwareMoves(tokens = [], { is2x2 = false } = 
   return {
     leadingRotations,
     moves,
-    defaultHwToUserFace: buildHwToUserFaceMap(wcaFaceMap, sensor222Map, is2x2)
+    defaultHwToUserFace: buildHwToUserFaceMap(wcaFaceMap, sensor222Map, is2x2),
+    finalSensor222Map: { ...sensor222Map }
   };
 }
 
@@ -226,12 +229,16 @@ export class ScrambleTracker {
   reset(scrambleStr = '', options = {}) {
     this.rawScramble = scrambleStr || '';
     this.scrambleString = this.rawScramble;
-    this.trackerOptions = { is2x2: Boolean(options?.is2x2) };
+    this.trackerOptions = {
+      is2x2: Boolean(options?.is2x2),
+      initialSensor222Map: options?.initialSensor222Map ? { ...options.initialSensor222Map } : null
+    };
     this.originalTokens = this._extractTokens(this.rawScramble);
-    const { leadingRotations, moves, defaultHwToUserFace } = conjugateTokensToHardwareMoves(this.originalTokens, this.trackerOptions);
+    const { leadingRotations, moves, defaultHwToUserFace, finalSensor222Map } = conjugateTokensToHardwareMoves(this.originalTokens, this.trackerOptions);
     this.leadingRotations = leadingRotations;
     this.moves = moves;
     this.defaultHwToUserFace = defaultHwToUserFace || {};
+    this.finalSensor222Map = finalSensor222Map || null;
 
     this.currentIndex = 0;
     this.currentSubAmount = 0; // Tracks partial progress on current move (e.g. turned R of R2)

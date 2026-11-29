@@ -841,7 +841,7 @@ export function createSmartCubeController({
     const s = appStore.state;
     const timerCtrl = getTimerCtrl();
     if (s.mode === "practice" && s.trainSubMode === "alg-drill") {
-      getAlgDrillView()?.handleSmartMove?.(move, e.detail?.timestamp);
+      getAlgDrillView()?.handleSmartMove?.(move, e.detail?.timestamp, Boolean(isSolved));
       if (cubeCard && !cubeCard.hidden) {
         freeMovesCtrl?.applyFreeMove?.(move);
       }

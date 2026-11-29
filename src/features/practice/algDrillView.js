@@ -8,7 +8,7 @@ import { getTrack, getPreferredAlg, setPreferredAlg, getCustomAlgsForCase } from
 import { getEffectiveAlgsForCase } from '../../cube/algMirror.js';
 import { getCachedCaseSvg, renderCaseSvg } from '../../caseVisualizer.js';
 import { ScrambleTracker, formatMove } from '../../scrambleTracker.js';
-import { normalize2x2ScrambleToURF, applyTrainingBottomOrientation, pickBottomLayerOrientation } from '../../services/scrambleService.js';
+import { applyTrainingBottomOrientation, pickBottomLayerOrientation } from '../../services/scrambleService.js';
 import { getWeakestCasesForTrack } from '../../services/weakCasesService.js';
 import { escapeHtml, formatCfopSplitMs } from '../../services/htmlUtils.js';
 import { computeAverageOfN } from '../../services/solveStats.js';
@@ -64,6 +64,7 @@ export class AlgDrillView {
     this._timerInterval = null;
     this._timerUiStartedAt = null;
     this._svgLoadToken = 0;
+    this._sensor222Map = null;
   }
 
   _startLiveTimer() {
@@ -107,6 +108,7 @@ export class AlgDrillView {
     this.repOnCurrent = 0;
     this.repHistory = [];
     this.lastRepResult = null;
+    this._sensor222Map = null;
     this._syncPoolFromStore();
     this._loadCurrentCase({ resetDisplay: true });
     this.render();
@@ -281,15 +283,7 @@ export class AlgDrillView {
     this.render();
   }
 
-  _formatForSmartTracker(seq) {
-    if (!seq) return "";
-    if (this.currentPuzzle === "222" && /[LDB]/i.test(seq)) {
-      return normalize2x2ScrambleToURF(seq);
-    }
-    return seq;
-  }
-
-  _loadCurrentCase({ resetDisplay = false } = {}) {
+  _loadCurrentCase({ resetDisplay = false, preserveSensorMap = false } = {}) {
     this._stopLiveTimer();
     if (this._advanceTimer) {
       clearTimeout(this._advanceTimer);
@@ -301,6 +295,7 @@ export class AlgDrillView {
       this.currentAlg = "";
       this.currentSetup = "";
       this.phase = "idle";
+      this._sensor222Map = null;
       this.tracker.reset("");
       return;
     }
@@ -308,8 +303,8 @@ export class AlgDrillView {
     const caseObj = track.caseById.get(this.poolIds[idx]) || track.cases[0];
     this.currentCase = caseObj;
     const rawAlg = this._resolvePreferredAlg(caseObj);
-    // Strip whole-cube rotations for physical smart cube turn matching if only rotations
-    this.currentAlg = rawAlg.replace(/\b[xyz][2']?\b/gi, "").replace(/\s+/g, " ").trim();
+    // Preserve cube rotations (x, y, z) so ScrambleTracker conjugates subsequent turns accurately
+    this.currentAlg = cleanAlg(rawAlg || "");
     if (caseObj.setup) {
       this.currentSetup = caseObj.setup;
     } else if (this.currentAlg) {
@@ -325,17 +320,26 @@ export class AlgDrillView {
     this.execStartedAt = null;
     this.mistakesInRep = 0;
 
+    if (!preserveSensorMap) {
+      this._sensor222Map = null;
+    }
+
     const s = this.appStore?.state || {};
     this.currentOrientation = pickBottomLayerOrientation(s.trainingBottomFaces);
     const is2x2 = this.currentPuzzle === "222";
+    const sensorOpts = {
+      is2x2,
+      initialSensor222Map: is2x2 ? this._sensor222Map : null
+    };
 
     if (this.execMode === "setup-alg" && this.currentSetup) {
       this.phase = "setup";
       const orientedSetup = [this.currentOrientation, this.currentSetup].filter(Boolean).join(" ").trim();
-      this.tracker.reset(orientedSetup, { is2x2 });
+      this.tracker.reset(orientedSetup, sensorOpts);
     } else {
       this.phase = "alg";
-      this.tracker.reset(this._formatForSmartTracker(this.currentAlg), { is2x2 });
+      const orientedAlg = [this.currentOrientation, this.currentAlg].filter(Boolean).join(" ").trim();
+      this.tracker.reset(orientedAlg, sensorOpts);
     }
 
     if (resetDisplay && this.onApplyScrambleToDisplay) {
@@ -348,18 +352,20 @@ export class AlgDrillView {
   }
 
   refreshOrientation() {
+    this._sensor222Map = null;
     this._loadCurrentCase({ resetDisplay: true });
     this.render();
   }
 
   _advanceToNextRep() {
     if (this.poolIds.length === 0) return;
+    const preserveSensorMap = this.execMode === "alg-only";
     if (this.targetRepsPerCase === 0) {
       // Infinite on current unless random
       if (this.orderMode === "random" && this.poolIds.length > 1) {
         this.queueIdx = Math.floor(Math.random() * this.poolIds.length);
       }
-      this._loadCurrentCase({ resetDisplay: true });
+      this._loadCurrentCase({ resetDisplay: true, preserveSensorMap });
       this.render();
       return;
     }
@@ -377,16 +383,17 @@ export class AlgDrillView {
         this.queueIdx = (this.queueIdx + 1) % this.poolIds.length;
       }
     }
-    this._loadCurrentCase({ resetDisplay: true });
+    this._loadCurrentCase({ resetDisplay: true, preserveSensorMap });
     this.render();
   }
 
-  handleSmartMove(moveStr, timestamp = null) {
+  handleSmartMove(moveStr, timestamp = null, isSolved = false) {
     if (!moveStr || !this.currentCase) return false;
     const tok = String(moveStr).trim();
     if (!tok || /^[xyz][2']?$/i.test(tok)) return false;
 
     if (this.phase === "done") {
+      if (isSolved) this._sensor222Map = null;
       // Starting immediately with a move on next rep accelerates drilling
       return false;
     }
@@ -401,8 +408,12 @@ export class AlgDrillView {
       if (st.hasError) this.mistakesInRep++;
       if (this.tracker.isComplete()) {
         this.phase = "alg";
+        this._sensor222Map = this.currentPuzzle === "222" ? this.tracker.finalSensor222Map : null;
         const orientedAlg = [this.currentOrientation, this.currentAlg].filter(Boolean).join(" ").trim();
-        this.tracker.reset(orientedAlg, { is2x2: this.currentPuzzle === "222" });
+        this.tracker.reset(orientedAlg, {
+          is2x2: this.currentPuzzle === "222",
+          initialSensor222Map: this._sensor222Map
+        });
         this.execStartedAt = null;
       }
       this.render();
@@ -421,6 +432,9 @@ export class AlgDrillView {
         this.mistakesInRep++;
       }
       if (this.tracker.isComplete()) {
+        this._sensor222Map = (this.currentPuzzle === "222" && !isSolved && this.execMode === "alg-only")
+          ? this.tracker.finalSensor222Map
+          : null;
         const endT = now;
         const durationMs = this.execStartedAt != null
           ? Math.max(80, Math.round(endT - this.execStartedAt))
@@ -519,7 +533,7 @@ export class AlgDrillView {
     if (this.tracker.currentIndex < this.tracker.moves.length) {
       const cur = this.tracker.moves[this.tracker.currentIndex];
       const rem = (cur.amount - this.tracker.currentSubAmount + 4) % 4;
-      const nextText = this.tracker.currentSubAmount > 0 ? formatMove(cur.face, rem) : cur.text;
+      const nextText = this.tracker.currentSubAmount > 0 ? formatMove(cur.displayFace || cur.face, rem) : cur.text;
       const cls = status.hasError ? "drill-tok is-error" : "drill-tok is-current";
       parts.push(`<span class="${cls}">${escapeHtml(nextText)}</span>`);
     }
