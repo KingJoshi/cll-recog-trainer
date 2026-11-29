@@ -172,6 +172,14 @@ export class AlgDrillView {
     this.poolIds = ids;
   }
 
+  _getPrefSubScope() {
+    if (this.currentPuzzle !== "333oh") return null;
+    const s = this.appStore?.state || {};
+    const ohHand = s.ohHand || "left";
+    const ohTableAbuse = s.ohTableAbuse !== false;
+    return ohTableAbuse ? ohHand : `${ohHand}:no-table`;
+  }
+
   _getAllAlgsForCase(caseObj) {
     if (!caseObj) return { algs: [], activeAlgId: "" };
     const s = this.appStore?.state || {};
@@ -194,8 +202,9 @@ export class AlgDrillView {
       seenAlg.add(key);
       algs.push(a);
     }
-    const prefId = getPreferredAlg(this.currentPuzzle, caseObj.id);
-    const active = (prefId && algs.find(a => a.id === prefId)) || algs.find(a => a.isDefault) || algs[0];
+    const defaultAlg = algs.find(a => a.isDefault) || algs[0];
+    const prefId = getPreferredAlg(caseObj.id, defaultAlg?.id, this.currentPuzzle, this._getPrefSubScope());
+    const active = (prefId && algs.find(a => a.id === prefId)) || defaultAlg;
     return { algs, activeAlgId: active?.id || "" };
   }
 
@@ -207,7 +216,7 @@ export class AlgDrillView {
 
   selectAlgForCurrentCase(algId) {
     if (!this.currentCase || !algId) return;
-    setPreferredAlg(this.currentPuzzle, this.currentCase.id, algId);
+    setPreferredAlg(this.currentCase.id, algId, this.currentPuzzle, this._getPrefSubScope());
     this._loadCurrentCase({ resetDisplay: true });
     this.render();
   }

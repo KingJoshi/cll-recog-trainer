@@ -5,7 +5,7 @@ import { puzzles } from 'cubing/puzzles';
 import { collCases } from '../src/data/collData.js';
 import { cmllCases } from '../src/data/cmllData.js';
 import { wvCases } from '../src/data/wvData.js';
-import { formatCaseDisplayId, getTrack } from '../src/data/algRegistry.js';
+import { formatCaseDisplayId, getPreferredAlg, getTrack } from '../src/data/algRegistry.js';
 import { renderCaseSvg } from '../src/cube/caseSvgRenderer.js';
 import { resolveDrillableCaseId, getWeakestCasesForTrack } from '../src/services/weakCasesService.js';
 import { AlgDrillView } from '../src/features/practice/algDrillView.js';
@@ -549,5 +549,37 @@ test('AlgDrillView auto-resets off-track reps when the smart cube is solved', ()
   assert.strictEqual(view.repHistory.length, 2);
   assert.strictEqual(view.repHistory[1].mistakes, 0);
 
+  view.deactivate();
+});
+
+test('AlgDrillView selectAlgForCurrentCase switches active drill algorithm and persists per puzzle', () => {
+  const store = new AppStore();
+  store.state.currentPuzzle = '222';
+  store.state.currentTrackId = 'cll';
+  store.state.selectedCases = new Set(['L3']);
+  store.setTrainingBottomFaces(['yellow']); // white top, no z2 so tracker tokens match alg directly
+
+  const container = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+  const view = new AlgDrillView({
+    container,
+    appStore: store,
+    isCubeConnected: () => true
+  });
+  view.setTrack('222', 'cll');
+  assert.strictEqual(view.currentAlg, "U R' F2 R2 U' R' F R' F2 R");
+
+  // Switch to L3-2: R U2 R2 F R F' R U2 R'
+  view.selectAlgForCurrentCase('L3-2');
+  assert.strictEqual(view.currentAlg, "R U2 R2 F R F' R U2 R'");
+  assert.strictEqual(getPreferredAlg('L3', 'L3-default', '222', null), 'L3-2');
+  assert.strictEqual(
+    view.tracker.moves.map(m => `${m.displayFace}${m.amount === 2 ? '2' : m.amount === 3 ? "'" : ''}`).join(' '),
+    "R U2 R2 F R F' R U2 R'"
+  );
+  assert.ok(container.innerHTML.includes('alg-drill-alg-row active'));
+
+  // Switch back to default so shared test preference stays clean
+  view.selectAlgForCurrentCase('L3-default');
+  assert.strictEqual(view.currentAlg, "U R' F2 R2 U' R' F R' F2 R");
   view.deactivate();
 });
