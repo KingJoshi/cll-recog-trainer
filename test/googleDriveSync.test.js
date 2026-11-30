@@ -291,11 +291,22 @@ test('GoogleDriveSyncService: initial upload, second-machine reload, concurrent 
     solvesB.push({ uid: "solve-B1", puzzle: "333", ms: 10100, rawMs: 10100, at: clock + 1, scramble: "L D L'" });
     storeB.setSolves(solvesB);
 
-    // Test 401 silent refresh + retry + merge
+    // 401 during background auto-sync should switch to needs_reauth without triggering a GIS popup;
+    // explicit manual sync refreshes interactively and completes the merge.
     mockFetchB.setForce401(true);
     clock += 500;
-    const mergeSyncRes = await syncB.syncNow({ reason: "manual", interactive: false });
+    const reqCountBeforeAuto401 = gisB.requests.length;
+    const autoRetryRes = await syncB.syncNow({ reason: "auto", interactive: false });
+    assert.strictEqual(autoRetryRes.ok, false);
+    assert.strictEqual(autoRetryRes.needsReauth, true);
+    assert.strictEqual(syncB.getState().status, "needs_reauth");
+    assert.strictEqual(gisB.requests.length, reqCountBeforeAuto401);
+
+    const mergeSyncRes = await syncB.syncNow({ reason: "manual", interactive: true });
     assert.strictEqual(mergeSyncRes.ok, true);
+    assert.strictEqual(gisB.requests.length, reqCountBeforeAuto401 + 1);
+    assert.strictEqual(gisB.requests[gisB.requests.length - 1].prompt, "");
+    assert.strictEqual(gisB.requests[gisB.requests.length - 1].login_hint, "cuber@example.com");
     assert.strictEqual(mergeSyncRes.localChanged, true);
     assert.strictEqual(mergeSyncRes.remoteChanged, true);
     assert.strictEqual(storeB.state.darkMode, false);
@@ -323,7 +334,7 @@ test('GoogleDriveSyncService: initial upload, second-machine reload, concurrent 
   }
 });
 
-test('GoogleDriveSyncService transitions to needs_reauth when non-interactive refresh returns login_required', async () => {
+test('GoogleDriveSyncService transitions to needs_reauth without spawning GIS popups in background', async () => {
   const env = installStorageGlobals();
   let sync;
   try {
@@ -351,9 +362,19 @@ test('GoogleDriveSyncService transitions to needs_reauth when non-interactive re
     });
 
     assert.strictEqual(sync.getState().status, "needs_reauth");
-    const res = await sync.syncNow({ reason: "visibility", interactive: false });
-    assert.strictEqual(res.needsReauth, true);
+    const visRes = await sync.syncNow({ reason: "visibility", interactive: false });
+    assert.strictEqual(visRes.needsReauth, true);
     assert.strictEqual(sync.getState().status, "needs_reauth");
+
+    const autoRes = await sync.syncNow({ reason: "auto", interactive: false });
+    assert.strictEqual(autoRes.needsReauth, true);
+    assert.strictEqual(sync.getState().status, "needs_reauth");
+
+    sync.scheduleAutoSync();
+    assert.strictEqual(sync.getState().status, "needs_reauth");
+    assert.strictEqual(sync.pendingChanges, true);
+    assert.strictEqual(sync.autoSyncTimer, 0);
+    assert.strictEqual(gis.requests.length, 0);
   } finally {
     sync?.destroy();
     env.restore();

@@ -168,8 +168,19 @@ export class GoogleDriveSyncService {
     this.status = this._computeInitialStatus();
 
     if (autoAttachBrowserListeners && typeof window !== "undefined") {
+      this._markNeedsReauth = () => {
+        if (this.status !== "needs_reauth") {
+          this.status = "needs_reauth";
+          this.lastError = "";
+          this.emit();
+        }
+      };
       this._triggerForegroundPull = (reason = "visibility") => {
         if (!this.isSignedIn() || this.meta.autoSync === false) return;
+        if (!this._hasValidToken()) {
+          this._markNeedsReauth();
+          return;
+        }
         const now = this.nowFn();
         if (now - this.lastVisibilityPullAt < VISIBILITY_PULL_COOLDOWN_MS) return;
         this.lastVisibilityPullAt = now;
@@ -180,10 +191,18 @@ export class GoogleDriveSyncService {
         if (!this.pendingChanges && !this.autoSyncTimer) return;
         clearTimeout(this.autoSyncTimer);
         this.autoSyncTimer = 0;
+        if (!this._hasValidToken()) {
+          this._markNeedsReauth();
+          return;
+        }
         void this.syncNow({ reason: "hide", interactive: false });
       };
       this._onOnline = () => {
         if (!this.isSignedIn()) return;
+        if (!this._hasValidToken()) {
+          this._markNeedsReauth();
+          return;
+        }
         if (this.pendingChanges || this.meta.autoSync !== false) {
           void this.syncNow({ reason: "online", interactive: false });
         }
@@ -488,6 +507,14 @@ export class GoogleDriveSyncService {
       this.emit();
       return;
     }
+    if (!this._hasValidToken()) {
+      clearTimeout(this.autoSyncTimer);
+      this.autoSyncTimer = 0;
+      this.status = "needs_reauth";
+      this.lastError = "";
+      this.emit();
+      return;
+    }
     clearTimeout(this.autoSyncTimer);
     this.autoSyncTimer = setTimeout(() => {
       this.autoSyncTimer = 0;
@@ -697,21 +724,17 @@ export class GoogleDriveSyncService {
     try {
       let tokenObj = this._hasValidToken() ? this.token : null;
       if (!tokenObj) {
-        try {
-          tokenObj = await this._requestAccessToken({
-            interactive,
-            loginHint: this.meta.email || "",
-            promptOverride: interactive ? "" : "none"
-          });
-        } catch (authErr) {
-          if (!interactive && (authErr?.needsReauth || authErr?.code === "popup_closed")) {
-            this.status = "needs_reauth";
-            this.lastError = "";
-            this.emit();
-            return { ok: false, needsReauth: true };
-          }
-          throw authErr;
+        if (!interactive) {
+          this.status = "needs_reauth";
+          this.lastError = "";
+          this.emit();
+          return { ok: false, needsReauth: true };
         }
+        tokenObj = await this._requestAccessToken({
+          interactive: true,
+          loginHint: this.meta.email || "",
+          promptOverride: ""
+        });
       }
 
       try {
@@ -720,22 +743,18 @@ export class GoogleDriveSyncService {
         if (err instanceof HttpStatusError && err.status === 401) {
           this.token = null;
           clearSessionToken();
-          try {
-            const refreshed = await this._requestAccessToken({
-              interactive,
-              loginHint: this.meta.email || "",
-              promptOverride: interactive ? "" : "none"
-            });
-            result = await this._performDriveSync(refreshed.accessToken, reason);
-          } catch (reauthErr) {
-            if (!interactive && reauthErr?.needsReauth) {
-              this.status = "needs_reauth";
-              this.lastError = "";
-              this.emit();
-              return { ok: false, needsReauth: true };
-            }
-            throw reauthErr;
+          if (!interactive) {
+            this.status = "needs_reauth";
+            this.lastError = "";
+            this.emit();
+            return { ok: false, needsReauth: true };
           }
+          const refreshed = await this._requestAccessToken({
+            interactive: true,
+            loginHint: this.meta.email || "",
+            promptOverride: ""
+          });
+          result = await this._performDriveSync(refreshed.accessToken, reason);
         } else {
           throw err;
         }

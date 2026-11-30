@@ -287,7 +287,11 @@ export function createCloudSyncController({
     if (syncNowBtn) {
       syncNowBtn.hidden = !state.signedIn;
       syncNowBtn.disabled = busy || state.status === "syncing";
-      syncNowBtn.textContent = state.status === "syncing" ? "Syncing…" : "↻ Sync & Merge Now";
+      syncNowBtn.textContent = state.status === "syncing"
+        ? "Syncing…"
+        : state.status === "needs_reauth"
+          ? "↻ Reconnect & Sync"
+          : "↻ Sync & Merge Now";
     }
 
     if (signOutBtn) {
