@@ -727,7 +727,8 @@ export class AppStore {
     const puzzleShortName = PUZZLES[puzzle]?.shortName || puzzle;
     const result = splitSessionByTarget(s.sessions, sessionId, {
       puzzleShortName,
-      getTargetLabel: (t) => getSolveTargetLabel(puzzle, t)
+      getPuzzleShortName: (pid) => PUZZLES[pid]?.shortName || pid,
+      getTargetLabel: (t, pid) => getSolveTargetLabel(pid || puzzle, t)
     });
     if (!result.canSplit) return result;
     if (result.createdSessions.length > 0) {

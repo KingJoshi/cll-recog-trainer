@@ -10,7 +10,7 @@ import {
 } from '../../caseVisualizer.js';
 import { PUZZLES, CUSTOM_EVENT_SCRAMBLE_LABELS, getSolveTargetsForPuzzle, getSolveTargetLabel } from '../../data/algRegistry.js';
 import { sanitizeHexColor, isTimerViewMode, DEFAULT_VISIBLE_EVENTS, ALL_BUILTIN_EVENT_IDS, isBetaPuzzle, isExperimentalEnabled, isTrackEnabled, isPuzzleEnabled, sanitizePostSolveCooldownSec } from '../../state/appStore.js';
-import { collectDeletableEmptySessions, getDropdownSessionsForPuzzle, getSessionLastUsedAt, mergeMultipleSessions } from '../../state/sessionStore.js';
+import { collectDeletableEmptySessions, getDropdownSessionsForPuzzle, getSessionLastUsedAt, mergeMultipleSessions, planSessionSplitByTarget } from '../../state/sessionStore.js';
 import { recordTombstone } from '../../services/syncStorage.js';
 import {
   DEFAULT_THEME_COLORS,
@@ -96,6 +96,7 @@ export function renderSessionsManagerListHtml({
     const lastUsedTs = getSessionLastUsedAt(sess);
     const lastUsedStr = lastUsedTs > 0 ? formatSolveDate(lastUsedTs) : "Unused";
     const samePuzzleCount = all.filter(x => x && (x.puzzle || "222") === pid).length;
+    const isMixed = planSessionSplitByTarget(all, sess.id).canSplit;
 
     return `
       <div class="settings-session-item ${isActive ? "active" : ""} ${!isVisible ? "is-hidden-dropdown" : ""}" data-session-id="${escapeHtml(sess.id)}">
@@ -107,6 +108,7 @@ export function renderSessionsManagerListHtml({
             <strong>${escapeHtml(sess.name || "Session")}</strong>
             ${isActive ? '<span class="badge badge-primary">Active</span>' : ""}
             ${!isVisible ? '<span class="badge badge-subtle">Hidden</span>' : ""}
+            ${isMixed ? '<span class="badge badge-subtle" title="Contains solves from multiple targets or puzzles">Mixed</span>' : ""}
           </div>
           <div class="settings-session-badges">
             <span class="settings-custom-event-badge">${escapeHtml(puzzleName)}</span>
@@ -117,6 +119,7 @@ export function renderSessionsManagerListHtml({
         </div>
         <div class="settings-session-actions">
           <button type="button" class="btn btn-xs" data-session-select-id="${escapeHtml(sess.id)}" ${isActive ? "disabled" : ""}>${isActive ? "Active" : "Select"}</button>
+          ${isMixed ? `<button type="button" class="btn btn-xs" data-session-split-id="${escapeHtml(sess.id)}" title="Split mixed solves into dedicated sessions per puzzle/target">Split</button>` : ""}
           <button type="button" class="btn btn-xs" data-session-edit-id="${escapeHtml(sess.id)}">Edit</button>
           <button type="button" class="btn btn-xs btn-danger" data-session-delete-id="${escapeHtml(sess.id)}" ${samePuzzleCount <= 1 ? 'disabled title="At least one session is required per puzzle"' : ""} aria-label="Delete ${escapeHtml(sess.name || "session")}">&times;</button>
         </div>
@@ -801,13 +804,20 @@ export function createSettingsModalController({
   }
 
   function getMergeablePuzzleIds(sessions = []) {
-    const counts = new Map();
+    const groupCounts = new Map();
+    const mergeable = [];
     for (const sess of (Array.isArray(sessions) ? sessions : [])) {
       if (!sess) continue;
       const pid = sess.puzzle || "222";
-      counts.set(pid, (counts.get(pid) || 0) + 1);
+      const tgt = sess.target || "full";
+      const key = `${pid}::${tgt}`;
+      const next = (groupCounts.get(key) || 0) + 1;
+      groupCounts.set(key, next);
+      if (next === 2 && !mergeable.includes(pid)) {
+        mergeable.push(pid);
+      }
     }
-    return [...counts.entries()].filter(([, c]) => c >= 2).map(([pid]) => pid);
+    return mergeable;
   }
 
   function getOrderedSessionsForPuzzle(puzzleId) {
@@ -833,7 +843,7 @@ export function createSettingsModalController({
     }
     if (!settingsMergeSummaryHint) return;
     if (!target || count === 0) {
-      settingsMergeSummaryHint.textContent = "Select one or more source sessions to merge into the chosen target session.";
+      settingsMergeSummaryHint.textContent = "Only sessions for the same puzzle and solve target can be merged.";
       return;
     }
     const sources = (s.sessions || []).filter(x => x && mergeSelectedSourceIds.has(x.id));
@@ -844,16 +854,22 @@ export function createSettingsModalController({
 
   function renderMergeSourcesList() {
     if (!settingsMergeSourcesList) return;
+    const s = appStore.state;
     const puzzleId = settingsMergePuzzleSelect?.value || "222";
     const targetId = settingsMergeTargetSelect?.value || "";
-    const candidates = getOrderedSessionsForPuzzle(puzzleId).filter(x => x.id !== targetId);
+    const targetSess = (s.sessions || []).find(x => x && x.id === targetId);
+    const targetSolveTarget = targetSess?.target || "full";
+    const targetLabel = getSolveTargetLabel(puzzleId, targetSolveTarget);
+    const candidates = getOrderedSessionsForPuzzle(puzzleId).filter(
+      x => x.id !== targetId && (x.target || "full") === targetSolveTarget
+    );
     const validIds = new Set(candidates.map(x => x.id));
     for (const id of [...mergeSelectedSourceIds]) {
       if (!validIds.has(id)) mergeSelectedSourceIds.delete(id);
     }
 
     if (candidates.length === 0) {
-      settingsMergeSourcesList.innerHTML = `<div class="hint" style="font-size: 0.8rem;">Need at least 2 sessions for this puzzle to merge.</div>`;
+      settingsMergeSourcesList.innerHTML = `<div class="hint" style="font-size: 0.8rem;">No other ${escapeHtml(targetLabel)} sessions for this puzzle to merge into this session.</div>`;
     } else {
       settingsMergeSourcesList.innerHTML = candidates.map(sess => {
         const solveCount = Array.isArray(sess.solves) ? sess.solves.length : 0;
@@ -864,7 +880,7 @@ export function createSettingsModalController({
               <input type="checkbox" data-merge-source-id="${escapeHtml(sess.id)}" ${checked}>
               <span class="settings-merge-source-name">${escapeHtml(sess.name || "Session")}</span>
             </span>
-            <span class="settings-custom-event-badge">${solveCount} solve${solveCount === 1 ? "" : "s"}</span>
+            <span class="settings-custom-event-badge">${escapeHtml(getSolveTargetLabel(puzzleId, sess.target || "full"))} &middot; ${solveCount} solve${solveCount === 1 ? "" : "s"}</span>
           </label>
         `;
       }).join("");
@@ -876,13 +892,22 @@ export function createSettingsModalController({
     if (!settingsMergeTargetSelect) return;
     const s = appStore.state;
     const ordered = getOrderedSessionsForPuzzle(puzzleId);
-    settingsMergeTargetSelect.innerHTML = ordered.map(sess => {
+    const countByTarget = new Map();
+    for (const sess of ordered) {
+      const t = sess.target || "full";
+      countByTarget.set(t, (countByTarget.get(t) || 0) + 1);
+    }
+    const mergeableOrdered = ordered.filter(sess => (countByTarget.get(sess.target || "full") || 0) >= 2);
+    const optionsList = mergeableOrdered.length > 0 ? mergeableOrdered : ordered;
+
+    settingsMergeTargetSelect.innerHTML = optionsList.map(sess => {
       const solveCount = Array.isArray(sess.solves) ? sess.solves.length : 0;
+      const targetLabel = getSolveTargetLabel(puzzleId, sess.target || "full");
       const activeTag = sess.id === s.activeSessionId ? " (Active)" : "";
-      return `<option value="${escapeHtml(sess.id)}">${escapeHtml(sess.name || "Session")}${activeTag} — ${solveCount} solve${solveCount === 1 ? "" : "s"}</option>`;
+      return `<option value="${escapeHtml(sess.id)}">${escapeHtml(sess.name || "Session")} · ${escapeHtml(targetLabel)}${activeTag} — ${solveCount} solve${solveCount === 1 ? "" : "s"}</option>`;
     }).join("");
-    const activeInPuzzle = ordered.find(sess => sess.id === s.activeSessionId);
-    settingsMergeTargetSelect.value = (activeInPuzzle || ordered[0])?.id || "";
+    const activeInList = optionsList.find(sess => sess.id === s.activeSessionId);
+    settingsMergeTargetSelect.value = (activeInList || optionsList[0])?.id || "";
   }
 
   function openMergePanel() {
@@ -923,7 +948,7 @@ export function createSettingsModalController({
       : (sessionFilterValue && sessionFilterValue !== "all" ? sessionFilterValue : (s.currentPuzzle || "222"));
 
     populateSessionPuzzleSelect(settingsSessionPuzzleSelect, false, defaultPid);
-    if (settingsSessionPuzzleSelect) settingsSessionPuzzleSelect.disabled = isEdit;
+    if (settingsSessionPuzzleSelect) settingsSessionPuzzleSelect.disabled = false;
 
     const chosenPid = settingsSessionPuzzleSelect?.value || defaultPid;
     const defaultShowCube = Boolean(s.globalSolveShowCube ?? s.solveShowCube ?? true);
@@ -1459,18 +1484,28 @@ export function createSettingsModalController({
     if (editingSessionId) {
       const targetSess = s.sessions.find(x => x.id === editingSessionId);
       if (!targetSess) return;
+      const prevPuzzle = targetSess.puzzle || "222";
       targetSess.name = name;
+      targetSess.puzzle = pid;
       targetSess.target = target;
       targetSess.hiddenFromDropdown = !visible;
       targetSess.showCube = showCube;
       targetSess.inspection = inspection;
       targetSess.updatedAt = now;
       targetSess.lastUsedAt = Math.max(Number(targetSess.lastUsedAt || 0), now);
+      let switchedPuzzle = false;
       if (targetSess.id === s.activeSessionId) {
+        if (pid !== s.currentPuzzle) {
+          getNavCtrl()?.setPuzzle?.(pid);
+          switchedPuzzle = true;
+        }
+        s.activeSessionId = targetSess.id;
         s.solveTarget = target;
+      } else if (pid !== prevPuzzle) {
+        switchedPuzzle = true;
       }
       closeSessionEditor();
-      syncAfterSessionChange();
+      syncAfterSessionChange({ switchedPuzzle });
       showToast(`Saved session "${name}".`, "success", 2000);
     } else {
       const newId = `session-${now}`;
@@ -1666,7 +1701,12 @@ export function createSettingsModalController({
     if (editingSessionId && res.removedIds.includes(editingSessionId)) {
       closeSessionEditor();
     }
+    const targetPuzzle = res.target.puzzle || "222";
+    const switchedPuzzle = targetPuzzle !== s.currentPuzzle;
     if (res.removedIds.includes(s.activeSessionId) || s.activeSessionId === targetId) {
+      if (switchedPuzzle) {
+        getNavCtrl()?.setPuzzle?.(targetPuzzle);
+      }
       const sessionModal = getSessionModal();
       if (typeof sessionModal?.switchSession === "function") {
         sessionModal.switchSession(targetId);
@@ -1676,7 +1716,7 @@ export function createSettingsModalController({
     }
 
     closeMergePanel();
-    syncAfterSessionChange();
+    syncAfterSessionChange({ switchedPuzzle: switchedPuzzle && s.activeSessionId === targetId });
     showToast(
       `Merged ${sourceIds.length} ${noun} (+${res.addedSolves} solve${res.addedSolves === 1 ? "" : "s"}) into "${res.target.name}"`,
       "success",
@@ -1709,6 +1749,35 @@ export function createSettingsModalController({
       getSessionModal()?.switchSession?.(sess.id);
       renderSessionsManager();
       renderToggles();
+      return;
+    }
+
+    const splitBtn = e.target.closest("[data-session-split-id]");
+    if (splitBtn) {
+      const sessId = splitBtn.dataset.sessionSplitId;
+      const s = appStore.state;
+      const sess = s.sessions.find(x => x.id === sessId);
+      if (!sess) return;
+      const puzzle = sess.puzzle || s.currentPuzzle || "222";
+      const plan = planSessionSplitByTarget(s.sessions, sess.id, {
+        puzzleShortName: PUZZLES[puzzle]?.shortName || puzzle,
+        getPuzzleShortName: (pid) => PUZZLES[pid]?.shortName || pid,
+        getTargetLabel: (t, pid) => getSolveTargetLabel(pid || puzzle, t)
+      });
+      if (!plan.canSplit) return;
+      const destLines = plan.destinations
+        .map(d => `- Move ${d.count} ${d.puzzleLabel ? `${d.puzzleLabel} ` : ""}"${d.targetLabel}" solve${d.count === 1 ? "" : "s"} -> ${d.action === "merge" ? "existing session" : "new session"} "${d.sessionName}"`)
+        .join("\n");
+      const ok = await modalManager.confirmDialog({
+        title: "Split Mixed Session",
+        message: `"${sess.name}" contains solves from multiple puzzles or solve targets.\n\nKeep ${plan.keepCount} "${plan.keepTargetLabel}" solve${plan.keepCount === 1 ? "" : "s"} in "${sess.name}":\n${destLines}`,
+        confirmLabel: `Split ${plan.movedCount} Solve${plan.movedCount === 1 ? "" : "s"}`
+      });
+      if (!ok) return;
+      const res = appStore.splitSessionByTarget(sess.id);
+      if (!res?.canSplit) return;
+      syncAfterSessionChange({ switchedPuzzle: false });
+      showToast(`Split ${res.movedCount} solve${res.movedCount === 1 ? "" : "s"} into ${res.destinations.length} session${res.destinations.length === 1 ? "" : "s"}.`, "success", 3200);
       return;
     }
 

@@ -5,8 +5,10 @@ import {
   collectDeletableEmptySessions,
   getSessionLastUsedAt,
   getDropdownSessionsForPuzzle,
+  getSessionsForPuzzle,
   mergeMultipleSessions,
-  mergeSessionLists
+  mergeSessionLists,
+  splitSessionByTarget
 } from '../src/state/sessionStore.js';
 import { mergeSyncPayloads } from '../src/services/syncMerge.js';
 import { renderSessionsManagerListHtml } from '../src/features/modals/settingsModal.js';
@@ -209,6 +211,12 @@ test('mergeMultipleSessions merges multiple same-puzzle sessions chronologically
   const crossRes = mergeMultipleSessions([s1, s2, other], { sourceIds: ['b', 'd'], targetId: 'a' });
   assert.strictEqual(crossRes.ok, false);
 
+  // Reject cross-target merge within the same puzzle (e.g. full + cross / f2l / face)
+  const diffTarget = { id: 'e', puzzle: '222', target: 'face', name: '2x2 1st Face', lastUsedAt: 600, solves: [{ id: 's5', at: 600, ms: 900, target: 'face' }] };
+  const crossTargetRes = mergeMultipleSessions([s1, s2, diffTarget], { sourceIds: ['b', 'e'], targetId: 'a' });
+  assert.strictEqual(crossTargetRes.ok, false);
+  assert.match(crossTargetRes.reason, /same solve target/i);
+
   // Reject empty selection
   const emptyRes = mergeMultipleSessions([s1, s2], { sourceIds: [], targetId: 'a' });
   assert.strictEqual(emptyRes.ok, false);
@@ -239,6 +247,68 @@ test('mergeMultipleSessions merges multiple same-puzzle sessions chronologically
   assert.strictEqual(res.totalSolves, 4);
   assert.strictEqual(res.sessions.length, 2);
   assert.deepStrictEqual(res.target.solves.map(s => s.id), ['s1', 's2', 's3', 's4']);
+  assert.strictEqual(res.target.puzzle, '222');
+  assert.strictEqual(res.target.target, 'full');
   assert.strictEqual(res.target.lastUsedAt, 500);
   assert.strictEqual(res.target.updatedAt, 12345);
+});
+
+test('getSessionsForPuzzle does not leak untyped 222 sessions into 333', () => {
+  const untypedLegacy = { id: 'legacy-222', name: 'Session 1', solves: [] };
+  const s333 = { id: 's-333', puzzle: '333', name: '3x3 Main', solves: [] };
+  assert.deepStrictEqual(getSessionsForPuzzle([untypedLegacy, s333], '333').map(s => s.id), ['s-333']);
+  assert.deepStrictEqual(getSessionsForPuzzle([untypedLegacy, s333], '222').map(s => s.id), ['legacy-222']);
+});
+
+test('splitSessionByTarget separates mixed puzzles and mixed targets, and Settings UI exposes Split button', () => {
+  const mixed = {
+    id: 'mixed-all',
+    puzzle: '333',
+    target: 'full',
+    name: '3x3 Main',
+    solves: [
+      { uid: '3-full', puzzle: '333', target: 'full', ms: 12000, at: 100 },
+      { uid: '3-f2l', puzzle: '333', target: 'f2l', ms: 4500, at: 200 },
+      { uid: '2-face', puzzle: '222', target: 'face', ms: 900, at: 300 }
+    ]
+  };
+  const sessions = [mixed];
+  const res = splitSessionByTarget(sessions, 'mixed-all', {
+    getPuzzleShortName: (p) => (p === '333' ? '3x3' : '2x2'),
+    getTargetLabel: (t) => t
+  });
+  assert.strictEqual(res.canSplit, true);
+  assert.deepStrictEqual(mixed.solves.map(s => s.uid), ['3-full']);
+  assert.strictEqual(res.createdSessions.length, 2);
+  const f2lSess = res.createdSessions.find(s => s.target === 'f2l');
+  const faceSess = res.createdSessions.find(s => s.target === 'face');
+  assert.strictEqual(f2lSess.puzzle, '333');
+  assert.strictEqual(faceSess.puzzle, '222');
+
+  const html = renderSessionsManagerListHtml({
+    sessions: [
+      {
+        id: 'm1',
+        puzzle: '333',
+        target: 'full',
+        name: 'Corrupted 3x3',
+        solves: [
+          { uid: 'a1', puzzle: '333', target: 'full', ms: 11000, at: 10 },
+          { uid: 'a2', puzzle: '222', target: 'face', ms: 800, at: 20 }
+        ]
+      },
+      {
+        id: 'c1',
+        puzzle: '333',
+        target: 'full',
+        name: 'Clean 3x3',
+        solves: [{ uid: 'b1', puzzle: '333', target: 'full', ms: 10500, at: 30 }]
+      }
+    ],
+    activeSessionId: 'c1',
+    puzzleFilter: '333'
+  });
+  assert.ok(html.includes('data-session-split-id="m1"'));
+  assert.ok(!html.includes('data-session-split-id="c1"'));
+  assert.ok(html.includes('Mixed'));
 });

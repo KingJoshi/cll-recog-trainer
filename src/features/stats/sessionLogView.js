@@ -309,7 +309,8 @@ export function createSessionLogView({
     const fmtPauseSummary = (countVal, msVal) => countVal == null ? "-" : `${countVal} (${formatCfopSplitMs(msVal || 0)})`;
 
     const activeFilterLabel = filterTarget ? getSolveTargetLabel(sessPuzzle, filterTarget) : "All Solves";
-    const hasMultipleTargets = targetBuckets.length >= 2;
+    const distinctPuzzles = new Set(sessSolves.map(sv => sv?.puzzle || sessPuzzle));
+    const hasMultipleTargets = targetBuckets.length >= 2 || distinctPuzzles.size >= 2;
     const isAnalyzableSolve = (sv) => Boolean((is2x2Puzzle || is3x3Puzzle) && sv && Array.isArray(sv.moves) && sv.moves.length > 0);
     const analyzableEntries = filteredEntries.filter(e => isAnalyzableSolve(e.sv));
     const analyzableOrigIdxSet = new Set(analyzableEntries.map(e => e.origIdx));
@@ -1522,15 +1523,16 @@ export function createSessionLogView({
       const puzzleShortName = PUZZLES[puzzle]?.shortName || puzzle;
       const plan = planSessionSplitByTarget(s.sessions, sess.id, {
         puzzleShortName,
-        getTargetLabel: (t) => getSolveTargetLabel(puzzle, t)
+        getPuzzleShortName: (pid) => PUZZLES[pid]?.shortName || pid,
+        getTargetLabel: (t, pid) => getSolveTargetLabel(pid || puzzle, t)
       });
       if (!plan.canSplit) return;
       const destLines = plan.destinations
-        .map(d => `- Move ${d.count} "${d.targetLabel}" solve${d.count === 1 ? "" : "s"} -> ${d.action === "merge" ? "existing session" : "new session"} "${d.sessionName}"`)
+        .map(d => `- Move ${d.count} ${d.puzzleLabel ? `${d.puzzleLabel} ` : ""}"${d.targetLabel}" solve${d.count === 1 ? "" : "s"} -> ${d.action === "merge" ? "existing session" : "new session"} "${d.sessionName}"`)
         .join("\n");
       const ok = await modalManager.confirmDialog({
-        title: "Split Mixed Session by Target",
-        message: `"${sess.name}" mixes multiple solve targets.\n\nKeep ${plan.keepCount} "${plan.keepTargetLabel}" solve${plan.keepCount === 1 ? "" : "s"} in "${sess.name}":\n${destLines}`,
+        title: "Split Mixed Session",
+        message: `"${sess.name}" contains solves from multiple targets or puzzles.\n\nKeep ${plan.keepCount} "${plan.keepTargetLabel}" solve${plan.keepCount === 1 ? "" : "s"} in "${sess.name}":\n${destLines}`,
         confirmLabel: `Split ${plan.movedCount} Solve${plan.movedCount === 1 ? "" : "s"}`
       });
       if (!ok) return;
