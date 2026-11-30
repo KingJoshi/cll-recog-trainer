@@ -77,6 +77,7 @@ const SETTINGS_SCALAR_FIELDS = [
   "solveShowCube",
   "solveInspection",
   "inspectionAudioMode",
+  "postSolveCooldownSec",
   "solveLimitMinutes",
   "solveLimitSound",
   "sessionLogPageSize",

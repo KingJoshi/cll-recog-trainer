@@ -1041,6 +1041,16 @@
                   <button type="button" id="settingsInspectionAudioOffBtn" class="settings-speed-btn" data-inspection-audio="off" aria-pressed="false">🔇 Off</button>
                 </div>
               </div>
+              <div class="settings-speed-row">
+                <span class="settings-oh-label"><strong>Post-Solve Lockout:</strong></span>
+                <div class="settings-speed-group" role="group" aria-label="Lock out starting a new timer after a solve finishes">
+                  <button type="button" class="settings-speed-btn" data-post-solve-cooldown="0" aria-pressed="false">Off</button>
+                  <button type="button" class="settings-speed-btn" data-post-solve-cooldown="1" aria-pressed="false">1s</button>
+                  <button type="button" class="settings-speed-btn" data-post-solve-cooldown="2" aria-pressed="false">2s</button>
+                  <button type="button" class="settings-speed-btn active" data-post-solve-cooldown="3" aria-pressed="true">3s</button>
+                  <button type="button" class="settings-speed-btn" data-post-solve-cooldown="5" aria-pressed="false">5s</button>
+                </div>
+              </div>
               <label class="solve-toggle-label">
                 <input type="checkbox" id="settingsShowFreeFaceTurns">
                 <span>Show Free Face Turns keypad under 3D cube</span>

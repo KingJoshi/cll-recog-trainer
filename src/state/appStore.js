@@ -231,6 +231,15 @@ export const GROUPS = ["A", "H", "L", "P", "S", "T", "U"];
 export const GROUP_DISPLAY_ORDER = ["H", "P", "U", "T", "L", "S", "A"];
 export const GROUP_NAMES = { A: "Anti-Sune", H: "H", L: "L", P: "Pi", S: "Sune", T: "T", U: "U" };
 
+export const DEFAULT_POST_SOLVE_COOLDOWN_SEC = 3;
+
+export function sanitizePostSolveCooldownSec(val, fallback = DEFAULT_POST_SOLVE_COOLDOWN_SEC) {
+  if (val === undefined || val === null || val === "") return fallback;
+  const n = Number(val);
+  if (!Number.isFinite(n) || n < 0) return fallback;
+  return Math.min(15, Math.round(n * 10) / 10);
+}
+
 export function sanitizeSolveLimitMinutes(val, fallback = 15) {
   const n = Math.round(Number(val));
   if (!Number.isFinite(n) || n < 1) return fallback;
@@ -570,6 +579,7 @@ export class AppStore {
       desktopMultiPane: savedSettings.desktopMultiPane ?? cookiePrefs.desktopMultiPane ?? true,
       customEvents,
       timerDrillPreset: savedSettings.timerDrillPreset || "righty",
+      postSolveCooldownSec: sanitizePostSolveCooldownSec(savedSettings.postSolveCooldownSec),
       solveLimitMinutes: sanitizeSolveLimitMinutes(savedSettings.solveLimitMinutes, 15),
       solveLimitSound: savedSettings.solveLimitSound !== false,
       layerTargetFaces: Array.isArray(savedSettings.layerTargetFaces) && savedSettings.layerTargetFaces.length
@@ -948,6 +958,15 @@ export class AppStore {
     this.state.inspectionAudioMode = next;
     this.saveSettings();
     this.notify("inspectionAudioMode", { inspectionAudioMode: next });
+  }
+
+  setPostSolveCooldownSec(sec) {
+    const next = sanitizePostSolveCooldownSec(sec, this.state.postSolveCooldownSec);
+    if (this.state.postSolveCooldownSec === next) return next;
+    this.state.postSolveCooldownSec = next;
+    this.saveSettings();
+    this.notify("postSolveCooldownSec", { postSolveCooldownSec: next });
+    return next;
   }
 
   setThemeColors(section, partial, { save = true } = {}) {
@@ -1416,6 +1435,7 @@ export class AppStore {
       globalSolveInspection: Boolean(s.globalSolveInspection),
       solveShowCube: s.solveShowCube,
       solveInspection: s.solveInspection,
+      postSolveCooldownSec: sanitizePostSolveCooldownSec(s.postSolveCooldownSec),
       solveLimitMinutes: sanitizeSolveLimitMinutes(s.solveLimitMinutes, 15),
       solveLimitSound: s.solveLimitSound !== false,
       sessionLogPageSize: s.sessionLogPageSize,
@@ -1687,6 +1707,7 @@ export class AppStore {
         ? Boolean(savedSettings.globalSolveInspection)
         : (savedSettings.solveInspection !== undefined ? Boolean(savedSettings.solveInspection) : true);
       this.syncEffectiveSolveOptions();
+      s.postSolveCooldownSec = sanitizePostSolveCooldownSec(savedSettings.postSolveCooldownSec, s.postSolveCooldownSec);
       s.solveLimitMinutes = sanitizeSolveLimitMinutes(savedSettings.solveLimitMinutes, s.solveLimitMinutes || 15);
       s.solveLimitSound = savedSettings.solveLimitSound !== undefined ? savedSettings.solveLimitSound !== false : (s.solveLimitSound !== false);
       s.stats = sanitizeStoredStats(mergedPayload.stats || {});

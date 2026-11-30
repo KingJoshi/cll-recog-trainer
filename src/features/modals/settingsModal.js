@@ -9,7 +9,7 @@ import {
   applyColorsTo3DCube
 } from '../../caseVisualizer.js';
 import { PUZZLES, CUSTOM_EVENT_SCRAMBLE_LABELS, getSolveTargetsForPuzzle, getSolveTargetLabel } from '../../data/algRegistry.js';
-import { sanitizeHexColor, isTimerViewMode, DEFAULT_VISIBLE_EVENTS, ALL_BUILTIN_EVENT_IDS, isBetaPuzzle, isExperimentalEnabled, isTrackEnabled, isPuzzleEnabled } from '../../state/appStore.js';
+import { sanitizeHexColor, isTimerViewMode, DEFAULT_VISIBLE_EVENTS, ALL_BUILTIN_EVENT_IDS, isBetaPuzzle, isExperimentalEnabled, isTrackEnabled, isPuzzleEnabled, sanitizePostSolveCooldownSec } from '../../state/appStore.js';
 import { collectDeletableEmptySessions, getDropdownSessionsForPuzzle, getSessionLastUsedAt, mergeMultipleSessions } from '../../state/sessionStore.js';
 import { recordTombstone } from '../../services/syncStorage.js';
 import {
@@ -185,6 +185,7 @@ export function createSettingsModalController({
   const settingsAllowSessionOverrides = typeof document !== "undefined" ? document.getElementById("settingsAllowSessionOverrides") : null;
   const settingsSolveScopeHint = typeof document !== "undefined" ? document.getElementById("settingsSolveScopeHint") : null;
   const settingsInspectionAudioBtns = typeof document !== "undefined" ? document.querySelectorAll("[data-inspection-audio]") : [];
+  const settingsPostSolveCooldownBtns = typeof document !== "undefined" ? document.querySelectorAll("[data-post-solve-cooldown]") : [];
   const settingsShowFreeFaceTurns = typeof document !== "undefined" ? document.getElementById("settingsShowFreeFaceTurns") : null;
   const settingsDarkTheme = typeof document !== "undefined" ? document.getElementById("settingsDarkTheme") : null;
   const settingsAlwaysWhiteBottom = typeof document !== "undefined" ? document.getElementById("settingsAlwaysWhiteBottom") : null;
@@ -398,6 +399,12 @@ export function createSettingsModalController({
     const inspectionAudioMode = s.inspectionAudioMode || "voice";
     settingsInspectionAudioBtns.forEach(btn => {
       const isMatch = btn.dataset.inspectionAudio === inspectionAudioMode;
+      btn.classList.toggle("active", isMatch);
+      btn.setAttribute("aria-pressed", String(isMatch));
+    });
+    const cooldownSec = sanitizePostSolveCooldownSec(s.postSolveCooldownSec);
+    settingsPostSolveCooldownBtns.forEach(btn => {
+      const isMatch = Number(btn.dataset.postSolveCooldown) === cooldownSec;
       btn.classList.toggle("active", isMatch);
       btn.setAttribute("aria-pressed", String(isMatch));
     });
@@ -1300,6 +1307,14 @@ export function createSettingsModalController({
       renderToggles();
     });
   });
+  settingsPostSolveCooldownBtns.forEach(btn => {
+    btn?.addEventListener("click", () => {
+      const sec = Number(btn.dataset.postSolveCooldown);
+      if (!Number.isFinite(sec)) return;
+      appStore.setPostSolveCooldownSec?.(sec);
+      renderToggles();
+    });
+  });
   settingsShowFreeFaceTurns?.addEventListener("change", (e) => {
     appStore.setWidgetVisibility?.("showFreeFaceTurns", Boolean(e.target.checked));
   });
@@ -1781,6 +1796,7 @@ export function createSettingsModalController({
       evt === "widgetVisibility" ||
       evt === "solveOptions" ||
       evt === "inspectionAudioMode" ||
+      evt === "postSolveCooldownSec" ||
       evt === "twoByTwoMethod"
     ) {
       renderToggles();

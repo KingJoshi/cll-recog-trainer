@@ -5,7 +5,7 @@ import { stackmatTimer } from '../../stackmatTimer.js';
 import { smartCube } from '../../smartCube.js';
 import { ensureSolveCfop } from '../../cfopAnalyzer.js';
 import { ensureSolveTwoByTwo } from '../../twoByTwoAnalyzer.js';
-import { MAX_SOLVES, isTimerViewMode, isExperimentalEnabled } from '../../state/appStore.js';
+import { MAX_SOLVES, isTimerViewMode, isExperimentalEnabled, sanitizePostSolveCooldownSec } from '../../state/appStore.js';
 import { playInspectionBeep, playInspectionCallout, cancelInspectionCallout, startMetronome, stopMetronome, playPauseAlert } from '../../services/audioService.js';
 import { formatSolveTime, formatSolveDisplay } from '../../services/htmlUtils.js';
 import { getSolveFingerprint } from '../../services/syncMerge.js';
@@ -25,7 +25,8 @@ export function createTimerController({
   getNavCtrl = () => null,
   getSmartCubeUi = () => null,
   getDisconnectAlertView = () => null,
-  getSessionLimitCtrl = () => null
+  getSessionLimitCtrl = () => null,
+  nowFn = () => performance.now()
 } = {}) {
   const solveSurface = typeof document !== "undefined" ? document.getElementById("solveSurface") : null;
   const solveTimerPad = typeof document !== "undefined" ? (document.getElementById("solveTimerPad") || solveSurface) : null;
@@ -57,6 +58,38 @@ export function createTimerController({
   let pendingTouchHold = null; // { pointerId, startX, startY, timerId, forInspection }
   let activeOverlayPointer = null; // { pointerId, startX, startY }
   let lastInputType = "keyboard"; // "keyboard" | "mouse" | "touch"
+  let lastSolveFinishedAt = 0;
+  let cooldownUiTimeout = 0;
+
+  function getPostSolveCooldownMs() {
+    return sanitizePostSolveCooldownSec(appStore?.state?.postSolveCooldownSec) * 1000;
+  }
+
+  function getPostSolveCooldownRemainingMs(now = nowFn()) {
+    const cooldownMs = getPostSolveCooldownMs();
+    if (cooldownMs <= 0 || lastSolveFinishedAt <= 0 || now < lastSolveFinishedAt) return 0;
+    return Math.max(0, cooldownMs - (now - lastSolveFinishedAt));
+  }
+
+  function isInPostSolveCooldown() {
+    return getPostSolveCooldownRemainingMs() > 0;
+  }
+
+  function armPostSolveCooldown(stoppedAt = nowFn()) {
+    lastSolveFinishedAt = stoppedAt;
+    clearTimeout(cooldownUiTimeout);
+    const cooldownMs = getPostSolveCooldownMs();
+    if (cooldownMs <= 0) {
+      solveTimerPad?.classList.remove("is-cooldown");
+      return;
+    }
+    if (solveTimerPad) {
+      solveTimerPad.classList.add("is-cooldown");
+      cooldownUiTimeout = setTimeout(() => {
+        solveTimerPad?.classList.remove("is-cooldown");
+      }, cooldownMs);
+    }
+  }
 
   function armSwallowNextClick() {
     swallowNextClick = true;
@@ -159,7 +192,7 @@ export function createTimerController({
 
   function startSolveInspection() {
     const s = appStore.state;
-    if (!isTimerViewMode(s) || solveState !== "idle") return;
+    if (!isTimerViewMode(s) || solveState !== "idle" || isInPostSolveCooldown()) return;
     solveState = "inspecting";
     solvePenalty = null;
     solveWarning8Played = false;
@@ -223,6 +256,7 @@ export function createTimerController({
   function armSolve() {
     const s = appStore.state;
     if (!isTimerViewMode(s) || (solveState !== "idle" && solveState !== "inspecting")) return;
+    if (solveState === "idle" && isInPostSolveCooldown()) return;
     if (s.solveTarget === "cll" && !s.currentCaseId) return;
     if (isExternalTimerConnected()) return;
 
@@ -251,6 +285,7 @@ export function createTimerController({
     const autoStart = fromSmartCube || timerDriven;
     if (!autoStart && solveState !== "armed") return;
     if (autoStart && solveState !== "inspecting" && solveState !== "idle" && solveState !== "armed") return;
+    if (autoStart && solveState === "idle" && isInPostSolveCooldown()) return;
 
     solveState = "running";
     activeOverlayPointer = null;
@@ -305,6 +340,7 @@ export function createTimerController({
     const localMs = localStopTs - solveStart;
     const rawMs = Number.isFinite(hardwareMs) && hardwareMs > 0 ? hardwareMs : localMs;
     solveState = "idle";
+    armPostSolveCooldown(nowFn());
     stopMetronome();
     if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(solveRaf);
     clearInterval(solveInspectionInterval);
@@ -509,6 +545,7 @@ export function createTimerController({
   function showGanTimerHandsOverlay(state) {
     const s = appStore.state;
     if (!isTimerViewMode(s) || (solveState !== "idle" && solveState !== "inspecting")) return;
+    if (solveState === "idle" && isInPostSolveCooldown()) return;
     if (s.solveTarget === "cll" && !s.currentCaseId) return;
     if (solveOverlay) {
       solveOverlay.hidden = false;
@@ -637,6 +674,7 @@ export function createTimerController({
       if (e.repeat) return true;
       lastInputType = "keyboard";
       if (solveState === "idle") {
+        if (isInPostSolveCooldown()) return true;
         if (smartCube.getStatus().connected && getSmartCubeUi()?.getSmartCubeStage?.() === "needs_reset") {
           showToast("Solve & reset your smart cube first (or click ↺ Cube Solved / Reset).", "warning", 3000);
           return true;
@@ -768,7 +806,7 @@ export function createTimerController({
       e.target.closest(".solve-post-summary") ||
       e.target.closest(".smart-cube-solve-indicator")
     ) return;
-    if (!isTimerViewMode(appStore.state) || solveState !== "idle") return;
+    if (!isTimerViewMode(appStore.state) || solveState !== "idle" || isInPostSolveCooldown()) return;
     if (smartCube.getStatus().connected && getSmartCubeUi()?.getSmartCubeStage?.() === "needs_reset") {
       showToast("Solve & reset your smart cube first (or click ↺ Cube Solved / Reset).", "warning", 3000);
       return;
@@ -941,6 +979,8 @@ export function createTimerController({
     recordRunningMove,
     recordSmartRotation,
     resetTimerPhaseTracking,
-    toggleLastSolvePenalty
+    toggleLastSolvePenalty,
+    isInPostSolveCooldown,
+    getPostSolveCooldownRemainingMs
   };
 }

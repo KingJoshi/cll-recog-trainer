@@ -113,6 +113,7 @@ test('touch handling triggers tap-to-inspect and supports mobile cancel across i
   store.state.currentPuzzle = '333';
   store.state.solveTarget = 'full';
   store.state.solveInspection = true;
+  store.state.postSolveCooldownSec = 0;
 
   const timerCtrl = createTimerController({
     appStore: store,

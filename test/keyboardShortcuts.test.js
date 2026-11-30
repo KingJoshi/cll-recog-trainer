@@ -79,6 +79,7 @@ test('timerController.onSolveKeyDown enforces Space-only start, any-key regular 
   store.state.currentPuzzle = '333';
   store.state.solveTarget = 'full';
   store.state.solveInspection = false;
+  store.state.postSolveCooldownSec = 0;
 
   const timerCtrl = createTimerController({
     appStore: store,
@@ -171,4 +172,78 @@ test('puzzle track shortNames and Solve targets omit (9)/(12)/(40)/(41)/(57)/(21
   assert.strictEqual(getSolveTargetLabel('222', 'cll'), 'CLL');
   assert.strictEqual(getSolveTargetLabel('222', 'eg1'), 'EG-1');
   assert.strictEqual(getSolveTargetLabel('222', 'eg2'), 'EG-2');
+});
+
+test('timerController enforces configurable postSolveCooldownSec (default 3s) after stopping a solve', () => {
+  const prevStatus = smartCube.status;
+  const prevIsVirtual = smartCube.isVirtual;
+  smartCube.status = 'disconnected';
+  smartCube.isVirtual = false;
+
+  let clock = 10000;
+  const store = new AppStore();
+  assert.strictEqual(store.state.postSolveCooldownSec, 3);
+  store.state.mode = 'solve';
+  store.state.currentPuzzle = '333';
+  store.state.solveTarget = 'full';
+  store.state.solveInspection = true;
+
+  const timerCtrl = createTimerController({
+    appStore: store,
+    solveReplayViewer: { open: () => {} },
+    nowFn: () => clock
+  });
+
+  try {
+    // Run and finish Solve 1
+    assert.strictEqual(timerCtrl.onSolveKeyDown({ key: ' ', code: 'Space', preventDefault() {} }), true);
+    assert.strictEqual(timerCtrl.getSolveState(), 'inspecting');
+    timerCtrl.armSolve();
+    timerCtrl.onSolveKeyUp({ key: ' ', code: 'Space', preventDefault() {} });
+    assert.strictEqual(timerCtrl.getSolveState(), 'running');
+
+    clock += 1500;
+    timerCtrl.stopSolve(false);
+    assert.strictEqual(timerCtrl.getSolveState(), 'idle');
+    assert.strictEqual(timerCtrl.isInPostSolveCooldown(), true);
+    assert.strictEqual(timerCtrl.getPostSolveCooldownRemainingMs(), 3000);
+
+    // Accidental keys / inspection / start attempts within <3s must be ignored
+    clock += 200; // +0.2s
+    assert.strictEqual(timerCtrl.onSolveKeyDown({ key: ' ', code: 'Space', preventDefault() {} }), true);
+    assert.strictEqual(timerCtrl.getSolveState(), 'idle');
+    timerCtrl.startSolveInspection();
+    assert.strictEqual(timerCtrl.getSolveState(), 'idle');
+    timerCtrl.armSolve();
+    assert.strictEqual(timerCtrl.getSolveState(), 'idle');
+    timerCtrl.startSolve(true);
+    assert.strictEqual(timerCtrl.getSolveState(), 'idle');
+
+    clock += 2799; // +2.999s (1ms left)
+    assert.strictEqual(timerCtrl.isInPostSolveCooldown(), true);
+    timerCtrl.startSolveInspection();
+    assert.strictEqual(timerCtrl.getSolveState(), 'idle');
+
+    // Once 3.000s elapses, Space starts inspection again normally
+    clock += 1; // +3.000s
+    assert.strictEqual(timerCtrl.isInPostSolveCooldown(), false);
+    assert.strictEqual(timerCtrl.onSolveKeyDown({ key: ' ', code: 'Space', preventDefault() {} }), true);
+    assert.strictEqual(timerCtrl.getSolveState(), 'inspecting');
+
+    // Setting postSolveCooldownSec = 0 disables lockout immediately
+    timerCtrl.cancelSolve();
+    store.setPostSolveCooldownSec(0);
+    assert.strictEqual(store.getSettingsPayload().postSolveCooldownSec, 0);
+    timerCtrl.armSolve();
+    timerCtrl.onSolveKeyUp({ key: ' ', code: 'Space', preventDefault() {} });
+    clock += 800;
+    timerCtrl.stopSolve(false);
+    assert.strictEqual(timerCtrl.isInPostSolveCooldown(), false);
+    assert.strictEqual(timerCtrl.onSolveKeyDown({ key: ' ', code: 'Space', preventDefault() {} }), true);
+    assert.strictEqual(timerCtrl.getSolveState(), 'inspecting');
+  } finally {
+    timerCtrl.cancelSolve();
+    smartCube.status = prevStatus;
+    smartCube.isVirtual = prevIsVirtual;
+  }
 });

@@ -105,6 +105,10 @@
     box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--primary) 28%, transparent);
 }
 
+.solve-timer-pad.is-cooldown {
+    opacity: 0.6;
+}
+
 .solve-timer-pad .cfop-step-table-wrap,
 .solve-surface .cfop-step-table-wrap {
     background: var(--surface);
