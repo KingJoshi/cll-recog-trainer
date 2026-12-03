@@ -1,0 +1,279 @@
+// Floating/fixed Quick Display Toggles side dock (Reflections, 3D Cube, Cross/1st Layer Solutions, Stats & History)
+
+import { PUZZLES } from '../data/algRegistry.js';
+import { isTimerViewMode, isSimulateViewMode } from '../state/appStore.js';
+import { showToast } from './toastService.js';
+
+export const QUICK_TOGGLES_COLLAPSED_KEY = 'cll_quick_toggles_collapsed';
+
+/**
+ * Pure computation of visibility, active state, labels, and tooltips for the Quick Toggles side dock.
+ */
+export function computeQuickTogglesViewState(state = {}) {
+  const puzzle = state.currentPuzzle || '333';
+  const isTimer = isTimerViewMode(state);
+  const isSim = isSimulateViewMode(state);
+  const activePDef = PUZZLES[puzzle];
+  const customNoScramble = Boolean(
+    activePDef?.isCustomEvent && (!activePDef.wcaEvent || activePDef.wcaEvent === 'none')
+  );
+
+  const dockHidden = Boolean(state.focusMode && isTimer);
+
+  const reflectionActive = Boolean(state.showReflection);
+  const reflection = {
+    visible: !customNoScramble,
+    active: reflectionActive,
+    label: 'Reflections',
+    tooltip: reflectionActive ? 'Reflections: Shown (click to hide)' : 'Reflections: Hidden (click to show)',
+    ariaLabel: reflectionActive ? 'Hide reflection facelets' : 'Show reflection facelets'
+  };
+
+  const cubeActive = Boolean(state.solveShowCube);
+  const cube = {
+    visible: isTimer && !customNoScramble,
+    active: cubeActive,
+    label: '3D Cube',
+    tooltip: cubeActive ? '3D Cube: Shown (click to hide)' : '3D Cube: Hidden (click to show)',
+    ariaLabel: cubeActive ? 'Hide 3D Cube' : 'Show 3D Cube'
+  };
+
+  const solutionsKind = (puzzle === '333' || puzzle === '333oh')
+    ? 'cross'
+    : (puzzle === '222' ? 'layer' : null);
+  const solutionsLabel = solutionsKind === 'cross'
+    ? 'Cross Solutions'
+    : (solutionsKind === 'layer'
+      ? (state.solveTarget === 'face' ? '1st Face Solutions' : '1st Layer Solutions')
+      : 'Solutions');
+  const solutionsActive = solutionsKind === 'cross'
+    ? state.showCrossSolutionsWidget !== false
+    : (solutionsKind === 'layer' ? state.showLayerSolutionsWidget !== false : false);
+  const solutionsVisible = Boolean(
+    solutionsKind && (isTimer || isSim) && !(isTimer && state.solveTarget === 'timer-drill')
+  );
+  const solutions = {
+    visible: solutionsVisible,
+    active: solutionsActive,
+    kind: solutionsKind,
+    label: solutionsLabel,
+    tooltip: solutionsActive ? `${solutionsLabel}: Shown (click to hide)` : `${solutionsLabel}: Hidden (click to show)`,
+    ariaLabel: solutionsActive ? `Hide ${solutionsLabel}` : `Show ${solutionsLabel}`
+  };
+
+  const statsMode = state.statsDisplayMode
+    || (state.showStatsPanel === false ? 'none' : (state.advancedMode ? 'advanced' : 'basic'));
+  const panelVis = state.statsPanelVisibility
+    || (state.showStatsPanel === false ? 'hidden' : 'always');
+  const statsActive = !(
+    statsMode === 'none' ||
+    state.showStatsPanel === false ||
+    panelVis === 'hidden' ||
+    (panelVis === 'solve-only' && !isTimer)
+  );
+  const stats = {
+    visible: true,
+    active: statsActive,
+    label: 'Stats & History',
+    tooltip: statsActive ? 'Stats & History: Shown (click to hide)' : 'Stats & History: Hidden (click to show)',
+    ariaLabel: statsActive ? 'Hide Stats & History' : 'Show Stats & History'
+  };
+
+  return {
+    dockHidden,
+    reflection,
+    cube,
+    solutions,
+    stats
+  };
+}
+
+/**
+ * Controller for the fixed right-side Quick Display Toggles panel.
+ */
+export function createQuickTogglesController({
+  appStore,
+  solverWidgets = null,
+  getStatsCtrl = () => null,
+  getTooltipCtrl = () => null,
+  storage = typeof localStorage !== 'undefined' ? localStorage : null
+} = {}) {
+  const dock = typeof document !== 'undefined' ? document.getElementById('quickTogglesDock') : null;
+  const collapseBtn = typeof document !== 'undefined' ? document.getElementById('quickTogglesCollapseBtn') : null;
+  const listEl = typeof document !== 'undefined' ? document.getElementById('quickTogglesList') : null;
+  const reflectionBtn = typeof document !== 'undefined' ? document.getElementById('quickToggleReflectionBtn') : null;
+  const cubeBtn = typeof document !== 'undefined' ? document.getElementById('quickToggleCubeBtn') : null;
+  const solutionsBtn = typeof document !== 'undefined' ? document.getElementById('quickToggleSolutionsBtn') : null;
+  const statsBtn = typeof document !== 'undefined' ? document.getElementById('quickToggleStatsBtn') : null;
+
+  let collapsed = false;
+  try {
+    collapsed = storage?.getItem?.(QUICK_TOGGLES_COLLAPSED_KEY) === 'true';
+  } catch {}
+
+  function applyCollapseUI() {
+    if (dock) {
+      dock.classList.toggle('is-collapsed', collapsed);
+    }
+    if (listEl) {
+      listEl.hidden = collapsed;
+    }
+    if (collapseBtn) {
+      collapseBtn.setAttribute('aria-expanded', String(!collapsed));
+      collapseBtn.setAttribute('aria-label', collapsed ? 'Expand quick toggles' : 'Collapse quick toggles');
+      collapseBtn.setAttribute('data-tooltip', collapsed ? 'Expand quick toggles panel' : 'Collapse quick toggles panel');
+      const chev = collapseBtn.querySelector('.quick-dock-chevron');
+      if (chev) chev.textContent = collapsed ? '‹' : '›';
+    }
+  }
+
+  function setCollapsed(next) {
+    collapsed = Boolean(next);
+    try {
+      storage?.setItem?.(QUICK_TOGGLES_COLLAPSED_KEY, String(collapsed));
+    } catch {}
+    applyCollapseUI();
+  }
+
+  function syncButton(btn, item) {
+    if (!btn || !item) return;
+    btn.hidden = !item.visible;
+    btn.classList.toggle('is-active', Boolean(item.active));
+    btn.setAttribute('aria-pressed', String(Boolean(item.active)));
+    btn.setAttribute('aria-label', item.ariaLabel);
+    btn.setAttribute('data-tooltip', item.tooltip);
+  }
+
+  function render() {
+    const view = computeQuickTogglesViewState(appStore?.state || {});
+    if (dock) {
+      dock.hidden = view.dockHidden;
+    }
+    applyCollapseUI();
+    syncButton(reflectionBtn, view.reflection);
+    syncButton(cubeBtn, view.cube);
+    syncButton(solutionsBtn, view.solutions);
+    syncButton(statsBtn, view.stats);
+  }
+
+  function finishClick(btn, e) {
+    if (e && e.detail > 0) {
+      btn?.blur?.();
+    }
+    getTooltipCtrl()?.hide?.();
+  }
+
+  function onCollapseClick(e) {
+    setCollapsed(!collapsed);
+    finishClick(collapseBtn, e);
+  }
+
+  function onReflectionClick(e) {
+    const next = !Boolean(appStore.state.showReflection);
+    if (typeof appStore.setShowReflection === 'function') {
+      appStore.setShowReflection(next);
+    } else {
+      appStore.state.showReflection = next;
+      appStore.saveSettings?.();
+      appStore.notify?.('reflection', { showReflection: next });
+    }
+    showToast(next ? 'Reflections: Shown' : 'Reflections: Hidden', 'info', 1800);
+    finishClick(reflectionBtn, e);
+  }
+
+  function onCubeClick(e) {
+    const next = !Boolean(appStore.state.solveShowCube);
+    appStore.setSolveShowCube?.(next);
+    showToast(next ? '3D Cube: Shown' : '3D Cube: Hidden', 'info', 1800);
+    finishClick(cubeBtn, e);
+  }
+
+  function onSolutionsClick(e) {
+    const view = computeQuickTogglesViewState(appStore.state);
+    const kind = view.solutions.kind;
+    if (!kind) {
+      finishClick(solutionsBtn, e);
+      return;
+    }
+    const next = !view.solutions.active;
+    const scr = appStore.state.currentSolveScramble || appStore.state.scrambleMoves || appStore.state.scramble;
+    if (kind === 'cross') {
+      appStore.setWidgetVisibility?.('showCrossSolutionsWidget', next);
+      if (next) {
+        const crossWidget = typeof document !== 'undefined' ? document.getElementById('crossSolutionsWidget') : null;
+        if (crossWidget) crossWidget.open = true;
+        appStore.state.crossSolutionsOpen = true;
+        appStore.saveSettings?.();
+        if (scr) solverWidgets?.updateCrossSolutions?.(scr);
+      }
+      showToast(next ? 'Cross Solutions: Shown' : 'Cross Solutions: Hidden', 'info', 1800);
+    } else {
+      appStore.setWidgetVisibility?.('showLayerSolutionsWidget', next);
+      if (next) {
+        const layerWidget = typeof document !== 'undefined' ? document.getElementById('layerSolutionsWidget') : null;
+        if (layerWidget) layerWidget.open = true;
+        appStore.state.layerSolutionsOpen = true;
+        appStore.saveSettings?.();
+        if (scr) solverWidgets?.updateLayerSolutions?.(scr);
+      }
+      showToast(next ? `${view.solutions.label}: Shown` : `${view.solutions.label}: Hidden`, 'info', 1800);
+    }
+    finishClick(solutionsBtn, e);
+  }
+
+  function onStatsClick(e) {
+    const view = computeQuickTogglesViewState(appStore.state);
+    if (view.stats.active) {
+      appStore.setStatsPanelVisibility?.('hidden');
+      showToast('Stats & History: Hidden', 'info', 1800);
+    } else {
+      appStore.setStatsPanelVisibility?.('always');
+      if (appStore.state.statsCollapsed) {
+        appStore.state.statsCollapsed = false;
+        appStore.saveSettings?.();
+        getStatsCtrl()?.syncStatsPanel?.();
+      }
+      getStatsCtrl()?.updateStatsTable?.();
+      showToast('Stats & History: Shown', 'info', 1800);
+    }
+    finishClick(statsBtn, e);
+  }
+
+  collapseBtn?.addEventListener('click', onCollapseClick);
+  reflectionBtn?.addEventListener('click', onReflectionClick);
+  cubeBtn?.addEventListener('click', onCubeClick);
+  solutionsBtn?.addEventListener('click', onSolutionsClick);
+  statsBtn?.addEventListener('click', onStatsClick);
+
+  const REACTIVE_EVENTS = new Set([
+    'reflection',
+    'widgetVisibility',
+    'solveOptions',
+    'advancedMode',
+    'focusMode',
+    'hydrate',
+    'sessions',
+    'customEvents'
+  ]);
+  const unsubscribe = appStore?.subscribe?.((evt) => {
+    if (REACTIVE_EVENTS.has(evt)) {
+      render();
+    }
+  });
+
+  function destroy() {
+    collapseBtn?.removeEventListener('click', onCollapseClick);
+    reflectionBtn?.removeEventListener('click', onReflectionClick);
+    cubeBtn?.removeEventListener('click', onCubeClick);
+    solutionsBtn?.removeEventListener('click', onSolutionsClick);
+    statsBtn?.removeEventListener('click', onStatsClick);
+    unsubscribe?.();
+  }
+
+  return {
+    render,
+    setCollapsed,
+    isCollapsed: () => collapsed,
+    destroy
+  };
+}

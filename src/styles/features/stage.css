@@ -560,4 +560,42 @@ scramble-display {
       max-width: 100%;
     }
   }
+
+  @media (max-width: 639.98px) {
+    .stage.mode-solve {
+      gap: 6px;
+    }
+
+    .seg.mode-seg > button {
+      min-height: 32px;
+    }
+
+    .stage.mode-solve .cube-card {
+      padding: 6px 8px;
+      align-items: center;
+    }
+
+    .stage.mode-solve .cube-card #display-container {
+      width: min(100%, var(--solve-cube-max-w), 210px, calc(var(--vh) * 0.29));
+    }
+
+    .stage.mode-solve .cube-card-controls {
+      margin-top: 2px;
+      justify-content: center;
+    }
+
+    .stage.mode-solve .reset-orientation-btn {
+      margin-top: 2px;
+      padding: 3px 10px;
+      font-size: 0.72rem;
+    }
+
+    .stage.mode-solve .solve-surface {
+      min-height: 0;
+    }
+
+    .stage.mode-solve .solve-time {
+      font-size: clamp(2.4rem, 11vw, 3.2rem);
+    }
+  }
 }

@@ -1103,6 +1103,14 @@ export class AppStore {
     this.notify("widgetVisibility", { key, enabled: next });
   }
 
+  setShowReflection(enabled) {
+    const next = Boolean(enabled);
+    if (Boolean(this.state.showReflection) === next) return;
+    this.state.showReflection = next;
+    this.saveSettings();
+    this.notify("reflection", { showReflection: next });
+  }
+
   syncEffectiveSolveOptions() {
     const s = this.state;
     const sess = this.getActiveSession?.();

@@ -46,6 +46,7 @@
       <button type="button" class="puzzle-btn puzzle-btn-extra" data-puzzle="777" aria-pressed="false" hidden>7x7<sup class="beta-sup" aria-label="Experimental">β</sup></button>
       <button type="button" class="puzzle-btn puzzle-btn-extra" data-puzzle="fto" aria-pressed="false" hidden>FTO<sup class="beta-sup" aria-label="Experimental">β</sup></button>
     </div>
+    <select id="puzzleSelect" class="puzzle-select" aria-label="Select Puzzle"></select>
   </div>
   <div class="header-actions">
     <button type="button" id="bluetoothBtn" class="header-btn header-icon-btn bt-header-btn" aria-label="Devices: Connect Smart Cube, Timer, or Keyboard" data-tooltip="Devices: Connect Bluetooth Smart Cubes, GAN Smart Timer, or Keyboard Cube">
@@ -544,6 +545,47 @@
   </section>
 
 </main>
+
+<aside id="quickTogglesDock" class="quick-toggles-dock" aria-label="Quick Display Toggles">
+  <button type="button" id="quickTogglesCollapseBtn" class="quick-dock-collapse-btn" aria-expanded="true" aria-controls="quickTogglesList" aria-label="Collapse quick toggles" data-tooltip="Collapse quick toggles panel">
+    <span class="quick-dock-chevron" aria-hidden="true">›</span>
+  </button>
+  <div id="quickTogglesList" class="quick-toggles-list" role="group" aria-label="Quick display toggles">
+    <button type="button" id="quickToggleReflectionBtn" class="quick-toggle-btn" data-quick-toggle="reflection" aria-pressed="true" aria-label="Show or hide reflection facelets" data-tooltip="Reflections: Shown">
+      <span class="quick-toggle-dot" aria-hidden="true"></span>
+      <svg class="quick-toggle-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="6.5" y="6.5" width="7" height="7" rx="1.4"/>
+        <path d="M4 5.5v9" opacity="0.65"/>
+        <path d="M16 5.5v9" opacity="0.65"/>
+        <path d="M6.5 3.5h7" opacity="0.65"/>
+        <path d="M6.5 16.5h7" opacity="0.65"/>
+      </svg>
+    </button>
+    <button type="button" id="quickToggleCubeBtn" class="quick-toggle-btn" data-quick-toggle="cube" aria-pressed="true" aria-label="Show or hide 3D Cube" data-tooltip="3D Cube: Shown">
+      <span class="quick-toggle-dot" aria-hidden="true"></span>
+      <svg class="quick-toggle-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polygon points="10,2.5 17,6.5 17,13.5 10,17.5 3,13.5 3,6.5"/>
+        <polyline points="3,6.5 10,10.5 17,6.5"/>
+        <line x1="10" y1="10.5" x2="10" y2="17.5"/>
+      </svg>
+    </button>
+    <button type="button" id="quickToggleSolutionsBtn" class="quick-toggle-btn" data-quick-toggle="solutions" aria-pressed="false" aria-label="Show or hide Cross Solutions" data-tooltip="Cross Solutions: Hidden">
+      <span class="quick-toggle-dot" aria-hidden="true"></span>
+      <svg class="quick-toggle-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="3" width="14" height="14" rx="2"/>
+        <path d="M10 6v8M6 10h8"/>
+      </svg>
+    </button>
+    <button type="button" id="quickToggleStatsBtn" class="quick-toggle-btn" data-quick-toggle="stats" aria-pressed="false" aria-label="Show or hide Stats &amp; History" data-tooltip="Stats &amp; History: Hidden">
+      <span class="quick-toggle-dot" aria-hidden="true"></span>
+      <svg class="quick-toggle-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="5" y1="16" x2="5" y2="11"/>
+        <line x1="10" y1="16" x2="10" y2="5"/>
+        <line x1="15" y1="16" x2="15" y2="8.5"/>
+      </svg>
+    </button>
+  </div>
+</aside>
 
 <footer class="app-legal-footer" aria-label="Footer and Legal">
   <div id="pwaInstallBanner" class="pwa-install-pill" hidden>

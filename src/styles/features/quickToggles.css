@@ -1,0 +1,194 @@
+@layer features {
+/* --------------------------------------------------------------------------
+   Floating / Fixed Quick Display Toggles Side Dock (Desktop & Mobile)
+   -------------------------------------------------------------------------- */
+
+.quick-toggles-dock {
+    position: fixed;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 150;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 6px;
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.12);
+    transition: transform 0.18s ease, opacity 0.18s ease, padding 0.18s ease;
+}
+
+[data-theme="dark"] .quick-toggles-dock {
+    background: color-mix(in srgb, var(--surface) 88%, transparent);
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+}
+
+.quick-toggles-dock[hidden] {
+    display: none;
+}
+
+.quick-toggles-dock.is-collapsed {
+    right: env(safe-area-inset-right, 0px);
+    padding: 4px 2px;
+    border-right: 0;
+    border-radius: 10px 0 0 10px;
+    gap: 0;
+}
+
+.quick-dock-collapse-btn {
+    width: 100%;
+    min-width: 24px;
+    height: 20px;
+    padding: 0 4px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.95rem;
+    font-weight: 700;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.quick-dock-collapse-btn:hover {
+    background: var(--surface-2);
+    color: var(--text);
+    border-color: var(--border);
+}
+
+.quick-toggles-dock.is-collapsed .quick-dock-collapse-btn {
+    width: 22px;
+    min-width: 22px;
+    height: 38px;
+    padding: 0;
+    border-radius: 8px 0 0 8px;
+}
+
+.quick-dock-chevron {
+    display: inline-block;
+    line-height: 1;
+}
+
+.quick-toggles-list {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+}
+
+.quick-toggles-list[hidden] {
+    display: none;
+}
+
+.quick-toggle-btn {
+    position: relative;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--surface-2);
+    color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+
+.quick-toggle-btn[hidden] {
+    display: none;
+}
+
+.quick-toggle-btn:hover {
+    border-color: var(--primary);
+    color: var(--text);
+}
+
+.quick-toggle-btn:active {
+    transform: scale(0.96);
+}
+
+.quick-toggle-btn.is-active,
+.quick-toggle-btn[aria-pressed="true"] {
+    background: var(--primary-soft);
+    border-color: var(--primary);
+    color: var(--primary);
+}
+
+.quick-toggle-svg {
+    width: 18px;
+    height: 18px;
+    display: block;
+    pointer-events: none;
+}
+
+.quick-toggle-dot {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #94a3b8;
+    transition: background-color 0.15s ease, box-shadow 0.15s ease;
+    pointer-events: none;
+}
+
+.quick-toggle-btn.is-active .quick-toggle-dot,
+.quick-toggle-btn[aria-pressed="true"] .quick-toggle-dot {
+    background: #22c55e;
+    box-shadow: 0 0 6px rgba(34, 197, 94, 0.85);
+}
+
+@media (max-width: 680px) {
+    .quick-toggles-dock {
+        right: env(safe-area-inset-right, 0px);
+        top: 54%;
+        border-right: 0;
+        border-radius: 10px 0 0 10px;
+        padding: 4px 3px 4px 4px;
+        gap: 4px;
+    }
+
+    .quick-toggles-list {
+        gap: 4px;
+    }
+
+    .quick-toggle-btn {
+        width: 32px;
+        height: 32px;
+        border-radius: 7px;
+    }
+
+    .quick-toggle-svg {
+        width: 16px;
+        height: 16px;
+    }
+
+    .quick-toggle-dot {
+        top: 3px;
+        right: 3px;
+        width: 5px;
+        height: 5px;
+    }
+
+    .quick-dock-collapse-btn {
+        height: 18px;
+        font-size: 0.85rem;
+    }
+}
+
+body.is-focus-mode .quick-toggles-dock {
+    display: none !important;
+}
+}

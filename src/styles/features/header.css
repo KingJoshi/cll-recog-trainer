@@ -148,6 +148,10 @@
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
 }
 
+.puzzle-select {
+    display: none;
+}
+
 .track-bar {
     display: flex;
     align-items: center;
@@ -254,55 +258,141 @@
 
   @media (max-width: 680px) {
     .app-header {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 8px;
-      padding: max(8px, env(safe-area-inset-top)) 10px 8px;
+      flex-direction: row;
+      flex-wrap: nowrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      min-height: 44px;
+      padding: max(6px, env(safe-area-inset-top)) 8px 6px;
     }
 
     .header-brand {
-      justify-content: space-between;
-      gap: 8px;
-      width: 100%;
+      flex: 1 1 auto;
+      min-width: 0;
+      width: auto;
+      flex-wrap: nowrap;
+      justify-content: flex-start;
+      gap: 6px;
     }
 
     .app-title {
-      font-size: 0.96rem;
+      font-size: 0.9rem;
+      flex-shrink: 0;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
 
     .puzzle-seg {
-      max-width: 100%;
-      overflow-x: auto;
-      scrollbar-width: none;
-    }
-
-    .puzzle-seg::-webkit-scrollbar {
       display: none;
     }
 
-    .puzzle-btn {
-      padding: 5px 10px;
+    .puzzle-select {
+      display: inline-block;
+      min-height: 30px;
+      max-width: 104px;
+      padding: 3px 22px 3px 9px;
+      border: 1px solid rgba(255, 255, 255, 0.45);
+      border-radius: 7px;
+      background-color: rgba(0, 0, 0, 0.22);
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath fill='none' stroke='%23ffffff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round' d='M1.5 1.2L5 4.8L8.5 1.2'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 7px center;
+      background-size: 9px 6px;
+      color: #ffffff;
+      font: inherit;
       font-size: 0.82rem;
+      font-weight: 700;
+      line-height: 1.2;
+      appearance: none;
+      -webkit-appearance: none;
+      cursor: pointer;
+      text-overflow: ellipsis;
+    }
+
+    .puzzle-select option {
+      background: var(--surface);
+      color: var(--text);
+    }
+
+    [data-theme="dark"] .puzzle-select {
+      background-color: rgba(255, 255, 255, 0.08);
+      border-color: var(--border);
+      color: var(--text);
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath fill='none' stroke='%23f1f5f9' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round' d='M1.5 1.2L5 4.8L8.5 1.2'/%3E%3C/svg%3E");
     }
 
     .header-actions {
       display: flex;
       align-items: center;
-      flex-wrap: wrap;
-      gap: 6px;
-      width: 100%;
+      flex-wrap: nowrap;
+      flex-shrink: 0;
+      gap: 4px;
+      width: auto;
     }
 
     .header-actions .header-btn {
-      flex: 1 1 auto;
-      min-height: 34px;
-      padding: 4px 8px;
-      font-size: 0.8rem;
+      flex: 0 0 auto;
+      position: relative;
+      min-width: 32px;
+      width: 32px;
+      height: 32px;
+      min-height: 32px;
+      padding: 0;
+      gap: 0;
+      font-size: 0.86rem;
       justify-content: center;
       text-align: center;
+    }
+
+    .app-header .bt-dot,
+    .app-header .sync-dot {
+      position: absolute;
+      top: 3px;
+      right: 3px;
+      width: 6px;
+      height: 6px;
+    }
+
+    .app-header .sync-header-avatar {
+      width: 18px;
+      height: 18px;
+    }
+  }
+
+  @media (max-width: 360px) {
+    .app-header {
+      gap: 4px;
+      padding: max(5px, env(safe-area-inset-top)) 6px 5px;
+    }
+
+    .header-brand {
+      gap: 4px;
+    }
+
+    .app-title {
+      font-size: 0.8rem;
+    }
+
+    .puzzle-select {
+      max-width: 82px;
+      min-height: 28px;
+      padding: 2px 18px 2px 7px;
+      font-size: 0.76rem;
+      background-position: right 5px center;
+    }
+
+    .header-actions {
+      gap: 3px;
+    }
+
+    .header-actions .header-btn {
+      min-width: 28px;
+      width: 28px;
+      height: 28px;
+      min-height: 28px;
+      font-size: 0.78rem;
     }
   }
 }

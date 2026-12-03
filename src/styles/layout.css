@@ -604,10 +604,16 @@
     }
 }
 
-  @media (max-width: 640px) {
+  @media (max-width: 639.98px) {
     .app {
-      padding: 10px;
-      gap: 10px;
+      padding: 6px 8px;
+      gap: 6px;
+    }
+
+    .app-legal-footer {
+      padding: 2px 10px 8px;
+      gap: 4px 8px;
+      font-size: 0.68rem;
     }
   }
 

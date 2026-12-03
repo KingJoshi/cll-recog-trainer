@@ -1148,6 +1148,86 @@ button.solve-chip:active,
     }
 }
 
+@media (max-width: 639.98px) {
+    .solve-scramble {
+        padding: 7px 10px;
+    }
+
+    .solve-header-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 4px;
+        margin-bottom: 4px;
+    }
+
+    .solve-label {
+        display: none;
+    }
+
+    .solve-title-group:has(#solveScrambleOrient[hidden]) {
+        display: none;
+    }
+
+    .solve-session-control {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+    }
+
+    .session-label {
+        display: none;
+    }
+
+    .session-select {
+        flex: 1 1 0;
+        min-width: 0;
+        max-width: none;
+        padding: 2px 6px;
+        font-size: 0.76rem;
+    }
+
+    .solve-scramble-btns {
+        width: 100%;
+        margin-left: 0;
+        display: flex;
+        gap: 4px;
+    }
+
+    .solve-scramble-btns .btn {
+        flex: 1 1 auto;
+        text-align: center;
+        justify-content: center;
+        padding: 3px 6px;
+        font-size: 0.74rem;
+    }
+
+    .solve-scramble-text {
+        font-size: clamp(0.95rem, 3.9vw, 1.12rem);
+        line-height: 1.3;
+        word-spacing: 0.14em;
+    }
+
+    .solve-timer-pad {
+        min-height: clamp(112px, calc(var(--vh) * 0.21), 175px);
+        padding: 10px 12px;
+    }
+
+    .stage.mode-solve.solve-cube-hidden .solve-timer-pad {
+        min-height: clamp(180px, calc(var(--vh) * 0.38), 290px);
+    }
+
+    .solve-case {
+        margin-top: 4px;
+        font-size: 0.8rem;
+    }
+
+    .solve-hint {
+        margin-top: 5px;
+        font-size: 0.72rem;
+    }
+}
+
 /* ==========================================================================
    CFOP Analytics, Step Splits, Case Tracking, Pauses & Pagination Styles
    ========================================================================== */

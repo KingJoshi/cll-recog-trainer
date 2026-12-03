@@ -12,6 +12,7 @@
 @import './components/toast.css';
 @import './components/tooltips.css';
 @import './features/header.css';
+@import './features/quickToggles.css';
 @import './features/cases.css';
 @import './features/stage.css';
 @import './features/solve.css';

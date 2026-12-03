@@ -83,7 +83,8 @@ export function createNavController({
   getStatsCtrl = () => null,
   getSmartCubeCtrl = () => null,
   getSimulatorCtrl = () => null,
-  getSessionModal = () => null
+  getSessionModal = () => null,
+  getQuickTogglesCtrl = () => null
 } = {}) {
   const trackBar = typeof document !== "undefined" ? document.getElementById("trackBar") : null;
   const trainSubmodeBar = typeof document !== "undefined" ? document.getElementById("trainSubmodeBar") : null;
@@ -109,6 +110,7 @@ export function createNavController({
   const statsPanel = typeof document !== "undefined" ? document.getElementById("statsPanel") : null;
   const freeMovesWrap = typeof document !== "undefined" ? document.querySelector(".free-moves-wrap") : null;
   const puzzleSwitcher = typeof document !== "undefined" ? document.getElementById("puzzleSwitcher") : null;
+  const puzzleSelect = typeof document !== "undefined" ? document.getElementById("puzzleSelect") : null;
   const onboardingBtn = typeof document !== "undefined" ? document.getElementById("onboardingBtn") : null;
   const modeButtons = typeof document !== "undefined" ? Array.from(document.querySelectorAll(".mode-btn")) : [];
   const puzzleButtons = typeof document !== "undefined" ? Array.from(document.querySelectorAll(".puzzle-btn")) : [];
@@ -153,6 +155,18 @@ export function createNavController({
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-pressed", String(active));
     });
+    if (puzzleSelect && typeof document !== "undefined") {
+      puzzleSelect.innerHTML = "";
+      getAllPuzzleButtons()
+        .filter(btn => !btn.hidden)
+        .forEach(btn => {
+          const opt = document.createElement("option");
+          opt.value = btn.dataset.puzzle || "";
+          opt.textContent = (btn.textContent || "").trim();
+          puzzleSelect.appendChild(opt);
+        });
+      puzzleSelect.value = s.currentPuzzle;
+    }
   }
 
   function updateSolveOrientationLabel(label = null) {
@@ -405,6 +419,7 @@ export function createNavController({
       document.body.classList.toggle("is-focus-mode", Boolean(s.focusMode && solving));
       document.body.classList.toggle("is-desktop-multipane", s.desktopMultiPane !== false);
     }
+    getQuickTogglesCtrl()?.render?.();
   }
 
   function restoreOrRegenerateTimerScramble() {
@@ -1194,6 +1209,16 @@ export function createNavController({
           setPuzzle(puzzle);
         }
       });
+    });
+  }
+
+  if (puzzleSelect) {
+    puzzleSelect.addEventListener("change", () => {
+      const puzzle = puzzleSelect.value;
+      if (puzzle && puzzle !== appStore.state.currentPuzzle) {
+        setPuzzle(puzzle);
+      }
+      puzzleSelect.blur?.();
     });
   }
 

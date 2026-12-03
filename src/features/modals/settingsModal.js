@@ -1362,10 +1362,15 @@ export function createSettingsModalController({
     getNavCtrl()?.regenerateScramble?.();
   });
   settingsShowReflection?.addEventListener("change", (e) => {
-    appStore.state.showReflection = e.target.checked;
+    const next = Boolean(e.target.checked);
+    if (typeof appStore.setShowReflection === "function") {
+      appStore.setShowReflection(next);
+    } else {
+      appStore.state.showReflection = next;
+      appStore.saveSettings();
+    }
     cubeStage?.applyReflection?.();
     renderToggles();
-    appStore.saveSettings();
   });
   settingsPauseAlertEnabled?.addEventListener("change", (e) => {
     appStore.state.pauseAlertEnabled = Boolean(e.target.checked);
@@ -1855,6 +1860,7 @@ export function createSettingsModalController({
   appStore?.subscribe?.((evt) => {
     if (
       evt === "theme" ||
+      evt === "reflection" ||
       evt === "ohHand" ||
       evt === "ohTableAbuse" ||
       evt === "simSpeed" ||

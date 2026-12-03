@@ -23,6 +23,7 @@ import {
   formatKeyCombo
 } from './services/keyboardShortcuts.js';
 import { createTooltipController } from './ui/tooltipController.js';
+import { createQuickTogglesController } from './ui/quickTogglesController.js';
 import { createCubeStageController } from './ui/cubeStageController.js';
 import { createFreeMovesController } from './ui/freeMovesController.js';
 import { createCasePickerController } from './ui/casePickerController.js';
@@ -78,6 +79,7 @@ let shortcutsModal;
 let cloudSyncCtrl;
 let onboardingWizard;
 let tooltipCtrl;
+let quickTogglesCtrl;
 let flashTimer = 0;
 
 function flashCube(result) {
@@ -231,7 +233,8 @@ navCtrl = createNavController({
   getStatsCtrl: () => statsCtrl,
   getSmartCubeCtrl: () => smartCubeCtrl,
   getSimulatorCtrl: () => simulatorCtrl,
-  getSessionModal: () => sessionModal
+  getSessionModal: () => sessionModal,
+  getQuickTogglesCtrl: () => quickTogglesCtrl
 });
 
 solvePanelView = createSolvePanelView({
@@ -378,6 +381,13 @@ tooltipCtrl = createTooltipController({
   isEnabled: () => Boolean(appStore.state.showTooltips)
 });
 
+quickTogglesCtrl = createQuickTogglesController({
+  appStore,
+  solverWidgets,
+  getStatsCtrl: () => statsCtrl,
+  getTooltipCtrl: () => tooltipCtrl
+});
+
 const aboutModal = document.getElementById("aboutModal");
 
 document.getElementById("onboardingBtn")?.addEventListener("click", () => {
@@ -494,7 +504,7 @@ algDrillView = new AlgDrillView({
   isCubeConnected: () => Boolean(smartCube.getStatus().connected)
 });
 
-appStore.subscribe((evt) => {
+appStore.subscribe((evt, detail) => {
   if (evt === "trainingBottomFaces") {
     settingsModal?.renderToggles?.();
     if (appStore.state.mode === "practice" && appStore.state.trainSubMode === "alg-drill") {
@@ -541,10 +551,17 @@ appStore.subscribe((evt) => {
     settingsModal?.renderToggles?.();
     solvePanelView?.renderSolvePanel?.();
     navCtrl?.renderStage?.();
+  } else if (evt === "reflection") {
+    cubeStage?.applyReflection?.();
+    settingsModal?.renderToggles?.();
+    quickTogglesCtrl?.render?.();
   } else if (evt === "widgetVisibility" || evt === "solveOptions") {
     settingsModal?.renderToggles?.();
     navCtrl?.renderStage?.();
     solvePanelView?.renderSolvePanel?.();
+    if (evt === "widgetVisibility" && detail?.key === "showStatsPanel" && detail?.enabled) {
+      statsCtrl?.updateStatsTable?.();
+    }
   } else if (evt === "customEvents") {
     navCtrl?.renderPuzzleButtons?.();
     navCtrl?.renderStage?.();
@@ -702,9 +719,8 @@ function handleCustomShortcutKeyDown(e) {
       return true;
     case "action:toggleShowReflection":
       e.preventDefault();
-      s.showReflection = !s.showReflection;
+      appStore.setShowReflection(!s.showReflection);
       cubeStage.applyReflection();
-      appStore.saveSettings();
       settingsModal.renderToggles();
       return true;
     case "action:toggleOhHand":
@@ -825,6 +841,7 @@ freeMovesCtrl.updateUI();
 navCtrl.updateSolveOrientationLabel();
 navCtrl.renderTrackBar();
 navCtrl.renderStage();
+quickTogglesCtrl.render();
 smartCubeCtrl.syncExperimentalDevicesUI();
 smartCubeCtrl.updateBluetoothUI();
 ganTimerCtrl.updateGanTimerUI();
@@ -888,6 +905,7 @@ function refreshAllViewsAfterHydrate() {
   navCtrl?.updateSolveOrientationLabel?.();
   navCtrl?.renderTrackBar?.();
   navCtrl?.renderStage?.();
+  quickTogglesCtrl?.render?.();
   smartCubeCtrl?.syncExperimentalDevicesUI?.();
   smartCubeCtrl?.updateBluetoothUI?.();
   smartCube.dispatchEvent(new CustomEvent("savedcubeschange"));
