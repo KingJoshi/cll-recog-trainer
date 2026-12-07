@@ -24,7 +24,7 @@ import {
   prewarmCllSvgs,
   isCllSvgsPrewarmed
 } from '../../caseVisualizer.js';
-import { getSolveTime } from '../../services/solveStats.js';
+import { getSolveTime, computeMedianDelta } from '../../services/solveStats.js';
 import { getSolveFingerprint } from '../../services/syncMerge.js';
 import { recordTombstone } from '../../services/syncStorage.js';
 import { LOG_PAGE_SIZE_OPTIONS, MAX_DISPLAY_SOLVES } from '../../state/appStore.js';
@@ -307,6 +307,48 @@ export function createSessionLogView({
     const pageAvg = computeAvgWindow(pageSolves);
     const sessionAvg = computeAvgWindow(displaySolves);
     const fmtPauseSummary = (countVal, msVal) => countVal == null ? "-" : `${countVal} (${formatCfopSplitMs(msVal || 0)})`;
+    const hasLast100Comparison = Boolean(count > 100 && last100Avg?.median && sessionAvg?.median);
+
+    const renderPhaseDeltaCellHtml = (recentMs, sessionMs, {
+      neutralTone = false,
+      recentLabel = null,
+      sessionLabel = null,
+      extraTooltip = ""
+    } = {}) => {
+      const d = computeMedianDelta(recentMs, sessionMs);
+      if (!d) return "<td>-</td>";
+      const tone = (neutralTone || d.direction === "same")
+        ? "neutral"
+        : (d.direction === "faster" ? "better" : "worse");
+      const recentText = recentLabel ?? formatCfopSplitMs(recentMs);
+      const sessionText = sessionLabel ?? formatCfopSplitMs(sessionMs);
+      const pctPart = d.formattedPct ? ` (${d.formattedPct})` : "";
+      const title = `Last 100 median (${recentText}) vs Session median (${sessionText}): ${d.formattedDelta}${pctPart}${extraTooltip}`;
+      return `
+        <td class="cfop-delta-cell cfop-delta-${tone}" title="${escapeHtml(title)}">
+          <div class="cfop-cell-stack">
+            <span class="cfop-delta-val">${escapeHtml(d.formattedDelta)}</span>
+            ${d.formattedPct && d.direction !== "same" ? `<small class="cfop-delta-pct">${escapeHtml(d.formattedPct)}</small>` : ""}
+          </div>
+        </td>
+      `;
+    };
+
+    const renderInlineDeltaHtml = (recentMs, sessionMs, {
+      label = "",
+      recentLabel = null,
+      sessionLabel = null
+    } = {}) => {
+      const d = computeMedianDelta(recentMs, sessionMs);
+      if (!d) return "";
+      const tone = d.direction === "same" ? "neutral" : (d.direction === "faster" ? "better" : "worse");
+      const recentText = recentLabel ?? formatCfopSplitMs(recentMs);
+      const sessionText = sessionLabel ?? formatCfopSplitMs(sessionMs);
+      const prefix = label ? `${label} ` : "";
+      const pctPart = d.formattedPct ? ` (${d.formattedPct})` : "";
+      const title = `${prefix}Last 100 median (${recentText}) vs Session median (${sessionText}): ${d.formattedDelta}${pctPart}`;
+      return `<span class="cfop-delta-badge cfop-delta-${tone}" title="${escapeHtml(title)}">${escapeHtml(d.formattedDelta)}</span>`;
+    };
 
     const activeFilterLabel = filterTarget ? getSolveTargetLabel(sessPuzzle, filterTarget) : "All Solves";
     const distinctPuzzles = new Set(sessSolves.map(sv => sv?.puzzle || sessPuzzle));
@@ -415,7 +457,7 @@ export function createSessionLogView({
       };
       const metricHeading = metricLabels[cfopAvgMetric] || "Median";
 
-      const cfopRowsHtml = cfopScopes.map(scope => {
+      let cfopRowsHtml = cfopScopes.map(scope => {
         const rows = [];
         if (cfopAvgMetric === "median" || cfopAvgMetric === "all") {
           const label = cfopAvgMetric === "all" ? `${scope.title} &middot; Median` : scope.title;
@@ -432,6 +474,36 @@ export function createSessionLogView({
         }
         return rows.join("");
       }).join("");
+
+      if (hasLast100Comparison) {
+        const rMed = last100Avg.median;
+        const sMed = sessionAvg.median;
+        const pauseExtra = (rMed.pauseCount != null && sMed.pauseCount != null)
+          ? ` · Pauses: ${rMed.pauseCount} vs ${sMed.pauseCount}`
+          : "";
+        cfopRowsHtml += `
+          <tr class="cfop-delta-row">
+            <td class="cfop-avg-scope-cell"><strong>Last 100 vs Session</strong> <small class="cfop-sub-meta">(Med &Delta;)</small></td>
+            ${renderPhaseDeltaCellHtml(rMed.totalMs, sMed.totalMs, {
+              recentLabel: rMed.totalMs != null ? formatSolveTime(rMed.totalMs) : null,
+              sessionLabel: sMed.totalMs != null ? formatSolveTime(sMed.totalMs) : null
+            })}
+            ${renderPhaseDeltaCellHtml(rMed.cubeMs, sMed.cubeMs)}
+            ${renderPhaseDeltaCellHtml(rMed.inspectionMs, sMed.inspectionMs, { neutralTone: true })}
+            ${renderPhaseDeltaCellHtml(rMed.pickupMs, sMed.pickupMs)}
+            ${renderPhaseDeltaCellHtml(rMed.cross, sMed.cross)}
+            ${renderPhaseDeltaCellHtml(rMed.f2l1, sMed.f2l1)}
+            ${renderPhaseDeltaCellHtml(rMed.f2l2, sMed.f2l2)}
+            ${renderPhaseDeltaCellHtml(rMed.f2l3, sMed.f2l3)}
+            ${renderPhaseDeltaCellHtml(rMed.f2l4, sMed.f2l4)}
+            ${renderPhaseDeltaCellHtml(rMed.f2lTotal, sMed.f2lTotal)}
+            ${renderPhaseDeltaCellHtml(rMed.oll, sMed.oll)}
+            ${renderPhaseDeltaCellHtml(rMed.pll, sMed.pll)}
+            ${renderPhaseDeltaCellHtml(rMed.putdownMs, sMed.putdownMs)}
+            ${renderPhaseDeltaCellHtml(rMed.pauseMs, sMed.pauseMs, { extraTooltip: pauseExtra })}
+          </tr>
+        `;
+      }
 
       html += `
         <div class="cfop-averages-summary-card stats-subwidget ${s.cfopSummaryOpen ? "" : "is-collapsed"}" data-stats-widget="cfopSummary">
@@ -524,7 +596,7 @@ export function createSessionLogView({
         `;
       };
 
-      const twoRowsHtml = twoScopes.map(scope => {
+      let twoRowsHtml = twoScopes.map(scope => {
         const rows = [];
         if (cfopAvgMetric === "median" || cfopAvgMetric === "all") {
           const label = cfopAvgMetric === "all" ? `${scope.title} &middot; Median` : scope.title;
@@ -541,6 +613,42 @@ export function createSessionLogView({
         }
         return rows.join("");
       }).join("");
+
+      if (hasLast100Comparison) {
+        const rMed = last100Avg.median;
+        const sMed = sessionAvg.median;
+        const pickTwoLayerMs = (obj) => twoByTwoMethod === "ortega"
+          ? (obj?.face ?? obj?.layer)
+          : (obj?.layer ?? obj?.face);
+        const pickTwoLlMs = (obj) => obj?.cll != null
+          ? obj.cll
+          : ((obj?.oll != null || obj?.pbl != null) ? ((obj?.oll || 0) + (obj?.pbl || 0)) : null);
+        const layerMovesExtra = (rMed.layerMoves != null && sMed.layerMoves != null)
+          ? ` · Moves: ${rMed.layerMoves}m vs ${sMed.layerMoves}m`
+          : "";
+        const llMovesExtra = (rMed.cllMoves != null && sMed.cllMoves != null)
+          ? ` · Moves: ${rMed.cllMoves}m vs ${sMed.cllMoves}m`
+          : "";
+        const pauseExtra = (rMed.pauseCount != null && sMed.pauseCount != null)
+          ? ` · Pauses: ${rMed.pauseCount} vs ${sMed.pauseCount}`
+          : "";
+        twoRowsHtml += `
+          <tr class="cfop-delta-row">
+            <td class="cfop-avg-scope-cell"><strong>Last 100 vs Session</strong> <small class="cfop-sub-meta">(Med &Delta;)</small></td>
+            ${renderPhaseDeltaCellHtml(rMed.totalMs, sMed.totalMs, {
+              recentLabel: rMed.totalMs != null ? formatSolveTime(rMed.totalMs) : null,
+              sessionLabel: sMed.totalMs != null ? formatSolveTime(sMed.totalMs) : null
+            })}
+            ${renderPhaseDeltaCellHtml(rMed.cubeMs, sMed.cubeMs)}
+            ${renderPhaseDeltaCellHtml(rMed.inspectionMs, sMed.inspectionMs, { neutralTone: true })}
+            ${renderPhaseDeltaCellHtml(rMed.pickupMs, sMed.pickupMs)}
+            ${renderPhaseDeltaCellHtml(pickTwoLayerMs(rMed), pickTwoLayerMs(sMed), { extraTooltip: layerMovesExtra })}
+            ${renderPhaseDeltaCellHtml(pickTwoLlMs(rMed), pickTwoLlMs(sMed), { extraTooltip: llMovesExtra })}
+            ${renderPhaseDeltaCellHtml(rMed.putdownMs, sMed.putdownMs)}
+            ${renderPhaseDeltaCellHtml(rMed.pauseMs, sMed.pauseMs, { extraTooltip: pauseExtra })}
+          </tr>
+        `;
+      }
 
       const twoSummaryTitle = twoByTwoMethod === "ortega" ? "2x2 Phase &amp; Pause Stats" : "2x2 CLL Phase &amp; Pause Stats";
       const layerColLabel = twoByTwoMethod === "ortega" ? "1st Face" : "1st Layer";
@@ -716,6 +824,22 @@ export function createSessionLogView({
                 <td>${formatCfopSplitMs(pageAvg.median?.pll)}</td>
                 <td><small class="cfop-sub-meta">Page (${pageSolves.length})</small></td>
               </tr>
+              ${hasLast100Comparison ? `
+                <tr class="cfop-tfoot-last100 cfop-delta-row">
+                  ${showCbCol ? "<td></td>" : ""}
+                  <th scope="row" title="Last 100 median vs Session median">L100</th>
+                  <td><div class="cfop-cell-stack"><strong>${last100Avg.median.totalMs != null ? formatSolveTime(last100Avg.median.totalMs) : "-"}</strong>${renderInlineDeltaHtml(last100Avg.median.totalMs, sessionAvg.median.totalMs, {
+                    label: "Total",
+                    recentLabel: last100Avg.median.totalMs != null ? formatSolveTime(last100Avg.median.totalMs) : null,
+                    sessionLabel: sessionAvg.median.totalMs != null ? formatSolveTime(sessionAvg.median.totalMs) : null
+                  })}</div></td>
+                  <td><div class="cfop-cell-stack"><span>${formatCfopSplitMs(last100Avg.median.cross)}</span>${renderInlineDeltaHtml(last100Avg.median.cross, sessionAvg.median.cross, { label: "Cross" })}</div></td>
+                  <td><div class="cfop-cell-stack"><strong>${formatCfopSplitMs(last100Avg.median.f2lTotal)}</strong>${renderInlineDeltaHtml(last100Avg.median.f2lTotal, sessionAvg.median.f2lTotal, { label: "F2L" })}</div></td>
+                  <td><div class="cfop-cell-stack"><span>${formatCfopSplitMs(last100Avg.median.oll)}</span>${renderInlineDeltaHtml(last100Avg.median.oll, sessionAvg.median.oll, { label: "OLL" })}</div></td>
+                  <td><div class="cfop-cell-stack"><span>${formatCfopSplitMs(last100Avg.median.pll)}</span>${renderInlineDeltaHtml(last100Avg.median.pll, sessionAvg.median.pll, { label: "PLL" })}</div></td>
+                  <td><small class="cfop-sub-meta">vs All</small></td>
+                </tr>
+              ` : ""}
               <tr class="cfop-tfoot-session-avg">
                 <th scope="row">All</th>
                 <td colspan="${showCbCol ? 7 : 6}">
@@ -946,6 +1070,12 @@ export function createSessionLogView({
       const pageLlMed = pageAvg.median?.cll != null
         ? pageAvg.median.cll
         : ((pageAvg.median?.oll != null || pageAvg.median?.pbl != null) ? ((pageAvg.median?.oll || 0) + (pageAvg.median?.pbl || 0)) : null);
+      const pickBasicTwoLayerMed = (obj) => twoByTwoMethod === "ortega" ? (obj?.face ?? obj?.layer) : (obj?.layer ?? obj?.face);
+      const pickBasicTwoLlMed = (obj) => obj?.cll != null ? obj.cll : ((obj?.oll != null || obj?.pbl != null) ? ((obj?.oll || 0) + (obj?.pbl || 0)) : null);
+      const last100LayerMed = hasLast100Comparison ? pickBasicTwoLayerMed(last100Avg.median) : null;
+      const sessionLayerMed = hasLast100Comparison ? pickBasicTwoLayerMed(sessionAvg.median) : null;
+      const last100LlMed = hasLast100Comparison ? pickBasicTwoLlMed(last100Avg.median) : null;
+      const sessionLlMed = hasLast100Comparison ? pickBasicTwoLlMed(sessionAvg.median) : null;
 
       html += `
             </tbody>
@@ -958,6 +1088,20 @@ export function createSessionLogView({
                 <td>${formatCfopSplitMs(pageLlMed)}</td>
                 <td><small class="cfop-sub-meta">Page (${pageSolves.length})</small></td>
               </tr>
+              ${hasLast100Comparison ? `
+                <tr class="cfop-tfoot-last100 cfop-delta-row">
+                  ${showCbCol ? "<td></td>" : ""}
+                  <th scope="row" title="Last 100 median vs Session median">L100</th>
+                  <td><div class="cfop-cell-stack"><strong>${last100Avg.median.totalMs != null ? formatSolveTime(last100Avg.median.totalMs) : "-"}</strong>${renderInlineDeltaHtml(last100Avg.median.totalMs, sessionAvg.median.totalMs, {
+                    label: "Total",
+                    recentLabel: last100Avg.median.totalMs != null ? formatSolveTime(last100Avg.median.totalMs) : null,
+                    sessionLabel: sessionAvg.median.totalMs != null ? formatSolveTime(sessionAvg.median.totalMs) : null
+                  })}</div></td>
+                  <td><div class="cfop-cell-stack"><span>${formatCfopSplitMs(last100LayerMed)}</span>${renderInlineDeltaHtml(last100LayerMed, sessionLayerMed, { label: layerHdr })}</div></td>
+                  <td><div class="cfop-cell-stack"><span>${formatCfopSplitMs(last100LlMed)}</span>${renderInlineDeltaHtml(last100LlMed, sessionLlMed, { label: llHdr })}</div></td>
+                  <td><small class="cfop-sub-meta">vs All</small></td>
+                </tr>
+              ` : ""}
               <tr class="cfop-tfoot-session-avg">
                 <th scope="row">All</th>
                 <td colspan="${showCbCol ? 5 : 4}">
@@ -1152,6 +1296,20 @@ export function createSessionLogView({
                   <small class="cfop-sub-meta">(${pageSolves.length} solves on page)</small>
                 </td>
               </tr>
+              ${hasLast100Comparison ? `
+                <tr class="cfop-tfoot-last100 cfop-delta-row">
+                  <th scope="row">Last 100</th>
+                  <td colspan="4">
+                    <strong>Median:</strong> ${last100Avg.median.totalMs != null ? formatSolveTime(last100Avg.median.totalMs) : "-"}
+                    ${renderInlineDeltaHtml(last100Avg.median.totalMs, sessionAvg.median.totalMs, {
+                      label: "Total",
+                      recentLabel: last100Avg.median.totalMs != null ? formatSolveTime(last100Avg.median.totalMs) : null,
+                      sessionLabel: sessionAvg.median.totalMs != null ? formatSolveTime(sessionAvg.median.totalMs) : null
+                    })}
+                    <small class="cfop-sub-meta">(vs Session median ${sessionAvg.median.totalMs != null ? formatSolveTime(sessionAvg.median.totalMs) : "-"})</small>
+                  </td>
+                </tr>
+              ` : ""}
               <tr class="cfop-tfoot-session-avg">
                 <th scope="row">All</th>
                 <td colspan="4">
@@ -1231,6 +1389,20 @@ export function createSessionLogView({
                   <small class="cfop-sub-meta">(${pageSolves.length} solves on page)</small>
                 </td>
               </tr>
+              ${hasLast100Comparison ? `
+                <tr class="cfop-tfoot-last100 cfop-delta-row">
+                  <th scope="row">Last 100</th>
+                  <td colspan="9">
+                    <strong>Median:</strong> ${last100Avg.median.totalMs != null ? formatSolveTime(last100Avg.median.totalMs) : "-"}
+                    ${renderInlineDeltaHtml(last100Avg.median.totalMs, sessionAvg.median.totalMs, {
+                      label: "Total",
+                      recentLabel: last100Avg.median.totalMs != null ? formatSolveTime(last100Avg.median.totalMs) : null,
+                      sessionLabel: sessionAvg.median.totalMs != null ? formatSolveTime(sessionAvg.median.totalMs) : null
+                    })}
+                    <small class="cfop-sub-meta">(vs Session median ${sessionAvg.median.totalMs != null ? formatSolveTime(sessionAvg.median.totalMs) : "-"})</small>
+                  </td>
+                </tr>
+              ` : ""}
               <tr class="cfop-tfoot-session-avg">
                 <th scope="row">All</th>
                 <td colspan="9">
@@ -1370,7 +1542,7 @@ export function createSessionLogView({
         if (!col) return;
         const cur = ollPllBreakdownSort[trackId] || { col: "medianMs", dir: "desc" };
         if (cur.col === col) cur.dir = cur.dir === "asc" ? "desc" : "asc";
-        else { cur.col = col; cur.dir = (col === "shortName" || col === "group" || col === "bestMs") ? "asc" : "desc"; }
+        else { cur.col = col; cur.dir = (col === "shortName" || col === "group" || col === "bestMs" || col === "delta100Ms") ? "asc" : "desc"; }
         ollPllBreakdownSort[trackId] = cur;
         render(container);
       });

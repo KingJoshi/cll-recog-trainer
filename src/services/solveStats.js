@@ -52,6 +52,43 @@ export function computeCaseStats(times = []) {
   return { attempts, best, worst, mean, median };
 }
 
+/**
+ * Compare a recent window median (e.g., last 100 solves) against the overall session median.
+ * Negative delta means faster / improved.
+ */
+export function computeMedianDelta(recentMs, sessionMs) {
+  if (typeof recentMs !== "number" || !Number.isFinite(recentMs)) return null;
+  if (typeof sessionMs !== "number" || !Number.isFinite(sessionMs)) return null;
+  const deltaMs = Math.round(recentMs - sessionMs);
+  const deltaPct = sessionMs > 0
+    ? Number((((recentMs - sessionMs) / sessionMs) * 100).toFixed(1))
+    : null;
+  const direction = deltaMs <= -5 ? "faster" : (deltaMs >= 5 ? "slower" : "same");
+  const absSec = (Math.abs(deltaMs) / 1000).toFixed(2);
+  const formattedDelta = direction === "same"
+    ? "0.00s"
+    : `${deltaMs < 0 ? "-" : "+"}${absSec}s`;
+  let formattedPct = null;
+  if (deltaPct != null) {
+    if (direction === "same") {
+      formattedPct = "0%";
+    } else {
+      const sign = deltaPct > 0 ? "+" : (deltaPct < 0 ? "-" : "");
+      const absPct = Math.abs(deltaPct);
+      formattedPct = `${sign}${absPct >= 10 ? Math.round(absPct) : absPct.toFixed(1)}%`;
+    }
+  }
+  return {
+    recentMs,
+    sessionMs,
+    deltaMs,
+    deltaPct,
+    direction,
+    formattedDelta,
+    formattedPct
+  };
+}
+
 export function computeAverageOfN(solves, n) {
   if (!solves || solves.length < n) return null;
   const recent = solves.slice(0, n);

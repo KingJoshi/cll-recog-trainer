@@ -4,6 +4,7 @@ import { ensureSolveCfop, computeOllPllCaseStats } from '../../cfopAnalyzer.js';
 import { ensureSolveTwoByTwo, computeCllCaseStats } from '../../twoByTwoAnalyzer.js';
 import { getCachedCaseSvg } from '../../caseVisualizer.js';
 import { escapeHtml, formatCfopSplitMs } from '../../services/htmlUtils.js';
+import { computeMedianDelta } from '../../services/solveStats.js';
 import { resolveDrillableCaseId } from '../../services/weakCasesService.js';
 
 const TAG_LABELS = {
@@ -16,12 +17,19 @@ const TAG_LABELS = {
 function sortBreakdownItems(items, sortState) {
   const col = sortState?.col || "medianMs";
   const dir = sortState?.dir === "asc" ? "asc" : "desc";
+  const isDeltaOrOptionalNum = col === "delta100Ms" || col === "last100MedianMs";
   return [...items].sort((a, b) => {
     let vA = a[col];
     let vB = b[col];
     if (col === "shortName" || col === "group") {
       vA = String(vA || "").toLowerCase();
       vB = String(vB || "").toLowerCase();
+    } else if (isDeltaOrOptionalNum) {
+      const aOk = typeof vA === "number" && Number.isFinite(vA);
+      const bOk = typeof vB === "number" && Number.isFinite(vB);
+      if (!aOk && !bOk) return (b.medianMs ?? 0) - (a.medianMs ?? 0);
+      if (!aOk) return 1;
+      if (!bOk) return -1;
     } else {
       vA = Number.isFinite(vA) ? vA : -1;
       vB = Number.isFinite(vB) ? vB : -1;
@@ -29,6 +37,21 @@ function sortBreakdownItems(items, sortState) {
     if (vA < vB) return dir === "asc" ? -1 : 1;
     if (vA > vB) return dir === "asc" ? 1 : -1;
     return 0;
+  });
+}
+
+function attachLast100Comparison(fullItems = [], recentItems = []) {
+  const recentById = new Map(recentItems.map(item => [item.id, item]));
+  return fullItems.map(item => {
+    const recent = recentById.get(item.id);
+    const delta100 = recent ? computeMedianDelta(recent.medianMs, item.medianMs) : null;
+    return {
+      ...item,
+      last100MedianMs: recent ? recent.medianMs : null,
+      last100Attempts: recent ? recent.attempts : 0,
+      delta100,
+      delta100Ms: delta100 ? delta100.deltaMs : null
+    };
   });
 }
 
@@ -352,7 +375,8 @@ function renderBreakdownCaseTable({
   sortStateByTrack = {},
   caseTags = {},
   showGroupCol = false,
-  showAvgMovesCol = false
+  showAvgMovesCol = false,
+  showLast100Col = false
 }) {
   if (!items || items.length === 0) {
     return `
@@ -406,6 +430,25 @@ function renderBreakdownCaseTable({
       ? `<span class="cfop-slot-tag">Solved</span>`
       : getCachedCaseSvg(puzzleId, trackId, item.svgCaseId || item.id);
     const solvesBtnHtml = `<button type="button" class="cfop-case-solves-btn" data-case-solves-btn="1" data-case-solves-puzzle="${escapeHtml(puzzleId)}" data-case-solves-track="${escapeHtml(trackId)}" data-case-solves-id="${escapeHtml(item.id)}" data-case-solves-label="${escapeHtml(item.shortName)}" data-case-solves-name="${escapeHtml(item.name || item.shortName)}" data-case-solves-svg="${escapeHtml(item.svgCaseId || item.id)}" title="Inspect all ${item.attempts} solve${item.attempts === 1 ? "" : "s"} for ${escapeHtml(item.shortName)} (Recog, Exec, Moves, Pauses)">${item.attempts} <span aria-hidden="true">&#x2197;</span></button>`;
+    let last100CellHtml = "";
+    if (showLast100Col) {
+      if (item.delta100) {
+        const d = item.delta100;
+        const tone = d.direction === "same" ? "neutral" : (d.direction === "faster" ? "better" : "worse");
+        const pctText = d.formattedPct && d.direction !== "same" ? ` (${d.formattedPct})` : "";
+        const tip = `Last 100 median (${formatCfopSplitMs(item.last100MedianMs)}, ${item.last100Attempts} solve${item.last100Attempts === 1 ? "" : "s"}) vs Session median (${formatCfopSplitMs(item.medianMs)}): ${d.formattedDelta}${pctText}`;
+        last100CellHtml = `
+          <td class="cfop-delta-cell cfop-delta-${tone}" title="${escapeHtml(tip)}">
+            <div class="cfop-cell-stack">
+              <span class="cfop-split-val">${formatCfopSplitMs(item.last100MedianMs)} <small class="cfop-sub-meta">(${item.last100Attempts})</small></span>
+              <span class="cfop-delta-badge cfop-delta-${tone}">${escapeHtml(d.formattedDelta)}${escapeHtml(pctText)}</span>
+            </div>
+          </td>
+        `;
+      } else {
+        last100CellHtml = `<td><span class="cfop-muted-dash" title="Not seen in the last 100 solves">-</span></td>`;
+      }
+    }
     return `
       <tr class="cfop-case-row-clickable" data-case-solves-puzzle="${escapeHtml(puzzleId)}" data-case-solves-track="${escapeHtml(trackId)}" data-case-solves-id="${escapeHtml(item.id)}" data-case-solves-label="${escapeHtml(item.shortName)}" data-case-solves-name="${escapeHtml(item.name || item.shortName)}" data-case-solves-svg="${escapeHtml(item.svgCaseId || item.id)}">
         <td class="cfop-case-id-cell">
@@ -416,6 +459,7 @@ function renderBreakdownCaseTable({
         ${showGroupCol ? `<td class="cfop-case-group-cell">${escapeHtml(item.group)}</td>` : ""}
         <td>${solvesBtnHtml}</td>
         <td><strong>${formatCfopSplitMs(item.medianMs)}</strong></td>
+        ${last100CellHtml}
         <td><strong>${formatCfopSplitMs(item.trimMeanMs)}</strong></td>
         <td>${formatCfopSplitMs(item.avgMs)}</td>
         <td>${formatCfopSplitMs(item.bestMs)}</td>
@@ -452,6 +496,7 @@ function renderBreakdownCaseTable({
                 ${showGroupCol ? `<th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="group">Group<span class="sort-icon">${sortArrow("group")}</span></th>` : ""}
                 <th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="attempts">Solves<span class="sort-icon">${sortArrow("attempts")}</span></th>
                 <th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="medianMs" title="Median time (1st priority)">Median<span class="sort-icon">${sortArrow("medianMs")}</span></th>
+                ${showLast100Col ? `<th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="delta100Ms" title="Median in the last 100 solves vs overall session median (click to sort by change)">Last 100<span class="sort-icon">${sortArrow("delta100Ms")}</span></th>` : ""}
                 <th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="trimMeanMs" title="Trimmed mean (excludes top & bottom 10%)">Trim10%<span class="sort-icon">${sortArrow("trimMeanMs")}</span></th>
                 <th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="avgMs" title="Arithmetic mean time">Mean<span class="sort-icon">${sortArrow("avgMs")}</span></th>
                 <th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="bestMs">Best<span class="sort-icon">${sortArrow("bestMs")}</span></th>
@@ -473,10 +518,21 @@ export function renderOllPllCasesBreakdownHtml(solvesList, { ollOpen = true, pll
   const legacyMode = llAnalyticsMode === "2look" ? "2look" : "full";
   const resolvedOllMode = ollMode ? (ollMode === "2look" ? "2look" : "full") : legacyMode;
   const resolvedPllMode = pllMode ? (pllMode === "2look" ? "2look" : "full") : legacyMode;
-  const { ollCases: ollStats, pllCases: pllStats } = computeOllPllCaseStats(solvesList, {
+  const { ollCases: rawOllStats, pllCases: rawPllStats } = computeOllPllCaseStats(solvesList, {
     ollMode: resolvedOllMode,
     pllMode: resolvedPllMode
   });
+  const hasLast100 = Array.isArray(solvesList) && solvesList.length > 100;
+  let ollStats = rawOllStats;
+  let pllStats = rawPllStats;
+  if (hasLast100) {
+    const recentStats = computeOllPllCaseStats(solvesList.slice(-100), {
+      ollMode: resolvedOllMode,
+      pllMode: resolvedPllMode
+    });
+    ollStats = attachLast100Comparison(rawOllStats, recentStats.ollCases);
+    pllStats = attachLast100Comparison(rawPllStats, recentStats.pllCases);
+  }
 
   const ollTitle = resolvedOllMode === "2look" ? "OLL Cases (2-Look)" : "OLL Cases";
   const ollSub = resolvedOllMode === "2look"
@@ -521,7 +577,8 @@ export function renderOllPllCasesBreakdownHtml(solvesList, { ollOpen = true, pll
           modeToggleHtml: ollModeHtml,
           sortStateByTrack,
           caseTags,
-          showGroupCol: true
+          showGroupCol: true,
+          showLast100Col: hasLast100
         })}
         ${renderBreakdownCaseTable({
           puzzleId: "333",
@@ -535,7 +592,8 @@ export function renderOllPllCasesBreakdownHtml(solvesList, { ollOpen = true, pll
           modeToggleHtml: pllModeHtml,
           sortStateByTrack,
           caseTags,
-          showGroupCol: false
+          showGroupCol: false,
+          showLast100Col: hasLast100
         })}
       </div>
     </div>
@@ -543,7 +601,11 @@ export function renderOllPllCasesBreakdownHtml(solvesList, { ollOpen = true, pll
 }
 
 export function renderCllCasesBreakdownHtml(solvesList, { cllOpen = true, sortStateByTrack = {}, caseTags = {}, twoByTwoMethod = "cll" } = {}) {
-  const cllStats = computeCllCaseStats(solvesList, { twoByTwoMethod });
+  const rawCllStats = computeCllCaseStats(solvesList, { twoByTwoMethod });
+  const hasLast100 = Array.isArray(solvesList) && solvesList.length > 100;
+  const cllStats = hasLast100
+    ? attachLast100Comparison(rawCllStats, computeCllCaseStats(solvesList.slice(-100), { twoByTwoMethod }))
+    : rawCllStats;
   const methodToggleHtml = `
     <div class="cfop-metric-pills ll-analytics-mode-group" role="group" aria-label="2x2 alg set method">
       <button type="button" class="cfop-metric-pill ${twoByTwoMethod === "cll" ? "active" : ""}" data-two-method="cll" aria-pressed="${twoByTwoMethod === "cll" ? "true" : "false"}" title="Analyze 2x2 solves as 1st Layer + CLL">CLL</button>
@@ -574,7 +636,8 @@ export function renderCllCasesBreakdownHtml(solvesList, { cllOpen = true, sortSt
           sortStateByTrack,
           caseTags,
           showGroupCol: true,
-          showAvgMovesCol: true
+          showAvgMovesCol: true,
+          showLast100Col: hasLast100
         })}
       </div>
     </div>
