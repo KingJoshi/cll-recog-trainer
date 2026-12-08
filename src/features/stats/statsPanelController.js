@@ -107,12 +107,18 @@ export function createStatsPanelController({
     }
     const twoByTwoOpts = {
       twoByTwoMethod: appStore.state.twoByTwoMethod || "cll",
-      layerTargetFaces: appStore.state.layerTargetFaces
+      layerTargetFaces: appStore.state.layerTargetFaces,
+      turnMetric: appStore.state.turnMetric,
+      doubleTurnDelayMs: appStore.state.doubleTurnDelayMs
+    };
+    const cfopOpts = {
+      turnMetric: appStore.state.turnMetric,
+      doubleTurnDelayMs: appStore.state.doubleTurnDelayMs
     };
     for (const sv of solves) {
       const puz = sv?.puzzle || sess?.puzzle || appStore.state.currentPuzzle;
       if (puz === "222") ensureSolveTwoByTwo(sv, twoByTwoOpts);
-      else if (puz === "333" || puz === "333oh") ensureSolveCfop(sv);
+      else if (puz === "333" || puz === "333oh") ensureSolveCfop(sv, cfopOpts);
     }
     const csvData = exportSolvesToCSV(solves, sess?.name || "Session");
     const filename = `${(sess?.name || "solves").toLowerCase().replace(/[^a-z0-9]/g, "-")}-${Date.now()}.csv`;

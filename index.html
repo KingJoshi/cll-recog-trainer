@@ -1116,6 +1116,24 @@
                   <button type="button" class="settings-speed-btn" data-post-solve-cooldown="5" aria-pressed="false">5s</button>
                 </div>
               </div>
+              <div class="settings-speed-row">
+                <span class="settings-oh-label"><strong>Move Counting Metric:</strong></span>
+                <div class="settings-speed-group" role="group" aria-label="How double turns are counted in move counts and TPS">
+                  <button type="button" class="settings-speed-btn active" data-turn-metric="htm" aria-pressed="true">Half Turns (HTM)</button>
+                  <button type="button" class="settings-speed-btn" data-turn-metric="qtm" aria-pressed="false">Quarter Turns (QTM)</button>
+                </div>
+                <button type="button" class="info-tip-btn" data-tooltip="HTM merges fast consecutive identical quarter turns (within the merge delay) into a single double turn (e.g. U2 = 1 turn). QTM counts every 90° quarter turn separately (U2 = 2 turns)." aria-label="Explain Move Counting Metric">?</button>
+              </div>
+              <div class="settings-speed-row" id="settingsDoubleTurnDelayRow">
+                <span class="settings-oh-label"><strong>Double-Turn Merge Delay:</strong></span>
+                <div class="settings-speed-group" role="group" aria-label="Max delay between identical quarter turns to count as one double turn">
+                  <button type="button" class="settings-speed-btn" data-double-turn-delay="150" aria-pressed="false">150ms</button>
+                  <button type="button" class="settings-speed-btn" data-double-turn-delay="200" aria-pressed="false">200ms</button>
+                  <button type="button" class="settings-speed-btn active" data-double-turn-delay="250" aria-pressed="true">250ms</button>
+                  <button type="button" class="settings-speed-btn" data-double-turn-delay="350" aria-pressed="false">350ms</button>
+                  <button type="button" class="settings-speed-btn" data-double-turn-delay="500" aria-pressed="false">500ms</button>
+                </div>
+              </div>
               <label class="solve-toggle-label">
                 <input type="checkbox" id="settingsShowFreeFaceTurns">
                 <span>Show Free Face Turns keypad under 3D cube</span>

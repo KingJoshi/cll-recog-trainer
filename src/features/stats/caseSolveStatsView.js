@@ -23,7 +23,7 @@ import {
   prewarmCllSvgs,
   isCllSvgsPrewarmed
 } from '../../caseVisualizer.js';
-import { getSolveTime, computeMedianDelta } from '../../services/solveStats.js';
+import { getSolveTime, computeMedianDelta, computeMedianFloat } from '../../services/solveStats.js';
 import { escapeHtml, formatSolveTime, formatCfopSplitMs } from '../../services/htmlUtils.js';
 
 export function createCaseSolveStatsView({ appStore, onStartAlgDrill = null, onOpenCaseSolves = null } = {}) {
@@ -68,9 +68,14 @@ export function createCaseSolveStatsView({ appStore, onStartAlgDrill = null, onO
     const currentSolves = currentSess.solves || [];
     const hasLast100 = currentSolves.length > 100;
     const recentStartIdx = Math.max(0, currentSolves.length - 100);
+    const cfopOpts = {
+      turnMetric: appStore.state.turnMetric,
+      doubleTurnDelayMs: appStore.state.doubleTurnDelayMs
+    };
     const twoByTwoOpts = {
       twoByTwoMethod: appStore.state.twoByTwoMethod || "cll",
-      layerTargetFaces: appStore.state.layerTargetFaces
+      layerTargetFaces: appStore.state.layerTargetFaces,
+      ...cfopOpts
     };
 
     const caseSolves = new Map();
@@ -89,7 +94,7 @@ export function createCaseSolveStatsView({ appStore, onStartAlgDrill = null, onO
     for (let idx = 0; idx < currentSolves.length; idx++) {
       const s = currentSolves[idx];
       if (s.penalty === "DNF" || s.penalty === -1) continue;
-      const cfop = is222 ? null : ensureSolveCfop(s);
+      const cfop = is222 ? null : ensureSolveCfop(s, cfopOpts);
       const two = is222 ? ensureSolveTwoByTwo(s, twoByTwoOpts) : null;
       const isTrackMatch = s.track ? s.track === currentTrackId : true;
       const isRecent = hasLast100 && idx >= recentStartIdx;
@@ -129,10 +134,9 @@ export function createCaseSolveStatsView({ appStore, onStartAlgDrill = null, onO
       { key: "median", label: "Median", title: "Median time (1st priority)" },
       ...(hasLast100 ? [{ key: "delta100Ms", label: "Last 100", title: "Median in the last 100 solves vs overall session median (click to sort by change)" }] : []),
       { key: "trimMean", label: "TrimMean 10%", title: "Trimmed mean (excludes top & bottom 10%)" },
-      { key: "mean", label: "Mean", title: "Arithmetic mean time" },
       { key: "worst", label: "Worst", title: "Worst time" },
-      { key: "avgPauseCount", label: "Avg Pauses", title: "Average pauses per solve" },
-      { key: "avgPauseMs", label: "Avg Pause Time", title: "Average pause duration per solve" }
+      { key: "medianPauseCount", label: "Pauses (Med)", title: "Median pauses per solve" },
+      { key: "medianPauseMs", label: "Pause Time (Med)", title: "Median pause duration per solve" }
     ];
 
     let html = '<table class="solve-stats-table"><thead><tr>';
@@ -171,17 +175,13 @@ export function createCaseSolveStatsView({ appStore, onStartAlgDrill = null, onO
       const last100Attempts = recentRec ? recentRec.times.length : 0;
       const delta100 = last100Median != null ? computeMedianDelta(last100Median, median) : null;
       const delta100Ms = delta100 ? delta100.deltaMs : null;
-      const avgPauseCount = rec.pauseCounts.length
-        ? Number((rec.pauseCounts.reduce((a, b) => a + b, 0) / rec.pauseCounts.length).toFixed(1))
-        : 0;
-      const avgPauseMs = rec.pauseMsList.length
-        ? Math.round(rec.pauseMsList.reduce((a, b) => a + b, 0) / rec.pauseMsList.length)
-        : 0;
+      const medianPauseCount = computeMedianFloat(rec.pauseCounts, 1) ?? 0;
+      const medianPauseMs = computeMedian(rec.pauseMsList) ?? 0;
       const caseObj = caseMap.get(id);
       const name = isOllTrack
         ? (caseObj?.group || id)
         : (caseObj ? (caseObj.name || caseObj.group || id) : id);
-      return { id, name, attempts, best, worst, mean, median, last100Median, last100Attempts, delta100, delta100Ms, trimMean, avgPauseCount, avgPauseMs };
+      return { id, name, attempts, best, worst, mean, median, last100Median, last100Attempts, delta100, delta100Ms, trimMean, medianPauseCount, medianPauseMs };
     });
 
     caseStatsList.sort((a, b) => {
@@ -243,10 +243,9 @@ export function createCaseSolveStatsView({ appStore, onStartAlgDrill = null, onO
         <td><strong>${formatSolveTime(stat.median)}</strong></td>
         ${renderLast100Td(stat.last100Median, stat.median, stat.last100Attempts)}
         <td><strong>${formatSolveTime(stat.trimMean)}</strong></td>
-        <td>${formatSolveTime(stat.mean)}</td>
         <td>${formatSolveTime(stat.worst)}</td>
-        <td>${stat.avgPauseCount}</td>
-        <td>${formatCfopSplitMs(stat.avgPauseMs)}</td>
+        <td>${stat.medianPauseCount}</td>
+        <td>${formatCfopSplitMs(stat.medianPauseMs)}</td>
       </tr>`;
     });
 
@@ -292,10 +291,9 @@ export function createCaseSolveStatsView({ appStore, onStartAlgDrill = null, onO
         <td><strong>${formatSolveTime(totalMedian)}</strong></td>
         ${totalLast100Td}
         <td><strong>${formatSolveTime(computeTrimmedMean(allTimes, 0.10))}</strong></td>
-        <td>${formatSolveTime(Math.round(allTimes.reduce((s, t) => s + t, 0) / totalAttempts))}</td>
         <td>${formatSolveTime(Math.max(...allTimes))}</td>
-        <td>${allPauseCounts.length ? Number((allPauseCounts.reduce((a, b) => a + b, 0) / allPauseCounts.length).toFixed(1)) : 0}</td>
-        <td>${formatCfopSplitMs(allPauseMs.length ? Math.round(allPauseMs.reduce((a, b) => a + b, 0) / allPauseMs.length) : 0)}</td>
+        <td>${computeMedianFloat(allPauseCounts, 1) ?? 0}</td>
+        <td>${formatCfopSplitMs(computeMedian(allPauseMs) ?? 0)}</td>
       </tr></tfoot>`;
     }
 

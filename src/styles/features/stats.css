@@ -1457,4 +1457,36 @@
     background: rgba(248, 113, 113, 0.15);
     border-color: rgba(248, 113, 113, 0.35);
 }
+
+.first-layer-breakdown-section .stats-subwidget-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px 14px 14px;
+}
+
+.first-layer-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 8px;
+}
+
+.first-layer-charts-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.first-layer-color-cell {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+}
+
+@media (max-width: 780px) {
+    .first-layer-charts-grid {
+        grid-template-columns: 1fr;
+    }
+}
 }

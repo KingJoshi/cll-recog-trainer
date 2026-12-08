@@ -15,6 +15,16 @@ import {
   CENTER_FACE_LETTERS,
   getSolvedOrientations
 } from './cube/cubeUtils.js';
+import {
+  DEFAULT_TURN_METRIC,
+  DEFAULT_DOUBLE_TURN_DELAY_MS,
+  sanitizeTurnMetric,
+  sanitizeDoubleTurnDelayMs,
+  collapseTimedDoubleFlicks,
+  countMovesForMetric,
+  computeMedianFloat,
+  computeTrimmedMeanFloat
+} from './services/solveStats.js';
 
 export const DEFAULT_PAUSE_THRESHOLD_MS = 400;
 export const CFOP_ANALYSIS_VERSION = 4;
@@ -392,6 +402,9 @@ export function computeTrimmedMean(vals = [], trimRatio = 0.10) {
 export function analyzeCfopSolveSync(solve, options = {}) {
   if (!solve) return null;
   const pauseThresholdMs = options.pauseThresholdMs || DEFAULT_PAUSE_THRESHOLD_MS;
+  const turnMetric = sanitizeTurnMetric(options.turnMetric);
+  const doubleTurnDelayMs = sanitizeDoubleTurnDelayMs(options.doubleTurnDelayMs);
+  const metricOpts = { turnMetric, doubleTurnDelayMs };
   const moves = Array.isArray(solve.moves) ? solve.moves : [];
   // For GAN-timer solves, cubeMs excludes pick-up / put-down so the last phase isn't inflated
   const rawMs = solve.cubeMs != null ? solve.cubeMs : (solve.rawMs != null ? solve.rawMs : (solve.ms != null ? solve.ms : 0));
@@ -718,16 +731,16 @@ export function analyzeCfopSolveSync(solve, options = {}) {
       }
     }
 
-    const rawSetupList = phaseMoves.slice(0, setupMoveCount).map(m => m.move);
-    const rawExecList = phaseMoves.slice(setupMoveCount).map(m => m.move);
-    const setupMoves = collapseDoubleFlickMoves(rawSetupList).join(" ");
-    const execMoves = collapseDoubleFlickMoves(rawExecList).join(" ");
-    const allCollapsedMoves = collapseDoubleFlickMoves(phaseMoves.map(m => m.move)).join(" ");
+    const rawSetupList = phaseMoves.slice(0, setupMoveCount);
+    const rawExecList = phaseMoves.slice(setupMoveCount);
+    const setupMoves = collapseTimedDoubleFlicks(rawSetupList, metricOpts).join(" ");
+    const execMoves = collapseTimedDoubleFlicks(rawExecList, metricOpts).join(" ");
+    const allCollapsedMoves = collapseTimedDoubleFlicks(phaseMoves, metricOpts).join(" ");
 
     const { recogMs, setupMs, execMs } = ph.key === "cross"
       ? { recogMs: 0, setupMs: 0, execMs: durationMs }
       : computePhaseRecogSetupExec(phaseMoves, setupMoveCount, durationMs, pauseThresholdMs);
-    const faceTurnCount = phaseMoves.filter(m => !m.isRotation).length;
+    const faceTurnCount = countMovesForMetric(phaseMoves, metricOpts);
     const tps = durationMs > 0 ? Number((faceTurnCount / (durationMs / 1000)).toFixed(2)) : 0;
 
     splits[ph.key] = durationMs;
@@ -837,8 +850,9 @@ export function analyzeCfopSolveSync(solve, options = {}) {
       ? Math.max(0, Math.round(timeAtIndex(pllEnd) - timeAtIndex(aufStartIdx)))
       : 0;
     const aufMovesStr = aufRawMoves.length > 0
-      ? (collapseDoubleFlickMoves(aufRawMoves.map(m => m.move)).join(" ") || "None")
+      ? (collapseTimedDoubleFlicks(aufRawMoves, metricOpts).join(" ") || "None")
       : "None";
+    const aufMoveCount = countMovesForMetric(aufRawMoves, metricOpts);
     const aufPauses = [];
     for (const mv of aufRawMoves) {
       if (mv.split >= pauseThresholdMs) aufPauses.push(mv);
@@ -849,8 +863,8 @@ export function analyzeCfopSolveSync(solve, options = {}) {
       }
     }
     const aufPauseMs = aufPauses.reduce((acc, m) => acc + m.split, 0);
-    const aufTps = (aufMs > 0 && aufRawMoves.length > 0)
-      ? Number((aufRawMoves.length / (aufMs / 1000)).toFixed(2))
+    const aufTps = (aufMs > 0 && aufMoveCount > 0)
+      ? Number((aufMoveCount / (aufMs / 1000)).toFixed(2))
       : 0;
     splits.auf = aufMs;
     aufSummary = {
@@ -864,7 +878,7 @@ export function analyzeCfopSolveSync(solve, options = {}) {
       execMs: aufMs,
       execMoves: aufMovesStr === "None" ? "" : aufMovesStr,
       accumMs: timeAtIndex(pllEnd),
-      moveCount: aufRawMoves.length,
+      moveCount: aufMoveCount,
       tps: aufTps,
       moves: aufMovesStr === "None" ? "" : aufMovesStr,
       pauseCount: aufPauses.length,
@@ -874,6 +888,8 @@ export function analyzeCfopSolveSync(solve, options = {}) {
 
   return {
     version: CFOP_ANALYSIS_VERSION,
+    turnMetric,
+    doubleTurnDelayMs,
     isFullCfop,
     crossColor,
     splits,
@@ -899,13 +915,21 @@ export async function analyzeCfopSolve(solve, options = {}) {
 
 export function ensureSolveCfop(solve, options = {}) {
   if (!solve) return null;
+  const turnMetric = sanitizeTurnMetric(options.turnMetric);
+  const doubleTurnDelayMs = sanitizeDoubleTurnDelayMs(options.doubleTurnDelayMs);
+  const hasMoves = Boolean(solve.moves?.length);
+  const metricMatches = !hasMoves || (
+    (solve.cfop?.turnMetric || DEFAULT_TURN_METRIC) === turnMetric &&
+    (solve.cfop?.doubleTurnDelayMs ?? DEFAULT_DOUBLE_TURN_DELAY_MS) === doubleTurnDelayMs
+  );
   const hasUpgradedSteps =
     !options.force &&
     solve.cfop &&
     solve.cfop.splits &&
+    metricMatches &&
     (!solve.cfop.steps?.length || solve.cfop.steps[0].accumMs !== undefined) &&
-    (!solve.moves?.length || solve.cfop.splits.pll == null || solve.cfop.aufSummary !== undefined) &&
-    (!solve.moves?.length || (solve.cfop.version ?? 0) >= CFOP_ANALYSIS_VERSION);
+    (!hasMoves || solve.cfop.splits.pll == null || solve.cfop.aufSummary !== undefined) &&
+    (!hasMoves || (solve.cfop.version ?? 0) >= CFOP_ANALYSIS_VERSION);
   if (hasUpgradedSteps) return solve.cfop;
   if (isCfopAnalyzerReady()) {
     const analyzed = analyzeCfopSolveSync(solve, options);
@@ -1272,6 +1296,16 @@ export function computeOllPllCaseStats(solves = [], options = {}) {
       const avgMoves = entry.moveCounts.length
         ? Number((entry.moveCounts.reduce((a, b) => a + b, 0) / entry.moveCounts.length).toFixed(1))
         : 0;
+      const medianPauseCount = computeMedianFloat(entry.pauseCounts, 1) ?? 0;
+      const trimPauseCount = computeTrimmedMeanFloat(entry.pauseCounts, 1, 0.10) ?? 0;
+      const medianPauseMs = computeMedian(entry.pauseMsList) ?? 0;
+      const trimPauseMs = computeTrimmedMean(entry.pauseMsList, 0.10) ?? 0;
+      const medianRecogMs = computeMedian(entry.recogMsList) ?? 0;
+      const trimRecogMs = computeTrimmedMean(entry.recogMsList, 0.10) ?? 0;
+      const medianExecMs = computeMedian(entry.execMsList) ?? Math.max(0, (medianMs ?? 0) - medianRecogMs);
+      const trimExecMs = computeTrimmedMean(entry.execMsList, 0.10) ?? Math.max(0, (trimMeanMs ?? 0) - trimRecogMs);
+      const medianMoves = computeMedianFloat(entry.moveCounts, 1) ?? 0;
+      const trimMoves = computeTrimmedMeanFloat(entry.moveCounts, 1, 0.10) ?? 0;
 
       list.push({
         id: entry.id,
@@ -1290,7 +1324,17 @@ export function computeOllPllCaseStats(solves = [], options = {}) {
         avgPauseMs,
         avgRecogMs,
         avgExecMs,
-        avgMoves
+        avgMoves,
+        medianPauseCount,
+        trimPauseCount,
+        medianPauseMs,
+        trimPauseMs,
+        medianRecogMs,
+        trimRecogMs,
+        medianExecMs,
+        trimExecMs,
+        medianMoves,
+        trimMoves
       });
     }
     // Default sort: slowest median time first (then trimMean, then mean) so user immediately sees where to improve

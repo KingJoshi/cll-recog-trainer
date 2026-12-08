@@ -8,11 +8,20 @@ import { eg1Cases, eg2Cases } from './data/egData.js';
 import { ORIENTATIONS_24, getSolvedOrientations } from './cube/cubeUtils.js';
 import {
   DEFAULT_PAUSE_THRESHOLD_MS,
-  collapseDoubleFlickMoves,
   computeMedian,
   computeTrimmedMean,
   computePhaseRecogSetupExec
 } from './cfopAnalyzer.js';
+import {
+  DEFAULT_TURN_METRIC,
+  DEFAULT_DOUBLE_TURN_DELAY_MS,
+  sanitizeTurnMetric,
+  sanitizeDoubleTurnDelayMs,
+  collapseTimedDoubleFlicks,
+  countMovesForMetric,
+  computeMedianFloat,
+  computeTrimmedMeanFloat
+} from './services/solveStats.js';
 
 export const TWO_BY_TWO_COLOR_NAMES = ["White", "Yellow", "Green", "Blue", "Red", "Orange"];
 export const TWO_BY_TWO_ANALYSIS_VERSION = 9;
@@ -517,7 +526,8 @@ function buildPhaseStep({
   allPauses,
   pauseThresholdMs,
   cand,
-  isSetupAware = false
+  isSetupAware = false,
+  metricOpts = {}
 }) {
   const startMs = timeAtIndex(startIdx);
   const endMs = timeAtIndex(endIdx);
@@ -546,15 +556,15 @@ function buildPhaseStep({
     }
   }
 
-  const setupMoves = collapseDoubleFlickMoves(phaseMoves.slice(0, setupMoveCount).map(m => m.move)).join(" ");
-  const execMoves = collapseDoubleFlickMoves(phaseMoves.slice(setupMoveCount).map(m => m.move)).join(" ");
-  const allCollapsedMoves = collapseDoubleFlickMoves(phaseMoves.map(m => m.move)).join(" ");
+  const setupMoves = collapseTimedDoubleFlicks(phaseMoves.slice(0, setupMoveCount), metricOpts).join(" ");
+  const execMoves = collapseTimedDoubleFlicks(phaseMoves.slice(setupMoveCount), metricOpts).join(" ");
+  const allCollapsedMoves = collapseTimedDoubleFlicks(phaseMoves, metricOpts).join(" ");
 
   const { recogMs, setupMs, execMs } = isSetupAware
     ? computePhaseRecogSetupExec(phaseMoves, setupMoveCount, durationMs, pauseThresholdMs)
     : { recogMs: 0, setupMs: 0, execMs: durationMs };
 
-  const faceTurnCount = phaseMoves.filter(m => !m.isRotation).length;
+  const faceTurnCount = countMovesForMetric(phaseMoves, metricOpts);
   const tps = durationMs > 0 ? Number((faceTurnCount / (durationMs / 1000)).toFixed(2)) : 0;
 
   return {
@@ -591,6 +601,9 @@ export function analyzeTwoByTwoSolveSync(solve, options = {}) {
     ? options.twoByTwoMethod
     : "cll";
   const pauseThresholdMs = options.pauseThresholdMs || DEFAULT_PAUSE_THRESHOLD_MS;
+  const turnMetric = sanitizeTurnMetric(options.turnMetric);
+  const doubleTurnDelayMs = sanitizeDoubleTurnDelayMs(options.doubleTurnDelayMs);
+  const metricOpts = { turnMetric, doubleTurnDelayMs };
   const moves = Array.isArray(solve.moves) ? solve.moves : [];
   const rawMs = solve.cubeMs != null ? solve.cubeMs : (solve.rawMs != null ? solve.rawMs : (solve.ms != null ? solve.ms : 0));
 
@@ -618,6 +631,8 @@ export function analyzeTwoByTwoSolveSync(solve, options = {}) {
       if (foundCll) {
         return {
           version: TWO_BY_TWO_ANALYSIS_VERSION,
+          turnMetric,
+          doubleTurnDelayMs,
           method: "cll",
           methodPref,
           layerColor: "White",
@@ -656,6 +671,8 @@ export function analyzeTwoByTwoSolveSync(solve, options = {}) {
       if (foundEg) {
         return {
           version: TWO_BY_TWO_ANALYSIS_VERSION,
+          turnMetric,
+          doubleTurnDelayMs,
           method: isEg2 ? "eg2" : "eg1",
           methodPref,
           layerColor: "White",
@@ -989,7 +1006,8 @@ export function analyzeTwoByTwoSolveSync(solve, options = {}) {
         allPauses,
         pauseThresholdMs,
         cand,
-        isSetupAware: false
+        isSetupAware: false,
+        metricOpts
       });
       splits.face = faceStep.ms;
       steps.push(faceStep);
@@ -1029,7 +1047,8 @@ export function analyzeTwoByTwoSolveSync(solve, options = {}) {
       allPauses,
       pauseThresholdMs,
       cand,
-      isSetupAware: true
+      isSetupAware: true,
+      metricOpts
     });
     splits.eg = egStep.ms;
     steps.push(egStep);
@@ -1039,8 +1058,9 @@ export function analyzeTwoByTwoSolveSync(solve, options = {}) {
       ? Math.max(0, Math.round(timeAtIndex(N) - timeAtIndex(aufStartIdx)))
       : 0;
     const aufMovesStr = aufRawMoves.length > 0
-      ? (collapseDoubleFlickMoves(aufRawMoves.map(m => m.move)).join(" ") || "None")
+      ? (collapseTimedDoubleFlicks(aufRawMoves, metricOpts).join(" ") || "None")
       : "None";
+    const aufMoveCount = countMovesForMetric(aufRawMoves, metricOpts);
     const aufPauses = [];
     for (const mv of normMoves.slice(aufStartIdx, N)) {
       if (mv.split >= pauseThresholdMs) aufPauses.push(mv);
@@ -1051,8 +1071,8 @@ export function analyzeTwoByTwoSolveSync(solve, options = {}) {
       }
     }
     const aufPauseMs = aufPauses.reduce((acc, m) => acc + m.split, 0);
-    const aufTps = (aufMs > 0 && aufRawMoves.length > 0)
-      ? Number((aufRawMoves.length / (aufMs / 1000)).toFixed(2))
+    const aufTps = (aufMs > 0 && aufMoveCount > 0)
+      ? Number((aufMoveCount / (aufMs / 1000)).toFixed(2))
       : 0;
     splits.auf = aufMs;
     const aufSummary = {
@@ -1066,7 +1086,7 @@ export function analyzeTwoByTwoSolveSync(solve, options = {}) {
       execMs: aufMs,
       execMoves: aufMovesStr === "None" ? "" : aufMovesStr,
       accumMs: timeAtIndex(N),
-      moveCount: aufRawMoves.length,
+      moveCount: aufMoveCount,
       tps: aufTps,
       moves: aufMovesStr === "None" ? "" : aufMovesStr,
       pauseCount: aufPauses.length,
@@ -1089,6 +1109,8 @@ export function analyzeTwoByTwoSolveSync(solve, options = {}) {
 
     return {
       version: TWO_BY_TWO_ANALYSIS_VERSION,
+      turnMetric,
+      doubleTurnDelayMs,
       method: egMethod,
       methodPref,
       layerColor: faceColor,
@@ -1124,7 +1146,8 @@ export function analyzeTwoByTwoSolveSync(solve, options = {}) {
         allPauses,
         pauseThresholdMs,
         cand,
-        isSetupAware: false
+        isSetupAware: false,
+        metricOpts
       });
       splits.face = faceStep.ms;
       steps.push(faceStep);
@@ -1142,7 +1165,8 @@ export function analyzeTwoByTwoSolveSync(solve, options = {}) {
       allPauses,
       pauseThresholdMs,
       cand,
-      isSetupAware: true
+      isSetupAware: true,
+      metricOpts
     });
     splits.oll = ollStep.ms;
     steps.push(ollStep);
@@ -1158,13 +1182,16 @@ export function analyzeTwoByTwoSolveSync(solve, options = {}) {
       allPauses,
       pauseThresholdMs,
       cand,
-      isSetupAware: true
+      isSetupAware: true,
+      metricOpts
     });
     splits.pbl = pblStep.ms;
     steps.push(pblStep);
 
     return {
       version: TWO_BY_TWO_ANALYSIS_VERSION,
+      turnMetric,
+      doubleTurnDelayMs,
       method: "ortega",
       methodPref,
       layerColor: faceColor,
@@ -1200,7 +1227,8 @@ export function analyzeTwoByTwoSolveSync(solve, options = {}) {
       allPauses,
       pauseThresholdMs,
       cand,
-      isSetupAware: false
+      isSetupAware: false,
+      metricOpts
     });
     splits.layer = layerStep.ms;
     steps.push(layerStep);
@@ -1241,7 +1269,8 @@ export function analyzeTwoByTwoSolveSync(solve, options = {}) {
     allPauses,
     pauseThresholdMs,
     cand,
-    isSetupAware: true
+    isSetupAware: true,
+    metricOpts
   });
   splits.cll = cllStep.ms;
   steps.push(cllStep);
@@ -1251,8 +1280,9 @@ export function analyzeTwoByTwoSolveSync(solve, options = {}) {
     ? Math.max(0, Math.round(timeAtIndex(N) - timeAtIndex(aufStartIdx)))
     : 0;
   const aufMovesStr = aufRawMoves.length > 0
-    ? (collapseDoubleFlickMoves(aufRawMoves.map(m => m.move)).join(" ") || "None")
+    ? (collapseTimedDoubleFlicks(aufRawMoves, metricOpts).join(" ") || "None")
     : "None";
+  const aufMoveCount = countMovesForMetric(aufRawMoves, metricOpts);
   const aufPauses = [];
   for (const mv of normMoves.slice(aufStartIdx, N)) {
     if (mv.split >= pauseThresholdMs) aufPauses.push(mv);
@@ -1263,8 +1293,8 @@ export function analyzeTwoByTwoSolveSync(solve, options = {}) {
     }
   }
   const aufPauseMs = aufPauses.reduce((acc, m) => acc + m.split, 0);
-  const aufTps = (aufMs > 0 && aufRawMoves.length > 0)
-    ? Number((aufRawMoves.length / (aufMs / 1000)).toFixed(2))
+  const aufTps = (aufMs > 0 && aufMoveCount > 0)
+    ? Number((aufMoveCount / (aufMs / 1000)).toFixed(2))
     : 0;
   splits.auf = aufMs;
   const aufSummary = {
@@ -1278,7 +1308,7 @@ export function analyzeTwoByTwoSolveSync(solve, options = {}) {
     execMs: aufMs,
     execMoves: aufMovesStr === "None" ? "" : aufMovesStr,
     accumMs: timeAtIndex(N),
-    moveCount: aufRawMoves.length,
+    moveCount: aufMoveCount,
     tps: aufTps,
     moves: aufMovesStr === "None" ? "" : aufMovesStr,
     pauseCount: aufPauses.length,
@@ -1301,6 +1331,8 @@ export function analyzeTwoByTwoSolveSync(solve, options = {}) {
 
   return {
     version: TWO_BY_TWO_ANALYSIS_VERSION,
+    turnMetric,
+    doubleTurnDelayMs,
     method: "cll",
     methodPref,
     layerColor,
@@ -1328,6 +1360,13 @@ export function ensureSolveTwoByTwo(solve, options = {}) {
   const methodPref = ["cll", "auto", "ortega", "eg"].includes(options.twoByTwoMethod)
     ? options.twoByTwoMethod
     : "cll";
+  const turnMetric = sanitizeTurnMetric(options.turnMetric);
+  const doubleTurnDelayMs = sanitizeDoubleTurnDelayMs(options.doubleTurnDelayMs);
+  const hasMoves = Boolean(solve.moves?.length);
+  const metricMatches = !hasMoves || (
+    (solve.twoByTwo?.turnMetric || DEFAULT_TURN_METRIC) === turnMetric &&
+    (solve.twoByTwo?.doubleTurnDelayMs ?? DEFAULT_DOUBLE_TURN_DELAY_MS) === doubleTurnDelayMs
+  );
 
   const hasValidCache =
     !options.force &&
@@ -1335,7 +1374,8 @@ export function ensureSolveTwoByTwo(solve, options = {}) {
     solve.twoByTwo.version === TWO_BY_TWO_ANALYSIS_VERSION &&
     solve.twoByTwo.splits &&
     solve.twoByTwo.methodPref === methodPref &&
-    (!solve.moves?.length || solve.twoByTwo.steps?.length > 0);
+    metricMatches &&
+    (!hasMoves || solve.twoByTwo.steps?.length > 0);
 
   if (hasValidCache) return solve.twoByTwo;
 
@@ -1491,7 +1531,10 @@ export function computeTwoByTwoAverages(solves = [], options = {}) {
       face: computeTrimmedMean(phaseBuckets.face, 0.10),
       oll: computeTrimmedMean(phaseBuckets.oll, 0.10),
       pbl: computeTrimmedMean(phaseBuckets.pbl, 0.10),
-      pauseCount: avgFloat(pauseCounts, 1) ?? 0,
+      layerMoves: computeTrimmedMeanFloat(layerMoveCounts, 1, 0.10),
+      cllMoves: computeTrimmedMeanFloat(cllMoveCounts, 1, 0.10),
+      egMoves: computeTrimmedMeanFloat(egMoveCounts, 1, 0.10),
+      pauseCount: computeTrimmedMeanFloat(pauseCounts, 1, 0.10) ?? 0,
       pauseMs: computeTrimmedMean(pauseTimes, 0.10) ?? 0
     }
   };
@@ -1560,6 +1603,16 @@ export function computeCllCaseStats(solves = [], options = {}) {
     const avgMoves = entry.movesList.length > 0
       ? Number((entry.movesList.reduce((a, b) => a + b, 0) / entry.movesList.length).toFixed(1))
       : null;
+    const medianPauseCount = computeMedianFloat(entry.pauseCounts, 1) ?? 0;
+    const trimPauseCount = computeTrimmedMeanFloat(entry.pauseCounts, 1, 0.10) ?? 0;
+    const medianPauseMs = computeMedian(entry.pauseMsList) ?? 0;
+    const trimPauseMs = computeTrimmedMean(entry.pauseMsList, 0.10) ?? 0;
+    const medianRecogMs = computeMedian(entry.recogMsList);
+    const trimRecogMs = computeTrimmedMean(entry.recogMsList, 0.10);
+    const medianExecMs = computeMedian(entry.execMsList);
+    const trimExecMs = computeTrimmedMean(entry.execMsList, 0.10);
+    const medianMoves = computeMedianFloat(entry.movesList, 1);
+    const trimMoves = computeTrimmedMeanFloat(entry.movesList, 1, 0.10);
     return {
       id: entry.id,
       svgCaseId: entry.svgCaseId,
@@ -1577,10 +1630,177 @@ export function computeCllCaseStats(solves = [], options = {}) {
       avgPauseMs,
       avgRecogMs,
       avgExecMs,
-      avgMoves
+      avgMoves,
+      medianPauseCount,
+      trimPauseCount,
+      medianPauseMs,
+      trimPauseMs,
+      medianRecogMs,
+      trimRecogMs,
+      medianExecMs,
+      trimExecMs,
+      medianMoves,
+      trimMoves
     };
   });
 
-  list.sort((a, b) => (b.medianMs - a.medianMs) || (b.avgMs - a.avgMs));
+  list.sort((a, b) => (b.medianMs - a.medianMs) || ((b.trimMeanMs ?? 0) - (a.trimMeanMs ?? 0)) || (b.avgMs - a.avgMs));
   return list;
+}
+
+/**
+ * Aggregate 2x2 1st Layer / 1st Face statistics across non-DNF solves,
+ * grouped by layer color, plus discrete move-count distribution (outlier-aware).
+ */
+export function computeFirstLayerStats(solves = [], options = {}) {
+  const validSolves = (Array.isArray(solves) ? solves : [])
+    .filter(s => s && s.penalty !== "DNF" && s.penalty !== -1);
+  const methodPref = ["cll", "auto", "ortega", "eg"].includes(options?.twoByTwoMethod)
+    ? options.twoByTwoMethod
+    : "cll";
+  const phaseLabel = methodPref === "ortega" ? "1st Face" : "1st Layer";
+
+  const allTimes = [];
+  const allMoves = [];
+  const allTps = [];
+  const byColorMap = new Map();
+  const byMoveCountMap = new Map();
+
+  for (const s of validSolves) {
+    if (s.puzzle && s.puzzle !== "222") continue;
+    const two = ensureSolveTwoByTwo(s, options);
+    if (!two || !Array.isArray(two.steps)) continue;
+    const layerStep = two.steps.find(st => st.phase === "layer" || st.phase === "face");
+    if (!layerStep || !(layerStep.ms > 0) || !(layerStep.moveCount > 0)) continue;
+
+    const ms = layerStep.ms;
+    const mv = layerStep.moveCount;
+    const tps = Number((mv / (ms / 1000)).toFixed(2));
+    const color = two.layerColor || layerStep.caseId || "White";
+
+    allTimes.push(ms);
+    allMoves.push(mv);
+    allTps.push(tps);
+
+    if (!byColorMap.has(color)) {
+      byColorMap.set(color, { color, times: [], moves: [], tpsList: [] });
+    }
+    const cEntry = byColorMap.get(color);
+    cEntry.times.push(ms);
+    cEntry.moves.push(mv);
+    cEntry.tpsList.push(tps);
+
+    const mvKey = Math.round(mv);
+    if (!byMoveCountMap.has(mvKey)) byMoveCountMap.set(mvKey, []);
+    byMoveCountMap.get(mvKey).push(ms);
+  }
+
+  const totalSolves = allTimes.length;
+  if (totalSolves === 0) {
+    return {
+      totalSolves: 0,
+      phaseLabel,
+      times: [],
+      moves: [],
+      bestMs: null,
+      worstMs: null,
+      medianMs: null,
+      trimMeanMs: null,
+      bestMoves: null,
+      worstMoves: null,
+      medianMoves: null,
+      trimMoves: null,
+      medianTps: null,
+      trimTps: null,
+      byColor: [],
+      moveDistribution: []
+    };
+  }
+
+  const byColor = [...byColorMap.values()].map(c => ({
+    color: c.color,
+    count: c.times.length,
+    sharePct: Math.round((c.times.length / totalSolves) * 100),
+    bestMs: Math.min(...c.times),
+    medianMs: computeMedian(c.times),
+    trimMeanMs: computeTrimmedMean(c.times, 0.10),
+    worstMs: Math.max(...c.times),
+    bestMoves: Math.min(...c.moves),
+    medianMoves: computeMedianFloat(c.moves, 1),
+    trimMoves: computeTrimmedMeanFloat(c.moves, 1, 0.10),
+    worstMoves: Math.max(...c.moves),
+    medianTps: computeMedianFloat(c.tpsList, 2)
+  })).sort((a, b) => (b.count - a.count) || ((a.medianMs ?? 0) - (b.medianMs ?? 0)));
+
+  const sortedMoves = [...allMoves].sort((a, b) => a - b);
+  const medianMoves = computeMedianFloat(sortedMoves, 1);
+  const maxMoves = sortedMoves[sortedMoves.length - 1];
+  const minMoves = sortedMoves[0];
+
+  let mainMaxMoves = maxMoves;
+  let hasMoveOutliers = false;
+  if (sortedMoves.length >= 4) {
+    const pct = (arr, p) => {
+      const idx = (arr.length - 1) * p;
+      const lo = Math.floor(idx);
+      const hi = Math.ceil(idx);
+      return lo === hi ? arr[lo] : arr[lo] + (arr[hi] - arr[lo]) * (idx - lo);
+    };
+    const q1 = pct(sortedMoves, 0.25);
+    const q3 = pct(sortedMoves, 0.75);
+    const fence = Math.floor(Math.max(q3 + 1.5 * Math.max(0, q3 - q1), (medianMoves || 0) * 1.75));
+    const inCount = sortedMoves.filter(m => m <= fence).length;
+    if (maxMoves > fence && inCount >= 2) {
+      mainMaxMoves = fence;
+      hasMoveOutliers = true;
+    }
+  }
+
+  const moveDistribution = [];
+  for (let m = Math.round(minMoves); m <= Math.round(mainMaxMoves); m++) {
+    const timesForM = byMoveCountMap.get(m) || [];
+    moveDistribution.push({
+      moves: m,
+      movesLabel: `${m}m`,
+      count: timesForM.length,
+      pct: Math.round((timesForM.length / totalSolves) * 100),
+      medianMs: timesForM.length ? computeMedian(timesForM) : null,
+      isOutlier: false
+    });
+  }
+  if (hasMoveOutliers) {
+    const outlierTimes = [];
+    for (const [m, tList] of byMoveCountMap.entries()) {
+      if (m > Math.round(mainMaxMoves)) outlierTimes.push(...tList);
+    }
+    if (outlierTimes.length > 0) {
+      moveDistribution.push({
+        moves: Math.round(mainMaxMoves) + 1,
+        movesLabel: `>${Math.round(mainMaxMoves)}m`,
+        count: outlierTimes.length,
+        pct: Math.round((outlierTimes.length / totalSolves) * 100),
+        medianMs: computeMedian(outlierTimes),
+        isOutlier: true
+      });
+    }
+  }
+
+  return {
+    totalSolves,
+    phaseLabel,
+    times: allTimes,
+    moves: allMoves,
+    bestMs: Math.min(...allTimes),
+    worstMs: maxMoves != null ? Math.max(...allTimes) : null,
+    medianMs: computeMedian(allTimes),
+    trimMeanMs: computeTrimmedMean(allTimes, 0.10),
+    bestMoves: minMoves,
+    worstMoves: maxMoves,
+    medianMoves,
+    trimMoves: computeTrimmedMeanFloat(allMoves, 1, 0.10),
+    medianTps: computeMedianFloat(allTps, 2),
+    trimTps: computeTrimmedMeanFloat(allTps, 2, 0.10),
+    byColor,
+    moveDistribution
+  };
 }

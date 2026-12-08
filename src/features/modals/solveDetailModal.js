@@ -3,7 +3,7 @@
 import { initCfopAnalyzer, ensureSolveCfop } from '../../cfopAnalyzer.js';
 import { initTwoByTwoAnalyzer, ensureSolveTwoByTwo } from '../../twoByTwoAnalyzer.js';
 import { escapeHtml, formatSolveDate, formatSolveDisplay, formatCfopSplitMs } from '../../services/htmlUtils.js';
-import { applySolvePenalty, normalizeSolvePenalty } from '../../services/solveStats.js';
+import { applySolvePenalty, normalizeSolvePenalty, countMovesForMetric, sanitizeTurnMetric, sanitizeDoubleTurnDelayMs } from '../../services/solveStats.js';
 import { getSolveFingerprint } from '../../services/syncMerge.js';
 import { recordTombstone } from '../../services/syncStorage.js';
 import { showToast } from '../../ui/toastService.js';
@@ -156,6 +156,9 @@ export function createSolveDetailModal({
 
     const is222 = solve?.puzzle === "222";
     const twoMethod = appStore?.state?.twoByTwoMethod || "cll";
+    const turnMetric = sanitizeTurnMetric(appStore?.state?.turnMetric);
+    const doubleTurnDelayMs = sanitizeDoubleTurnDelayMs(appStore?.state?.doubleTurnDelayMs);
+    const metricOpts = { turnMetric, doubleTurnDelayMs };
     if (cfopLabel) {
       cfopLabel.textContent = is222
         ? "2x2 Phase Splits, Cases & Pauses"
@@ -165,7 +168,8 @@ export function createSolveDetailModal({
       if (is222) {
         const analysis = ensureSolveTwoByTwo(solve, {
           twoByTwoMethod: twoMethod,
-          layerTargetFaces: appStore?.state?.layerTargetFaces
+          layerTargetFaces: appStore?.state?.layerTargetFaces,
+          ...metricOpts
         });
         if (analysis && (analysis.steps?.length > 0 || analysis.cllCase)) {
           cfopField.hidden = false;
@@ -181,14 +185,14 @@ export function createSolveDetailModal({
               ${analysis.splits?.auf != null ? `<span><strong>AUF:</strong> ${formatCfopSplitMs(analysis.splits.auf)}</span>` : ""}
               <span><strong>Total Pauses:</strong> ${totalPauses}</span>
             </div>
-            ${renderCfopStepTable(solve, { detailed: true, twoByTwoMethod: twoMethod })}
+            ${renderCfopStepTable(solve, { detailed: true, twoByTwoMethod: twoMethod, ...metricOpts })}
           `;
         } else {
           cfopField.hidden = true;
           cfopContent.innerHTML = "";
         }
       } else {
-        const cfop = ensureSolveCfop(solve);
+        const cfop = ensureSolveCfop(solve, metricOpts);
         if (cfop && (cfop.steps?.length > 0 || cfop.ollCase || cfop.pllCase)) {
           cfopField.hidden = false;
           const totalPauses = cfop.pauses ? `${cfop.pauses.totalCount} pause(s) (${formatCfopSplitMs(cfop.pauses.totalMs)} total)` : "0";
@@ -200,7 +204,7 @@ export function createSolveDetailModal({
               ${cfop.pllCase ? `<span><strong>PLL:</strong> ${escapeHtml(cfop.pllCase.name)} (${formatCfopSplitMs(cfop.pllCase.ms)})</span>` : ""}
               <span><strong>Total Pauses:</strong> ${totalPauses}</span>
             </div>
-            ${renderCfopStepTable(solve, { detailed: true })}
+            ${renderCfopStepTable(solve, { detailed: true, ...metricOpts })}
           `;
         } else {
           cfopField.hidden = true;
@@ -212,8 +216,11 @@ export function createSolveDetailModal({
     if (movesField) {
       if (solve.moves && solve.moves.length > 0) {
         movesField.hidden = false;
-        if (movesCountEl) movesCountEl.textContent = `${solve.moveCount || solve.moves.length} moves (ETM)`;
-        if (tpsEl) tpsEl.textContent = `${solve.tps || 0} TPS`;
+        const metricMoves = countMovesForMetric(solve.moves, metricOpts);
+        const tpsBaseMs = solve.cubeMs ?? solve.rawMs ?? solve.ms ?? 0;
+        const metricTps = tpsBaseMs > 0 ? Number((metricMoves / (tpsBaseMs / 1000)).toFixed(2)) : (solve.tps || 0);
+        if (movesCountEl) movesCountEl.textContent = `${metricMoves} moves (${turnMetric.toUpperCase()})`;
+        if (tpsEl) tpsEl.textContent = `${metricTps} TPS`;
         if (deviceEl) deviceEl.textContent = solve.smartCube || "Smart Cube";
         if (movesTapeEl) {
           movesTapeEl.innerHTML = solve.moves.map((m, i) => {
@@ -254,11 +261,13 @@ export function createSolveDetailModal({
                 ensureSolveTwoByTwo(solve, {
                   twoByTwoMethod: appStore?.state?.twoByTwoMethod || "cll",
                   layerTargetFaces: appStore?.state?.layerTargetFaces,
+                  turnMetric,
+                  doubleTurnDelayMs,
                   force: true
                 });
               } else {
                 await initCfopAnalyzer();
-                ensureSolveCfop(solve, { force: true });
+                ensureSolveCfop(solve, { turnMetric, doubleTurnDelayMs, force: true });
               }
               solve.updatedAt = Date.now();
               appStore.saveSessions?.();

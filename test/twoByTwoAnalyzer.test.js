@@ -820,10 +820,14 @@ test('collectCaseSolves and renderCaseSolvesModalBodyHtml show Recog, Exec, Move
   assert.strictEqual(entries[0].pauseMs, 680);
 
   const modalHtml = renderCaseSolvesModalBodyHtml({ entries, caseLabel: "H1" });
-  assert.ok(modalHtml.includes("Avg Recog"));
-  assert.ok(modalHtml.includes("Avg Exec"));
-  assert.ok(modalHtml.includes("Avg Moves"));
-  assert.ok(modalHtml.includes("Avg Pauses"));
+  assert.ok(modalHtml.includes("Recog (Med)"));
+  assert.ok(modalHtml.includes("Exec (Med)"));
+  assert.ok(modalHtml.includes("Moves (Med)"));
+  assert.ok(modalHtml.includes("Pauses (Med)"));
+  assert.ok(!modalHtml.includes("Avg Recog"));
+  assert.ok(!modalHtml.includes("Avg Exec"));
+  assert.ok(!modalHtml.includes("Avg Moves"));
+  assert.ok(!modalHtml.includes("Avg Pauses"));
   assert.ok(modalHtml.includes("#3"));
   assert.ok(modalHtml.includes("#1"));
   assert.ok(modalHtml.includes("0.68s"));

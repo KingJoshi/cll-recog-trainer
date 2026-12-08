@@ -23,6 +23,10 @@ import {
   sanitizeTrainingBottomFaces
 } from '../services/scrambleService.js';
 import {
+  sanitizeTurnMetric,
+  sanitizeDoubleTurnDelayMs
+} from '../services/solveStats.js';
+import {
   readStorageJSON,
   writeStorageJSON,
   readSessionStorageJSON,
@@ -545,6 +549,7 @@ export class AppStore {
       cfopSummaryOpen: savedSettings.cfopSummaryOpen ?? cookiePrefs.cfopSummaryOpen ?? true,
       ollCasesStatsOpen: savedSettings.ollCasesStatsOpen ?? cookiePrefs.ollCasesStatsOpen ?? true,
       pllCasesStatsOpen: savedSettings.pllCasesStatsOpen ?? cookiePrefs.pllCasesStatsOpen ?? true,
+      firstLayerStatsOpen: savedSettings.firstLayerStatsOpen ?? cookiePrefs.firstLayerStatsOpen ?? true,
       cfopGoalSec: Number(savedSettings.cfopGoalSec || cookiePrefs.cfopGoalSec) || 12,
       metronomeEnabled: savedSettings.metronomeEnabled ?? cookiePrefs.metronomeEnabled ?? false,
       metronomeBpm: Number(savedSettings.metronomeBpm || cookiePrefs.metronomeBpm) || 180,
@@ -579,6 +584,8 @@ export class AppStore {
       desktopMultiPane: savedSettings.desktopMultiPane ?? cookiePrefs.desktopMultiPane ?? true,
       customEvents,
       timerDrillPreset: savedSettings.timerDrillPreset || "righty",
+      turnMetric: sanitizeTurnMetric(savedSettings.turnMetric ?? cookiePrefs.turnMetric),
+      doubleTurnDelayMs: sanitizeDoubleTurnDelayMs(savedSettings.doubleTurnDelayMs ?? cookiePrefs.doubleTurnDelayMs),
       postSolveCooldownSec: sanitizePostSolveCooldownSec(savedSettings.postSolveCooldownSec),
       solveLimitMinutes: sanitizeSolveLimitMinutes(savedSettings.solveLimitMinutes, 15),
       solveLimitSound: savedSettings.solveLimitSound !== false,
@@ -967,6 +974,24 @@ export class AppStore {
     this.state.postSolveCooldownSec = next;
     this.saveSettings();
     this.notify("postSolveCooldownSec", { postSolveCooldownSec: next });
+    return next;
+  }
+
+  setTurnMetric(metric) {
+    const next = sanitizeTurnMetric(metric, this.state.turnMetric);
+    if (this.state.turnMetric === next) return next;
+    this.state.turnMetric = next;
+    this.saveSettings();
+    this.notify("turnMetric", { turnMetric: next, doubleTurnDelayMs: this.state.doubleTurnDelayMs });
+    return next;
+  }
+
+  setDoubleTurnDelayMs(ms) {
+    const next = sanitizeDoubleTurnDelayMs(ms, this.state.doubleTurnDelayMs);
+    if (this.state.doubleTurnDelayMs === next) return next;
+    this.state.doubleTurnDelayMs = next;
+    this.saveSettings();
+    this.notify("turnMetric", { turnMetric: this.state.turnMetric, doubleTurnDelayMs: next });
     return next;
   }
 
@@ -1413,6 +1438,7 @@ export class AppStore {
       cfopSummaryOpen: s.cfopSummaryOpen,
       ollCasesStatsOpen: s.ollCasesStatsOpen,
       pllCasesStatsOpen: s.pllCasesStatsOpen,
+      firstLayerStatsOpen: s.firstLayerStatsOpen,
       cfopGoalSec: Number(s.cfopGoalSec) || 12,
       metronomeEnabled: Boolean(s.metronomeEnabled),
       metronomeBpm: Number(s.metronomeBpm) || 180,
@@ -1434,6 +1460,8 @@ export class AppStore {
       desktopMultiPane: s.desktopMultiPane !== false,
       customEvents: sanitizeCustomEvents(s.customEvents),
       timerDrillPreset: s.timerDrillPreset,
+      turnMetric: sanitizeTurnMetric(s.turnMetric),
+      doubleTurnDelayMs: sanitizeDoubleTurnDelayMs(s.doubleTurnDelayMs),
       statsType: s.statsType,
       layerTargetFaces: s.layerTargetFaces,
       crossTargetFaces: s.crossTargetFaces,
@@ -1516,6 +1544,9 @@ export class AppStore {
       trainSubMode: sanitizeTrainSubMode(s.trainSubMode),
       desktopMultiPane: s.desktopMultiPane !== false,
       timerDrillPreset: s.timerDrillPreset,
+      firstLayerStatsOpen: s.firstLayerStatsOpen,
+      turnMetric: sanitizeTurnMetric(s.turnMetric),
+      doubleTurnDelayMs: sanitizeDoubleTurnDelayMs(s.doubleTurnDelayMs),
       layerTargetFaces: s.layerTargetFaces,
       crossTargetFaces: s.crossTargetFaces
     });
@@ -1636,6 +1667,9 @@ export class AppStore {
       s.cfopSummaryOpen = savedSettings.cfopSummaryOpen ?? true;
       s.ollCasesStatsOpen = savedSettings.ollCasesStatsOpen ?? true;
       s.pllCasesStatsOpen = savedSettings.pllCasesStatsOpen ?? true;
+      s.firstLayerStatsOpen = savedSettings.firstLayerStatsOpen ?? true;
+      s.turnMetric = sanitizeTurnMetric(savedSettings.turnMetric, s.turnMetric);
+      s.doubleTurnDelayMs = sanitizeDoubleTurnDelayMs(savedSettings.doubleTurnDelayMs, s.doubleTurnDelayMs);
       s.cfopGoalSec = Number(savedSettings.cfopGoalSec) || 12;
       s.metronomeEnabled = Boolean(savedSettings.metronomeEnabled ?? false);
       s.metronomeBpm = Number(savedSettings.metronomeBpm) || 180;

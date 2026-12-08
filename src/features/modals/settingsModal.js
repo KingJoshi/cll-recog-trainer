@@ -10,6 +10,7 @@ import {
 } from '../../caseVisualizer.js';
 import { PUZZLES, CUSTOM_EVENT_SCRAMBLE_LABELS, getSolveTargetsForPuzzle, getSolveTargetLabel } from '../../data/algRegistry.js';
 import { sanitizeHexColor, isTimerViewMode, DEFAULT_VISIBLE_EVENTS, ALL_BUILTIN_EVENT_IDS, isBetaPuzzle, isExperimentalEnabled, isTrackEnabled, isPuzzleEnabled, sanitizePostSolveCooldownSec } from '../../state/appStore.js';
+import { sanitizeTurnMetric, sanitizeDoubleTurnDelayMs } from '../../services/solveStats.js';
 import { collectDeletableEmptySessions, getDropdownSessionsForPuzzle, getSessionLastUsedAt, mergeMultipleSessions, planSessionSplitByTarget } from '../../state/sessionStore.js';
 import { recordTombstone } from '../../services/syncStorage.js';
 import {
@@ -189,6 +190,9 @@ export function createSettingsModalController({
   const settingsSolveScopeHint = typeof document !== "undefined" ? document.getElementById("settingsSolveScopeHint") : null;
   const settingsInspectionAudioBtns = typeof document !== "undefined" ? document.querySelectorAll("[data-inspection-audio]") : [];
   const settingsPostSolveCooldownBtns = typeof document !== "undefined" ? document.querySelectorAll("[data-post-solve-cooldown]") : [];
+  const settingsTurnMetricBtns = typeof document !== "undefined" ? document.querySelectorAll("[data-turn-metric]") : [];
+  const settingsDoubleTurnDelayRow = typeof document !== "undefined" ? document.getElementById("settingsDoubleTurnDelayRow") : null;
+  const settingsDoubleTurnDelayBtns = typeof document !== "undefined" ? document.querySelectorAll("[data-double-turn-delay]") : [];
   const settingsShowFreeFaceTurns = typeof document !== "undefined" ? document.getElementById("settingsShowFreeFaceTurns") : null;
   const settingsDarkTheme = typeof document !== "undefined" ? document.getElementById("settingsDarkTheme") : null;
   const settingsAlwaysWhiteBottom = typeof document !== "undefined" ? document.getElementById("settingsAlwaysWhiteBottom") : null;
@@ -408,6 +412,19 @@ export function createSettingsModalController({
     const cooldownSec = sanitizePostSolveCooldownSec(s.postSolveCooldownSec);
     settingsPostSolveCooldownBtns.forEach(btn => {
       const isMatch = Number(btn.dataset.postSolveCooldown) === cooldownSec;
+      btn.classList.toggle("active", isMatch);
+      btn.setAttribute("aria-pressed", String(isMatch));
+    });
+    const turnMetric = sanitizeTurnMetric(s.turnMetric);
+    settingsTurnMetricBtns.forEach(btn => {
+      const isMatch = btn.dataset.turnMetric === turnMetric;
+      btn.classList.toggle("active", isMatch);
+      btn.setAttribute("aria-pressed", String(isMatch));
+    });
+    const doubleTurnDelayMs = sanitizeDoubleTurnDelayMs(s.doubleTurnDelayMs);
+    if (settingsDoubleTurnDelayRow) settingsDoubleTurnDelayRow.hidden = turnMetric !== "htm";
+    settingsDoubleTurnDelayBtns.forEach(btn => {
+      const isMatch = Number(btn.dataset.doubleTurnDelay) === doubleTurnDelayMs;
       btn.classList.toggle("active", isMatch);
       btn.setAttribute("aria-pressed", String(isMatch));
     });
@@ -1340,6 +1357,22 @@ export function createSettingsModalController({
       renderToggles();
     });
   });
+  settingsTurnMetricBtns.forEach(btn => {
+    btn?.addEventListener("click", () => {
+      const metric = btn.dataset.turnMetric;
+      if (!metric) return;
+      appStore.setTurnMetric?.(metric);
+      renderToggles();
+    });
+  });
+  settingsDoubleTurnDelayBtns.forEach(btn => {
+    btn?.addEventListener("click", () => {
+      const ms = Number(btn.dataset.doubleTurnDelay);
+      if (!Number.isFinite(ms)) return;
+      appStore.setDoubleTurnDelayMs?.(ms);
+      renderToggles();
+    });
+  });
   settingsShowFreeFaceTurns?.addEventListener("change", (e) => {
     appStore.setWidgetVisibility?.("showFreeFaceTurns", Boolean(e.target.checked));
   });
@@ -1872,6 +1905,7 @@ export function createSettingsModalController({
       evt === "solveOptions" ||
       evt === "inspectionAudioMode" ||
       evt === "postSolveCooldownSec" ||
+      evt === "turnMetric" ||
       evt === "twoByTwoMethod"
     ) {
       renderToggles();

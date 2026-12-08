@@ -57,7 +57,8 @@ test('renderCaseSolvesModalBodyHtml displays Best, Median, Trim 10%, Worst, and 
   assert.ok(html.includes('Best') && html.includes('1.10s'));
   assert.ok(html.includes('Median') && html.includes('1.43s'));
   assert.ok(html.includes('Trim 10%') && html.includes('1.45s'));
-  assert.ok(html.includes('Mean 2.22s'));
+  assert.ok(html.includes('Excl. top/bot 10%'));
+  assert.ok(!html.includes('Mean 2.22s'));
   assert.ok(html.includes('Worst') && html.includes('9.50s'));
 
   assert.ok(html.includes('case-solves-hist-card'));

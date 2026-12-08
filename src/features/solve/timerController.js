@@ -8,7 +8,7 @@ import { ensureSolveTwoByTwo } from '../../twoByTwoAnalyzer.js';
 import { MAX_SOLVES, isTimerViewMode, isExperimentalEnabled, sanitizePostSolveCooldownSec } from '../../state/appStore.js';
 import { playInspectionBeep, playInspectionCallout, cancelInspectionCallout, startMetronome, stopMetronome, playPauseAlert } from '../../services/audioService.js';
 import { formatSolveTime, formatSolveDisplay } from '../../services/htmlUtils.js';
-import { applySolvePenalty } from '../../services/solveStats.js';
+import { applySolvePenalty, countMovesForMetric, sanitizeTurnMetric, sanitizeDoubleTurnDelayMs } from '../../services/solveStats.js';
 import { getSolveFingerprint } from '../../services/syncMerge.js';
 import { recordTombstone } from '../../services/syncStorage.js';
 import { showToast } from '../../ui/toastService.js';
@@ -374,7 +374,11 @@ export function createTimerController({
       : "";
     const scr = smartHwScramble || s.scrambleMoves || s.currentSolveScramble || s.scramble;
     const isCaseTarget = ["cll", "pll", "oll", "f2l", "ortega", "parity", "timer-drill"].includes(s.solveTarget);
-    const faceMoveCount = hasMoves ? trackedSolveMoves.filter(m => !m.isRotation).length : null;
+    const metricOpts = {
+      turnMetric: sanitizeTurnMetric(s.turnMetric),
+      doubleTurnDelayMs: sanitizeDoubleTurnDelayMs(s.doubleTurnDelayMs)
+    };
+    const faceMoveCount = hasMoves ? countMovesForMetric(trackedSolveMoves, metricOpts) : null;
     const moveCount = hasMoves ? (faceMoveCount > 0 ? faceMoveCount : trackedSolveMoves.length) : null;
     const smartCubeName = hasMoves ? (smartCube.deviceName || (smartCube.isVirtual ? "Virtual Keyboard Cube" : "Smart Cube")) : null;
 
@@ -454,11 +458,12 @@ export function createTimerController({
     solvePenalty = null;
     s.lastSolve = lastSolve;
     resetTimerPhaseTracking();
-    ensureSolveCfop(lastSolve);
+    ensureSolveCfop(lastSolve, metricOpts);
     if ((lastSolve.puzzle || s.currentPuzzle) === "222") {
       ensureSolveTwoByTwo(lastSolve, {
         twoByTwoMethod: s.twoByTwoMethod || "cll",
-        layerTargetFaces: s.layerTargetFaces
+        layerTargetFaces: s.layerTargetFaces,
+        ...metricOpts
       });
     }
     s.sessionLogPage = 1;
@@ -808,7 +813,10 @@ export function createTimerController({
     if (appStore.state.pauseAlertEnabled && isExperimentalEnabled(appStore.state, "metronome") && !isRotation && split >= 400) {
       playPauseAlert();
     }
-    const faceTurnCount = trackedSolveMoves.filter(m => !m.isRotation).length;
+    const faceTurnCount = countMovesForMetric(trackedSolveMoves, {
+      turnMetric: appStore.state.turnMetric,
+      doubleTurnDelayMs: appStore.state.doubleTurnDelayMs
+    });
     if (solveLiveMovesCount) solveLiveMovesCount.textContent = `${faceTurnCount} moves`;
     if (solveLiveTps) {
       const tps = elapsed > 0 ? (faceTurnCount / (elapsed / 1000)).toFixed(2) : "0.00";

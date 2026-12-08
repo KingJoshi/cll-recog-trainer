@@ -8,6 +8,8 @@ import { getTrack, getPreferredAlg, setPreferredAlg, getCustomAlgsForCase } from
 import { getEffectiveAlgsForCase } from '../../cube/algMirror.js';
 import { getCachedCaseSvg, renderCaseSvg } from '../../caseVisualizer.js';
 import { ScrambleTracker, formatMove } from '../../scrambleTracker.js';
+import { computeMedian } from '../../cfopAnalyzer.js';
+import { computeMedianFloat } from '../../services/solveStats.js';
 import { applyTrainingBottomOrientation, pickBottomLayerOrientation } from '../../services/scrambleService.js';
 import { getWeakestCasesForTrack } from '../../services/weakCasesService.js';
 import { escapeHtml, formatCfopSplitMs } from '../../services/htmlUtils.js';
@@ -610,20 +612,21 @@ export class AlgDrillView {
 
   _computeSessionMetrics() {
     const n = this.repHistory.length;
-    if (n === 0) return { n: 0, cleanPct: "-", bestMs: null, meanMs: null, ao5Ms: null, avgTps: "-" };
+    if (n === 0) return { n: 0, cleanPct: "-", bestMs: null, medianMs: null, ao5Ms: null, medianTps: "-" };
     const cleanCount = this.repHistory.filter(r => r.mistakes === 0).length;
     const times = this.repHistory.map(r => r.ms);
     const bestMs = Math.min(...times);
-    const meanMs = Math.round(times.reduce((a, b) => a + b, 0) / n);
+    const medianMs = computeMedian(times);
     const ao5 = computeAverageOfN([...this.repHistory].reverse().map(r => ({ ms: r.ms, rawMs: r.ms, penalty: null })), 5);
-    const avgTps = (this.repHistory.reduce((a, r) => a + r.tps, 0) / n).toFixed(2);
+    const medTpsNum = computeMedianFloat(this.repHistory.map(r => r.tps), 2);
+    const medianTps = medTpsNum != null ? medTpsNum.toFixed(2) : "-";
     return {
       n,
       cleanPct: `${Math.round((cleanCount / n) * 100)}%`,
       bestMs,
-      meanMs,
+      medianMs,
       ao5Ms: Number.isFinite(ao5) && ao5 > 0 ? ao5 : null,
-      avgTps
+      medianTps
     };
   }
 
@@ -779,9 +782,9 @@ export class AlgDrillView {
           <div class="drill-stat-box"><span>Reps</span><strong>${metrics.n}</strong></div>
           <div class="drill-stat-box"><span>Clean%</span><strong>${metrics.cleanPct}</strong></div>
           <div class="drill-stat-box"><span>Best</span><strong>${metrics.bestMs != null ? formatCfopSplitMs(metrics.bestMs) : "-"}</strong></div>
-          <div class="drill-stat-box"><span>Mean</span><strong>${metrics.meanMs != null ? formatCfopSplitMs(metrics.meanMs) : "-"}</strong></div>
+          <div class="drill-stat-box"><span>Median</span><strong>${metrics.medianMs != null ? formatCfopSplitMs(metrics.medianMs) : "-"}</strong></div>
           <div class="drill-stat-box"><span>Ao5</span><strong>${metrics.ao5Ms != null ? formatCfopSplitMs(metrics.ao5Ms) : "-"}</strong></div>
-          <div class="drill-stat-box"><span>Avg TPS</span><strong>${metrics.avgTps}</strong></div>
+          <div class="drill-stat-box"><span>Med TPS</span><strong>${metrics.medianTps}</strong></div>
         </div>
 
         ${recentHtml ? `

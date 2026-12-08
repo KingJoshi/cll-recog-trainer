@@ -1,11 +1,12 @@
 // Pure HTML renderers for CFOP split breakdown tables, OLL/PLL per-case stats, and GAN phase inline summaries
 
 import { ensureSolveCfop, computeOllPllCaseStats } from '../../cfopAnalyzer.js';
-import { ensureSolveTwoByTwo, computeCllCaseStats } from '../../twoByTwoAnalyzer.js';
+import { ensureSolveTwoByTwo, computeCllCaseStats, computeFirstLayerStats } from '../../twoByTwoAnalyzer.js';
 import { getCachedCaseSvg } from '../../caseVisualizer.js';
-import { escapeHtml, formatCfopSplitMs } from '../../services/htmlUtils.js';
-import { computeMedianDelta } from '../../services/solveStats.js';
+import { escapeHtml, formatCfopSplitMs, formatSolveDisplay } from '../../services/htmlUtils.js';
+import { computeMedianDelta, countMovesForMetric, sanitizeTurnMetric, sanitizeDoubleTurnDelayMs } from '../../services/solveStats.js';
 import { resolveDrillableCaseId } from '../../services/weakCasesService.js';
+import { renderCaseSolvesHistogramHtml } from '../modals/caseSolvesModal.js';
 
 const TAG_LABELS = {
   none: "+ Tag",
@@ -70,11 +71,15 @@ export function renderSolvePhaseInline(solve) {
   return `<span class="solve-phase-inline" title="Measured across inspection, timer, and smart cube events">⏱ ${parts.join(" · ")}</span>`;
 }
 
-export function renderCfopStepTable(solve, { detailed = false, basic = false, refMedians = null, twoByTwoMethod = "cll" } = {}) {
+export function renderCfopStepTable(solve, { detailed = false, basic = false, refMedians = null, twoByTwoMethod = "cll", turnMetric = undefined, doubleTurnDelayMs = undefined } = {}) {
+  const metricOpts = {
+    turnMetric: sanitizeTurnMetric(turnMetric),
+    doubleTurnDelayMs: sanitizeDoubleTurnDelayMs(doubleTurnDelayMs)
+  };
   const is2x2 = solve?.puzzle === "222";
   const analysis = is2x2
-    ? ensureSolveTwoByTwo(solve, { twoByTwoMethod })
-    : ensureSolveCfop(solve);
+    ? ensureSolveTwoByTwo(solve, { twoByTwoMethod, ...metricOpts })
+    : ensureSolveCfop(solve, metricOpts);
   if (!analysis || (!analysis.steps?.length && !analysis.splits)) return "";
 
   const realSteps = (analysis.steps || []);
@@ -94,7 +99,12 @@ export function renderCfopStepTable(solve, { detailed = false, basic = false, re
   const stepsTotalMs = realSteps.reduce((acc, s) => acc + (s.ms || 0), 0) + aufMsExtra;
   const cubeSolveMs = typeof solve.cubeMs === "number" && Number.isFinite(solve.cubeMs) ? solve.cubeMs : stepsTotalMs;
   const solveMs = solve.rawMs ?? solve.ms ?? (pickupOffset + cubeSolveMs + (hasPutdown ? solve.putdownMs : 0));
-  const totalMoves = solve.moveCount ?? (realSteps.reduce((acc, s) => acc + (s.moveCount || 0), 0) + aufMoveExtra);
+  const totalMoves = (Array.isArray(solve?.moves) && solve.moves.length > 0)
+    ? countMovesForMetric(solve.moves, metricOpts)
+    : (solve.moveCount ?? (realSteps.reduce((acc, s) => acc + (s.moveCount || 0), 0) + aufMoveExtra));
+  const displayTps = totalMoves > 0 && cubeSolveMs > 0
+    ? (totalMoves / (cubeSolveMs / 1000)).toFixed(2)
+    : (solve.tps || null);
   const pCnt = analysis.pauses?.totalCount || 0;
   const pMs = analysis.pauses?.totalMs || 0;
 
@@ -187,7 +197,7 @@ export function renderCfopStepTable(solve, { detailed = false, basic = false, re
       ms: cubeSolveMs,
       accumMs: pickupOffset + cubeSolveMs,
       moveCount: totalMoves,
-      tps: solve.tps,
+      tps: displayTps,
       pauseCount: pCnt,
       pauseMs: pMs,
       execMoves: ""
@@ -344,7 +354,7 @@ export function renderCfopStepTable(solve, { detailed = false, basic = false, re
             <td>${formatCfopSplitMs(totalExecMs)}</td>
             <td class="${totalSolveCmp.cls}"${totalSolveCmp.titleAttr}><strong>${formatCfopSplitMs(solveMs)}</strong></td>
             <td><strong>${formatCfopSplitMs(solveMs)}</strong></td>
-            <td><strong>${totalMoves}</strong>${solve.tps ? ` <small class="cfop-sub-meta">(${solve.tps} TPS)</small>` : ""}</td>
+            <td><strong>${totalMoves}</strong>${displayTps ? ` <small class="cfop-sub-meta">(${displayTps} TPS · ${metricOpts.turnMetric.toUpperCase()})</small>` : ""}</td>
             <td>
               <span class="cfop-step-badge ${pCnt > 0 ? "cfop-step-badge-pause" : "cfop-step-badge-default"}">
                 ${pCnt} (${formatCfopSplitMs(pMs)})
@@ -358,8 +368,8 @@ export function renderCfopStepTable(solve, { detailed = false, basic = false, re
   `;
 }
 
-export function renderLastSolveCfopInline(solve, { basic = false, refMedians = null, twoByTwoMethod = "cll" } = {}) {
-  return renderCfopStepTable(solve, { detailed: false, basic, refMedians, twoByTwoMethod });
+export function renderLastSolveCfopInline(solve, { basic = false, refMedians = null, twoByTwoMethod = "cll", turnMetric = undefined, doubleTurnDelayMs = undefined } = {}) {
+  return renderCfopStepTable(solve, { detailed: false, basic, refMedians, twoByTwoMethod, turnMetric, doubleTurnDelayMs });
 }
 
 function renderBreakdownCaseTable({
@@ -449,6 +459,10 @@ function renderBreakdownCaseTable({
         last100CellHtml = `<td><span class="cfop-muted-dash" title="Not seen in the last 100 solves">-</span></td>`;
       }
     }
+    const medPauseCount = item.medianPauseCount ?? item.avgPauseCount ?? 0;
+    const medPauseMs = item.medianPauseMs ?? item.avgPauseMs ?? 0;
+    const medRecogMs = item.medianRecogMs ?? item.avgRecogMs ?? 0;
+    const medMoves = item.medianMoves ?? item.avgMoves ?? null;
     return `
       <tr class="cfop-case-row-clickable" data-case-solves-puzzle="${escapeHtml(puzzleId)}" data-case-solves-track="${escapeHtml(trackId)}" data-case-solves-id="${escapeHtml(item.id)}" data-case-solves-label="${escapeHtml(item.shortName)}" data-case-solves-name="${escapeHtml(item.name || item.shortName)}" data-case-solves-svg="${escapeHtml(item.svgCaseId || item.id)}">
         <td class="cfop-case-id-cell">
@@ -461,14 +475,13 @@ function renderBreakdownCaseTable({
         <td><strong>${formatCfopSplitMs(item.medianMs)}</strong></td>
         ${last100CellHtml}
         <td><strong>${formatCfopSplitMs(item.trimMeanMs)}</strong></td>
-        <td>${formatCfopSplitMs(item.avgMs)}</td>
         <td>${formatCfopSplitMs(item.bestMs)}</td>
         <td>${formatCfopSplitMs(item.worstMs)}</td>
-        <td class="${item.avgPauseCount > 0 ? "pause-cell-warn" : ""}">
-          ${item.avgPauseCount} <small>(${formatCfopSplitMs(item.avgPauseMs)})</small>
+        <td class="${medPauseCount > 0 ? "pause-cell-warn" : ""}" title="${escapeHtml(`Trim 10%: ${item.trimPauseCount ?? "-"} (${formatCfopSplitMs(item.trimPauseMs)})`)}">
+          ${medPauseCount} <small>(${formatCfopSplitMs(medPauseMs)})</small>
         </td>
-        <td>${formatCfopSplitMs(item.avgRecogMs)}</td>
-        ${showAvgMovesCol ? `<td>${item.avgMoves != null ? item.avgMoves : "-"}</td>` : ""}
+        <td title="${escapeHtml(`Trim 10% Recog: ${formatCfopSplitMs(item.trimRecogMs)}`)}">${formatCfopSplitMs(medRecogMs)}</td>
+        ${showAvgMovesCol ? `<td title="${escapeHtml(`Trim 10% Moves: ${item.trimMoves != null ? item.trimMoves : "-"}`)}">${medMoves != null ? medMoves : "-"}</td>` : ""}
       </tr>
     `;
   }).join("");
@@ -497,13 +510,12 @@ function renderBreakdownCaseTable({
                 <th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="attempts">Solves<span class="sort-icon">${sortArrow("attempts")}</span></th>
                 <th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="medianMs" title="Median time (1st priority)">Median<span class="sort-icon">${sortArrow("medianMs")}</span></th>
                 ${showLast100Col ? `<th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="delta100Ms" title="Median in the last 100 solves vs overall session median (click to sort by change)">Last 100<span class="sort-icon">${sortArrow("delta100Ms")}</span></th>` : ""}
-                <th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="trimMeanMs" title="Trimmed mean (excludes top & bottom 10%)">Trim10%<span class="sort-icon">${sortArrow("trimMeanMs")}</span></th>
-                <th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="avgMs" title="Arithmetic mean time">Mean<span class="sort-icon">${sortArrow("avgMs")}</span></th>
+                <th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="trimMeanMs" title="Trimmed mean (excludes top & bottom 10%)">Trim 10%<span class="sort-icon">${sortArrow("trimMeanMs")}</span></th>
                 <th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="bestMs">Best<span class="sort-icon">${sortArrow("bestMs")}</span></th>
                 <th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="worstMs">Worst<span class="sort-icon">${sortArrow("worstMs")}</span></th>
-                <th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="avgPauseMs" title="Average pauses (≥0.40s) and pause time per case">Avg Pauses<span class="sort-icon">${sortArrow("avgPauseMs")}</span></th>
-                <th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="avgRecogMs" title="Average pre-algorithm recognition / AUF time">Avg Recog<span class="sort-icon">${sortArrow("avgRecogMs")}</span></th>
-                ${showAvgMovesCol ? `<th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="avgMoves" title="Average move count">Avg Moves<span class="sort-icon">${sortArrow("avgMoves")}</span></th>` : ""}
+                <th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="medianPauseMs" title="Median pauses (≥0.40s) and median pause time per case">Pauses (Med)<span class="sort-icon">${sortArrow("medianPauseMs")}</span></th>
+                <th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="medianRecogMs" title="Median pre-algorithm recognition / AUF time">Recog (Med)<span class="sort-icon">${sortArrow("medianRecogMs")}</span></th>
+                ${showAvgMovesCol ? `<th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="medianMoves" title="Median move count">Moves (Med)<span class="sort-icon">${sortArrow("medianMoves")}</span></th>` : ""}
               </tr>
             </thead>
             <tbody>${rowsHtml}</tbody>
@@ -514,13 +526,18 @@ function renderBreakdownCaseTable({
   `;
 }
 
-export function renderOllPllCasesBreakdownHtml(solvesList, { ollOpen = true, pllOpen = true, sortStateByTrack = {}, caseTags = {}, llAnalyticsMode = "full", ollMode = null, pllMode = null } = {}) {
+export function renderOllPllCasesBreakdownHtml(solvesList, { ollOpen = true, pllOpen = true, sortStateByTrack = {}, caseTags = {}, llAnalyticsMode = "full", ollMode = null, pllMode = null, turnMetric = undefined, doubleTurnDelayMs = undefined } = {}) {
+  const metricOpts = {
+    turnMetric: sanitizeTurnMetric(turnMetric),
+    doubleTurnDelayMs: sanitizeDoubleTurnDelayMs(doubleTurnDelayMs)
+  };
   const legacyMode = llAnalyticsMode === "2look" ? "2look" : "full";
   const resolvedOllMode = ollMode ? (ollMode === "2look" ? "2look" : "full") : legacyMode;
   const resolvedPllMode = pllMode ? (pllMode === "2look" ? "2look" : "full") : legacyMode;
   const { ollCases: rawOllStats, pllCases: rawPllStats } = computeOllPllCaseStats(solvesList, {
     ollMode: resolvedOllMode,
-    pllMode: resolvedPllMode
+    pllMode: resolvedPllMode,
+    ...metricOpts
   });
   const hasLast100 = Array.isArray(solvesList) && solvesList.length > 100;
   let ollStats = rawOllStats;
@@ -528,7 +545,8 @@ export function renderOllPllCasesBreakdownHtml(solvesList, { ollOpen = true, pll
   if (hasLast100) {
     const recentStats = computeOllPllCaseStats(solvesList.slice(-100), {
       ollMode: resolvedOllMode,
-      pllMode: resolvedPllMode
+      pllMode: resolvedPllMode,
+      ...metricOpts
     });
     ollStats = attachLast100Comparison(rawOllStats, recentStats.ollCases);
     pllStats = attachLast100Comparison(rawPllStats, recentStats.pllCases);
@@ -537,11 +555,11 @@ export function renderOllPllCasesBreakdownHtml(solvesList, { ollOpen = true, pll
   const ollTitle = resolvedOllMode === "2look" ? "OLL Cases (2-Look)" : "OLL Cases";
   const ollSub = resolvedOllMode === "2look"
     ? "Merged 2-Look Edge Orientation (Dot/Line/L) + 7 OCLL Corners"
-    : "Orientation of the Last Layer — Median, TrimMean, Mean & Pauses per Case";
+    : "Orientation of the Last Layer — Median, Trim 10% & Pauses per Case";
   const pllTitle = resolvedPllMode === "2look" ? "PLL Cases (2-Look)" : "PLL Cases";
   const pllSub = resolvedPllMode === "2look"
     ? "Merged 2-Look Corner Swap (Adj/Diag) + 4 Edge EPLLs"
-    : "Permutation of the Last Layer — Median, TrimMean, Mean & Pauses per Case";
+    : "Permutation of the Last Layer — Median, Trim 10% & Pauses per Case";
 
   const ollModeHtml = `
     <div class="cfop-metric-pills ll-analytics-mode-group" role="group" aria-label="OLL case grouping">
@@ -600,11 +618,157 @@ export function renderOllPllCasesBreakdownHtml(solvesList, { ollOpen = true, pll
   `;
 }
 
-export function renderCllCasesBreakdownHtml(solvesList, { cllOpen = true, sortStateByTrack = {}, caseTags = {}, twoByTwoMethod = "cll" } = {}) {
-  const rawCllStats = computeCllCaseStats(solvesList, { twoByTwoMethod });
+export function renderFirstLayerMoveHistogramHtml(moveDistribution = [], medianMoves = null, phaseLabel = "1st Layer") {
+  if (!Array.isArray(moveDistribution) || moveDistribution.length === 0) {
+    return "";
+  }
+  const totalCount = moveDistribution.reduce((acc, b) => acc + b.count, 0);
+  const peak = Math.max(1, ...moveDistribution.map(b => b.count));
+  const totalSlots = moveDistribution.length;
+  const w = 560;
+  const h = 155;
+  const padL = 14;
+  const padR = 14;
+  const padT = 20;
+  const padB = 24;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const slotW = plotW / totalSlots;
+  const barW = Math.max(10, Math.min(48, slotW * 0.72));
+
+  const barsHtml = moveDistribution.map((b, i) => {
+    const barH = b.count > 0 ? Math.max(3, (b.count / peak) * plotH) : 0;
+    const x = padL + i * slotW + (slotW - barW) / 2;
+    const y = padT + plotH - barH;
+    const cx = x + barW / 2;
+    const titleTxt = `${b.movesLabel} (${b.count} solve${b.count === 1 ? "" : "s"}, ${b.pct}%${b.medianMs != null ? `, Med ${formatSolveDisplay(b.medianMs)}` : ""})`;
+    const cls = b.isOutlier ? "chart-hist-bar chart-hist-bar-outlier" : "chart-hist-bar";
+    return `
+      <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" rx="3" class="${cls}">
+        <title>${escapeHtml(titleTxt)}</title>
+      </rect>
+      ${b.count > 0 ? `<text x="${cx.toFixed(1)}" y="${(y - 4).toFixed(1)}" class="chart-hist-count" text-anchor="middle">${b.count}</text>` : ""}
+      <text x="${cx.toFixed(1)}" y="${h - 6}" class="chart-axis-text" text-anchor="middle">${escapeHtml(b.movesLabel)}</text>
+    `;
+  }).join("");
+
+  let refLineHtml = "";
+  if (medianMoves != null && Number.isFinite(medianMoves)) {
+    const exactIdx = moveDistribution.findIndex(b => !b.isOutlier && b.moves === Math.round(medianMoves));
+    if (exactIdx >= 0) {
+      const rx = padL + exactIdx * slotW + slotW / 2;
+      refLineHtml = `
+        <line x1="${rx.toFixed(1)}" y1="${padT - 3}" x2="${rx.toFixed(1)}" y2="${padT + plotH}" class="chart-ref-median">
+          <title>${escapeHtml(`Median: ${medianMoves} moves`)}</title>
+        </line>
+      `;
+    }
+  }
+
+  return `
+    <div class="stats-chart-card case-solves-hist-card">
+      <div class="stats-chart-head">
+        <span class="stats-chart-title">${escapeHtml(phaseLabel)} Move Count Distribution <small class="cfop-sub-meta">(${totalCount} solves)</small></span>
+        <span class="stats-chart-legend">
+          ${medianMoves != null ? `<span class="chart-leg-item"><i class="chart-swatch swatch-median"></i>Median ${medianMoves}m</span>` : ""}
+        </span>
+      </div>
+      <svg class="stats-chart-svg case-solves-hist-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${escapeHtml(phaseLabel)} move distribution histogram">
+        <line x1="${padL}" y1="${padT + plotH}" x2="${w - padR}" y2="${padT + plotH}" class="chart-grid-line" />
+        ${barsHtml}
+        ${refLineHtml}
+      </svg>
+    </div>
+  `;
+}
+
+export function renderFirstLayerBreakdownHtml(solvesList, { isOpen = true, twoByTwoMethod = "cll", layerTargetFaces = null, turnMetric = undefined, doubleTurnDelayMs = undefined } = {}) {
+  const metricOpts = {
+    turnMetric: sanitizeTurnMetric(turnMetric),
+    doubleTurnDelayMs: sanitizeDoubleTurnDelayMs(doubleTurnDelayMs)
+  };
+  const stats = computeFirstLayerStats(solvesList, {
+    twoByTwoMethod,
+    layerTargetFaces,
+    ...metricOpts
+  });
+  if (!stats || stats.totalSolves === 0) {
+    return "";
+  }
+
+  const metricTag = metricOpts.turnMetric.toUpperCase();
+  const colorRowsHtml = stats.byColor.map(row => `
+    <tr>
+      <td class="first-layer-color-cell">${renderColorDotHtml(row.color)}<strong>${escapeHtml(row.color)}</strong></td>
+      <td>${row.count}</td>
+      <td><small class="cfop-sub-meta">${row.sharePct}%</small></td>
+      <td><strong>${formatCfopSplitMs(row.medianMs)}</strong></td>
+      <td><strong>${formatCfopSplitMs(row.trimMeanMs)}</strong></td>
+      <td>${formatCfopSplitMs(row.bestMs)}</td>
+      <td>${formatCfopSplitMs(row.worstMs)}</td>
+      <td>${row.medianMoves != null ? row.medianMoves : "-"}</td>
+      <td>${row.trimMoves != null ? row.trimMoves : "-"}</td>
+      <td>${row.medianTps != null ? `${row.medianTps}` : "-"}</td>
+    </tr>
+  `).join("");
+
+  return `
+    <div class="cfop-cases-improvement-section first-layer-breakdown-section">
+      <div class="cfop-case-breakdown-card stats-subwidget ${isOpen ? "" : "is-collapsed"}" data-stats-widget="firstLayerBreakdown">
+        <div class="cfop-case-breakdown-head stats-subwidget-head">
+          <button type="button" class="stats-subwidget-toggle" data-stats-collapse="firstLayerBreakdown" aria-expanded="${isOpen ? "true" : "false"}">
+            <span class="chevron" aria-hidden="true"></span>
+            <span class="stats-subwidget-title">2x2 ${escapeHtml(stats.phaseLabel)} Breakdown (${stats.totalSolves} solve${stats.totalSolves === 1 ? "" : "s"})</span>
+            <span class="cfop-case-breakdown-sub">By color, move count (${metricTag}), time &amp; move distributions — Median &amp; Trim 10%</span>
+          </button>
+        </div>
+        <div class="stats-subwidget-body">
+          <div class="first-layer-summary-grid">
+            <div class="case-solves-stat"><span class="case-solves-stat-label">Solves</span><strong class="case-solves-stat-val">${stats.totalSolves}</strong></div>
+            <div class="case-solves-stat is-median"><span class="case-solves-stat-label">Median</span><strong class="case-solves-stat-val">${formatCfopSplitMs(stats.medianMs)}</strong></div>
+            <div class="case-solves-stat is-trim"><span class="case-solves-stat-label">Trim 10%</span><strong class="case-solves-stat-val">${formatCfopSplitMs(stats.trimMeanMs)}</strong></div>
+            <div class="case-solves-stat is-best"><span class="case-solves-stat-label">Best / Worst</span><strong class="case-solves-stat-val">${formatCfopSplitMs(stats.bestMs)} <small class="cfop-sub-meta">/ ${formatCfopSplitMs(stats.worstMs)}</small></strong></div>
+            <div class="case-solves-stat"><span class="case-solves-stat-label">Moves (${metricTag}) Med / Trim</span><strong class="case-solves-stat-val">${stats.medianMoves ?? "-"} <small class="cfop-sub-meta">/ ${stats.trimMoves ?? "-"}</small></strong></div>
+            <div class="case-solves-stat"><span class="case-solves-stat-label">TPS Med / Trim</span><strong class="case-solves-stat-val">${stats.medianTps ?? "-"} <small class="cfop-sub-meta">/ ${stats.trimTps ?? "-"}</small></strong></div>
+          </div>
+          <div class="first-layer-charts-grid">
+            ${renderCaseSolvesHistogramHtml(stats.times, { medianMs: stats.medianMs, trimMeanMs: stats.trimMeanMs, title: `${stats.phaseLabel} Time Distribution` })}
+            ${renderFirstLayerMoveHistogramHtml(stats.moveDistribution, stats.medianMoves, stats.phaseLabel)}
+          </div>
+          <div class="cfop-table-scroll">
+            <table class="layer-log-table cfop-cases-table first-layer-color-table">
+              <thead>
+                <tr>
+                  <th scope="col">Color</th>
+                  <th scope="col">Solves</th>
+                  <th scope="col">Share</th>
+                  <th scope="col">Median</th>
+                  <th scope="col">Trim 10%</th>
+                  <th scope="col">Best</th>
+                  <th scope="col">Worst</th>
+                  <th scope="col">Moves (Med)</th>
+                  <th scope="col">Moves (Trim)</th>
+                  <th scope="col">TPS (Med)</th>
+                </tr>
+              </thead>
+              <tbody>${colorRowsHtml}</tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+export function renderCllCasesBreakdownHtml(solvesList, { cllOpen = true, sortStateByTrack = {}, caseTags = {}, twoByTwoMethod = "cll", turnMetric = undefined, doubleTurnDelayMs = undefined } = {}) {
+  const metricOpts = {
+    turnMetric: sanitizeTurnMetric(turnMetric),
+    doubleTurnDelayMs: sanitizeDoubleTurnDelayMs(doubleTurnDelayMs)
+  };
+  const rawCllStats = computeCllCaseStats(solvesList, { twoByTwoMethod, ...metricOpts });
   const hasLast100 = Array.isArray(solvesList) && solvesList.length > 100;
   const cllStats = hasLast100
-    ? attachLast100Comparison(rawCllStats, computeCllCaseStats(solvesList.slice(-100), { twoByTwoMethod }))
+    ? attachLast100Comparison(rawCllStats, computeCllCaseStats(solvesList.slice(-100), { twoByTwoMethod, ...metricOpts }))
     : rawCllStats;
   const methodToggleHtml = `
     <div class="cfop-metric-pills ll-analytics-mode-group" role="group" aria-label="2x2 alg set method">
@@ -626,7 +790,7 @@ export function renderCllCasesBreakdownHtml(solvesList, { cllOpen = true, sortSt
         ${renderBreakdownCaseTable({
           puzzleId: "222",
           title: "CLL Cases",
-          subtitle: "Corners of the Last Layer — Median, TrimMean, Mean, Recog & Moves per Case",
+          subtitle: "Corners of the Last Layer — Median, Trim 10%, Recog & Moves per Case",
           items: cllStats,
           badgeClass: "badge-pll-case",
           trackId: "cll",

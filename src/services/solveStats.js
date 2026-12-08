@@ -38,6 +38,115 @@ export function applySolvePenalty(solve, targetPenalty, { toggle = false, now = 
   return next;
 }
 
+export const DEFAULT_TURN_METRIC = "htm";
+export const DEFAULT_DOUBLE_TURN_DELAY_MS = 250;
+export const VALID_DOUBLE_TURN_DELAYS_MS = [150, 200, 250, 350, 500];
+
+export function sanitizeTurnMetric(val, fallback = DEFAULT_TURN_METRIC) {
+  if (val == null || val === "") return fallback;
+  return String(val).trim().toLowerCase() === "qtm" ? "qtm" : "htm";
+}
+
+export function sanitizeDoubleTurnDelayMs(val, fallback = DEFAULT_DOUBLE_TURN_DELAY_MS) {
+  if (val == null || val === "") return fallback;
+  const num = Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(50, Math.min(1000, Math.round(num)));
+}
+
+const SINGLE_QUARTER_FACE_RE = /^[UDLRFBMESudlrfb]'?$/;
+const DOUBLE_FACE_RE = /^[UDLRFBMESudlrfb]2'?$/;
+const ROTATION_TOKEN_RE = /^[xyz](?:2'|2|')?$/i;
+
+function reduceTimedMoves(moves = [], {
+  turnMetric = DEFAULT_TURN_METRIC,
+  doubleTurnDelayMs = DEFAULT_DOUBLE_TURN_DELAY_MS,
+  includeRotations = true
+} = {}) {
+  if (!Array.isArray(moves) || moves.length === 0) return [];
+  const metric = sanitizeTurnMetric(turnMetric);
+  const delayMs = sanitizeDoubleTurnDelayMs(doubleTurnDelayMs);
+  const out = [];
+
+  for (const raw of moves) {
+    const isObj = raw && typeof raw === "object";
+    const str = String(isObj ? (raw.move ?? "") : (raw ?? "")).trim();
+    if (!str) continue;
+    const isRot = Boolean(isObj && raw.isRotation) || ROTATION_TOKEN_RE.test(str);
+    if (!includeRotations && isRot) continue;
+
+    const t = isObj && typeof raw.t === "number" && Number.isFinite(raw.t) ? raw.t : null;
+    const split = isObj && typeof raw.split === "number" && Number.isFinite(raw.split) ? raw.split : null;
+
+    if (metric === "htm" && out.length > 0) {
+      const prev = out[out.length - 1];
+      if (!prev.merged && prev.str === str && SINGLE_QUARTER_FACE_RE.test(str)) {
+        const dt = (t != null && prev.t != null && t >= prev.t)
+          ? (t - prev.t)
+          : (split != null ? split : 0);
+        if (dt <= delayMs) {
+          out[out.length - 1] = { str: `${str[0]}2`, t, merged: true, isRot: false };
+          continue;
+        }
+      }
+    }
+
+    out.push({ str, t, merged: false, isRot });
+  }
+
+  return out;
+}
+
+/**
+ * Collapse consecutive identical quarter turns into half-turns (`U U` -> `U2`)
+ * in HTM mode when the inter-move delay is within `doubleTurnDelayMs`.
+ */
+export function collapseTimedDoubleFlicks(moves = [], options = {}) {
+  return reduceTimedMoves(moves, { ...options, includeRotations: true }).map(m => m.str);
+}
+
+/**
+ * Count face turns (ignoring cube rotations) under HTM (with delay-aware double-turn merging)
+ * or QTM (every 90-degree quarter turn counted separately).
+ */
+export function countMovesForMetric(moves = [], options = {}) {
+  const metric = sanitizeTurnMetric(options?.turnMetric);
+  const reduced = reduceTimedMoves(moves, { ...options, includeRotations: false });
+  if (metric === "qtm") {
+    let total = 0;
+    for (const m of reduced) {
+      total += DOUBLE_FACE_RE.test(m.str) ? 2 : 1;
+    }
+    return total;
+  }
+  return reduced.length;
+}
+
+export function computeMedianFloat(vals = [], decimals = 1) {
+  const clean = (Array.isArray(vals) ? vals : [])
+    .filter(v => typeof v === "number" && Number.isFinite(v))
+    .sort((a, b) => a - b);
+  if (clean.length === 0) return null;
+  const mid = Math.floor(clean.length / 2);
+  const med = clean.length % 2 !== 0 ? clean[mid] : (clean[mid - 1] + clean[mid]) / 2;
+  return Number(med.toFixed(decimals));
+}
+
+export function computeTrimmedMeanFloat(vals = [], decimals = 1, trimRatio = 0.10) {
+  const clean = (Array.isArray(vals) ? vals : [])
+    .filter(v => typeof v === "number" && Number.isFinite(v))
+    .sort((a, b) => a - b);
+  if (clean.length === 0) return null;
+  if (clean.length < 3) {
+    const avg = clean.reduce((a, b) => a + b, 0) / clean.length;
+    return Number(avg.toFixed(decimals));
+  }
+  const trimCount = Math.max(1, Math.min(Math.floor((clean.length - 1) / 2), Math.round(clean.length * trimRatio)));
+  const sliced = clean.slice(trimCount, clean.length - trimCount);
+  const avg = sliced.reduce((a, b) => a + b, 0) / sliced.length;
+  return Number(avg.toFixed(decimals));
+}
+
 export function filterSolves(solves = [], criteria = {}) {
   return solves.filter(s => {
     if (criteria.puzzle && s.puzzle && s.puzzle !== criteria.puzzle) return false;

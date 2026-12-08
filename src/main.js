@@ -537,7 +537,7 @@ appStore.subscribe((evt, detail) => {
     if (appStore.state.mode === "study") studyView?.render?.();
   } else if (evt === "f2lMode") {
     if (appStore.state.mode === "study") studyView?.render?.();
-  } else if (evt === "twoByTwoMethod") {
+  } else if (evt === "twoByTwoMethod" || evt === "turnMetric") {
     settingsModal?.renderToggles?.();
     solvePanelView?.renderSolvePanel?.();
     statsCtrl?.updateStatsTable?.();

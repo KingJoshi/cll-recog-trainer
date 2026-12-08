@@ -37,7 +37,7 @@ import {
   formatSolveDisplay,
   formatCfopSplitMs
 } from '../../services/htmlUtils.js';
-import { renderOllPllCasesBreakdownHtml, renderCllCasesBreakdownHtml } from '../solve/cfopBreakdownRenderer.js';
+import { renderOllPllCasesBreakdownHtml, renderCllCasesBreakdownHtml, renderFirstLayerBreakdownHtml } from '../solve/cfopBreakdownRenderer.js';
 import { renderStatsChartsHtml } from './statsChartsView.js';
 import { renderCfopGoalCoachHtml, sanitizeCfopGoalSec } from './cfopGoalCoach.js';
 import { ICON_PLAY, ICON_RESET_ANGLE } from '../../ui/transportIcons.js';
@@ -128,7 +128,11 @@ export function createSessionLogView({
     const is3x3Puzzle = s.currentPuzzle === "333" || s.currentPuzzle === "333oh";
     const is2x2Puzzle = s.currentPuzzle === "222";
     const twoByTwoMethod = s.twoByTwoMethod || "cll";
-    const twoByTwoOpts = { twoByTwoMethod, layerTargetFaces: s.layerTargetFaces };
+    const metricOpts = {
+      turnMetric: s.turnMetric,
+      doubleTurnDelayMs: s.doubleTurnDelayMs
+    };
+    const twoByTwoOpts = { twoByTwoMethod, layerTargetFaces: s.layerTargetFaces, ...metricOpts };
     const isAdvanced = Boolean(s.advancedMode);
 
     if (is3x3Puzzle && !isCfopAnalyzerReady()) {
@@ -212,7 +216,7 @@ export function createSessionLogView({
     const displaySolves = filteredEntries.map(e => e.sv);
 
     if (is3x3Puzzle) {
-      displaySolves.forEach(sv => ensureSolveCfop(sv));
+      displaySolves.forEach(sv => ensureSolveCfop(sv, metricOpts));
     } else if (is2x2Puzzle) {
       displaySolves.forEach(sv => ensureSolveTwoByTwo(sv, twoByTwoOpts));
     }
@@ -269,7 +273,7 @@ export function createSessionLogView({
         if (col === "pauseMs") return two?.pauses?.totalMs != null ? two.pauses.totalMs : Infinity;
         return entry.num;
       }
-      const cfop = is3x3Puzzle ? ensureSolveCfop(sv) : null;
+      const cfop = is3x3Puzzle ? ensureSolveCfop(sv, metricOpts) : null;
       const sp = cfop?.splits || {};
       if (col in sp) return sp[col] != null ? sp[col] : Infinity;
       if (col === "pauseMs") return cfop?.pauses?.totalMs != null ? cfop.pauses.totalMs : Infinity;
@@ -300,7 +304,7 @@ export function createSessionLogView({
     const pageRows = allReversed.slice(startIdx, endIdx);
     const pageSolves = pageRows.map(r => r.s);
     const newestFirstSolves = [...allIndexed].reverse().map(r => r.s);
-    const computeAvgWindow = (list) => (is2x2Puzzle ? computeTwoByTwoAverages(list, twoByTwoOpts) : computeCfopAverages(list));
+    const computeAvgWindow = (list) => (is2x2Puzzle ? computeTwoByTwoAverages(list, twoByTwoOpts) : computeCfopAverages(list, metricOpts));
     const last5Avg = displaySolves.length >= 5 ? computeAvgWindow(newestFirstSolves.slice(0, 5)) : null;
     const last12Avg = displaySolves.length >= 12 ? computeAvgWindow(newestFirstSolves.slice(0, 12)) : null;
     const last100Avg = displaySolves.length >= 100 ? computeAvgWindow(newestFirstSolves.slice(0, 100)) : null;
@@ -781,7 +785,7 @@ export function createSessionLogView({
         html += `<tr><td colspan="${showCbCol ? 8 : 7}" class="empty-stats" style="text-align: center; padding: 20px;">No solves match filter "${escapeHtml(sessionLogFilter)}".</td></tr>`;
       } else {
         pageRows.forEach(({ s: sv, num, origIdx }) => {
-          const cfop = ensureSolveCfop(sv);
+          const cfop = ensureSolveCfop(sv, metricOpts);
           const sp = cfop?.splits || {};
           const ollText = sp.oll != null
             ? formatCfopSplitMs(sp.oll)
@@ -844,7 +848,7 @@ export function createSessionLogView({
                 <th scope="row">All</th>
                 <td colspan="${showCbCol ? 7 : 6}">
                   <strong>Median:</strong> ${sessionAvg.median?.totalMs != null ? formatSolveTime(sessionAvg.median.totalMs) : "-"} &bull;
-                  <strong>Mean:</strong> ${sessionAvg.totalMs != null ? formatSolveTime(sessionAvg.totalMs) : "-"}
+                  <strong>Trim 10%:</strong> ${sessionAvg.trimMean?.totalMs != null ? formatSolveTime(sessionAvg.trimMean.totalMs) : "-"}
                   <small class="cfop-sub-meta">(${count.toLocaleString()} solves in session)</small>
                 </td>
               </tr>
@@ -887,7 +891,7 @@ export function createSessionLogView({
         html += `<tr><td colspan="${showCbCol ? 18 : 17}" class="empty-stats" style="text-align: center; padding: 20px;">No solves match filter "${escapeHtml(sessionLogFilter)}".</td></tr>`;
       } else {
         pageRows.forEach(({ s: sv, num, origIdx }) => {
-          const cfop = ensureSolveCfop(sv);
+          const cfop = ensureSolveCfop(sv, metricOpts);
           const sp = cfop?.splits || {};
           const ollCase = cfop?.ollCase;
           const pllCase = cfop?.pllCase;
@@ -973,33 +977,13 @@ export function createSessionLogView({
                 <td>${formatCfopSplitMs(pageAvg.trimMean?.pll)}</td>
                 <td>${formatCfopSplitMs(pageAvg.trimMean?.putdownMs)}</td>
                 <td>${fmtPauseSummary(pageAvg.trimMean?.pauseCount, pageAvg.trimMean?.pauseMs)}</td>
-                <td colspan="2"><small class="cfop-sub-meta">Page TrimMean 10%</small></td>
-              </tr>
-              <tr class="cfop-tfoot-page-avg">
-                ${showCbCol ? "<td></td>" : ""}
-                <th scope="row">Mean</th>
-                <td><div class="cfop-cell-stack"><strong>${pageAvg.totalMs != null ? formatSolveTime(pageAvg.totalMs) : "-"}</strong><small class="cfop-sub-meta">Page (${pageSolves.length})</small></div></td>
-                <td><strong>${formatCfopSplitMs(pageAvg.cubeMs)}</strong></td>
-                <td>${formatCfopSplitMs(pageAvg.inspectionMs)}</td>
-                <td>${formatCfopSplitMs(pageAvg.pickupMs)}</td>
-                <td>${formatCfopSplitMs(pageAvg.cross)}</td>
-                <td>${formatCfopSplitMs(pageAvg.f2l1)}</td>
-                <td>${formatCfopSplitMs(pageAvg.f2l2)}</td>
-                <td>${formatCfopSplitMs(pageAvg.f2l3)}</td>
-                <td>${formatCfopSplitMs(pageAvg.f2l4)}</td>
-                <td><strong>${formatCfopSplitMs(pageAvg.f2lTotal)}</strong></td>
-                <td>${formatCfopSplitMs(pageAvg.oll)}</td>
-                <td>${formatCfopSplitMs(pageAvg.pll)}</td>
-                <td>${formatCfopSplitMs(pageAvg.putdownMs)}</td>
-                <td>${fmtPauseSummary(pageAvg.avgPauseCount, pageAvg.avgPauseMs)}</td>
-                <td colspan="2"><small class="cfop-sub-meta">Page Mean</small></td>
+                <td colspan="2"><small class="cfop-sub-meta">Page Trim 10%</small></td>
               </tr>
               <tr class="cfop-tfoot-session-avg">
                 <th scope="row">All</th>
                 <td colspan="${showCbCol ? 17 : 16}">
                   <strong>Median:</strong> ${sessionAvg.median?.totalMs != null ? formatSolveTime(sessionAvg.median.totalMs) : "-"} &bull;
-                  <strong>TrimMean (10%):</strong> ${sessionAvg.trimMean?.totalMs != null ? formatSolveTime(sessionAvg.trimMean.totalMs) : "-"} &bull;
-                  <strong>Mean:</strong> ${sessionAvg.totalMs != null ? formatSolveTime(sessionAvg.totalMs) : "-"}
+                  <strong>Trim 10%:</strong> ${sessionAvg.trimMean?.totalMs != null ? formatSolveTime(sessionAvg.trimMean.totalMs) : "-"}
                   <small class="cfop-sub-meta">(${count} solves in session)</small>
                 </td>
               </tr>
@@ -1017,7 +1001,8 @@ export function createSessionLogView({
           caseTags: s.caseTags || {},
           llAnalyticsMode: s.llAnalyticsMode || "full",
           ollMode: s.ollMode || s.llAnalyticsMode || "full",
-          pllMode: s.pllMode || s.llAnalyticsMode || "full"
+          pllMode: s.pllMode || s.llAnalyticsMode || "full",
+          ...metricOpts
         });
       }
     } else if (is2x2Puzzle && !isAdvanced) {
@@ -1106,7 +1091,7 @@ export function createSessionLogView({
                 <th scope="row">All</th>
                 <td colspan="${showCbCol ? 5 : 4}">
                   <strong>Median:</strong> ${sessionAvg.median?.totalMs != null ? formatSolveTime(sessionAvg.median.totalMs) : "-"} &bull;
-                  <strong>Mean:</strong> ${sessionAvg.totalMs != null ? formatSolveTime(sessionAvg.totalMs) : "-"}
+                  <strong>Trim 10%:</strong> ${sessionAvg.trimMean?.totalMs != null ? formatSolveTime(sessionAvg.trimMean.totalMs) : "-"}
                   <small class="cfop-sub-meta">(${count.toLocaleString()} solves in session)</small>
                 </td>
               </tr>
@@ -1207,27 +1192,13 @@ export function createSessionLogView({
                 <td>${formatCfopSplitMs(pickLlVal(pageAvg.trimMean))}</td>
                 <td>${formatCfopSplitMs(pageAvg.trimMean?.putdownMs)}</td>
                 <td>${fmtPauseSummary(pageAvg.trimMean?.pauseCount, pageAvg.trimMean?.pauseMs)}</td>
-                <td colspan="2"><small class="cfop-sub-meta">Page TrimMean 10%</small></td>
-              </tr>
-              <tr class="cfop-tfoot-page-avg">
-                ${showCbCol ? "<td></td>" : ""}
-                <th scope="row">Mean</th>
-                <td><div class="cfop-cell-stack"><strong>${pageAvg.totalMs != null ? formatSolveTime(pageAvg.totalMs) : "-"}</strong><small class="cfop-sub-meta">Page (${pageSolves.length})</small></div></td>
-                <td><strong>${formatCfopSplitMs(pageAvg.cubeMs)}</strong></td>
-                <td>${formatCfopSplitMs(pageAvg.inspectionMs)}</td>
-                <td>${formatCfopSplitMs(pageAvg.pickupMs)}</td>
-                <td>${formatCfopSplitMs(pickLayerVal(pageAvg))}${pageAvg.layerMoves != null ? ` <small class="cfop-sub-meta">(${pageAvg.layerMoves}m)</small>` : ""}</td>
-                <td>${formatCfopSplitMs(pickLlVal(pageAvg))}${pageAvg.cllMoves != null ? ` <small class="cfop-sub-meta">(${pageAvg.cllMoves}m)</small>` : ""}</td>
-                <td>${formatCfopSplitMs(pageAvg.putdownMs)}</td>
-                <td>${fmtPauseSummary(pageAvg.avgPauseCount, pageAvg.avgPauseMs)}</td>
-                <td colspan="2"><small class="cfop-sub-meta">Page Mean</small></td>
+                <td colspan="2"><small class="cfop-sub-meta">Page Trim 10%</small></td>
               </tr>
               <tr class="cfop-tfoot-session-avg">
                 <th scope="row">All</th>
                 <td colspan="${showCbCol ? 11 : 10}">
                   <strong>Median:</strong> ${sessionAvg.median?.totalMs != null ? formatSolveTime(sessionAvg.median.totalMs) : "-"} &bull;
-                  <strong>TrimMean (10%):</strong> ${sessionAvg.trimMean?.totalMs != null ? formatSolveTime(sessionAvg.trimMean.totalMs) : "-"} &bull;
-                  <strong>Mean:</strong> ${sessionAvg.totalMs != null ? formatSolveTime(sessionAvg.totalMs) : "-"}
+                  <strong>Trim 10%:</strong> ${sessionAvg.trimMean?.totalMs != null ? formatSolveTime(sessionAvg.trimMean.totalMs) : "-"}
                   <small class="cfop-sub-meta">(${count} solves in session)</small>
                 </td>
               </tr>
@@ -1237,11 +1208,18 @@ export function createSessionLogView({
         </div>
       </div>
       `;
+      html += renderFirstLayerBreakdownHtml(displaySolves, {
+        isOpen: s.firstLayerStatsOpen !== false,
+        twoByTwoMethod,
+        layerTargetFaces: s.layerTargetFaces,
+        ...metricOpts
+      });
       html += renderCllCasesBreakdownHtml(displaySolves, {
         cllOpen: s.ollCasesStatsOpen,
         sortStateByTrack: ollPllBreakdownSort,
         caseTags: s.caseTags || {},
-        twoByTwoMethod
+        twoByTwoMethod,
+        ...metricOpts
       });
     } else if (!isAdvanced) {
       html += `
@@ -1292,7 +1270,7 @@ export function createSessionLogView({
                 <th scope="row">Page</th>
                 <td colspan="4">
                   <strong>Median:</strong> ${pageAvg.median?.totalMs != null ? formatSolveTime(pageAvg.median.totalMs) : "-"} &bull;
-                  <strong>Mean:</strong> ${pageAvg.totalMs != null ? formatSolveTime(pageAvg.totalMs) : "-"}
+                  <strong>Trim 10%:</strong> ${pageAvg.trimMean?.totalMs != null ? formatSolveTime(pageAvg.trimMean.totalMs) : "-"}
                   <small class="cfop-sub-meta">(${pageSolves.length} solves on page)</small>
                 </td>
               </tr>
@@ -1314,7 +1292,7 @@ export function createSessionLogView({
                 <th scope="row">All</th>
                 <td colspan="4">
                   <strong>Median:</strong> ${sessionAvg.median?.totalMs != null ? formatSolveTime(sessionAvg.median.totalMs) : "-"} &bull;
-                  <strong>Mean:</strong> ${sessionAvg.totalMs != null ? formatSolveTime(sessionAvg.totalMs) : "-"}
+                  <strong>Trim 10%:</strong> ${sessionAvg.trimMean?.totalMs != null ? formatSolveTime(sessionAvg.trimMean.totalMs) : "-"}
                   <small class="cfop-sub-meta">(${count.toLocaleString()} solves in session)</small>
                 </td>
               </tr>
@@ -1384,8 +1362,7 @@ export function createSessionLogView({
                 <th scope="row">Page</th>
                 <td colspan="9">
                   <strong>Median:</strong> ${pageAvg.median?.totalMs != null ? formatSolveTime(pageAvg.median.totalMs) : "-"} &bull;
-                  <strong>TrimMean (10%):</strong> ${pageAvg.trimMean?.totalMs != null ? formatSolveTime(pageAvg.trimMean.totalMs) : "-"} &bull;
-                  <strong>Mean:</strong> ${pageAvg.totalMs != null ? formatSolveTime(pageAvg.totalMs) : "-"}
+                  <strong>Trim 10%:</strong> ${pageAvg.trimMean?.totalMs != null ? formatSolveTime(pageAvg.trimMean.totalMs) : "-"}
                   <small class="cfop-sub-meta">(${pageSolves.length} solves on page)</small>
                 </td>
               </tr>
@@ -1407,8 +1384,7 @@ export function createSessionLogView({
                 <th scope="row">All</th>
                 <td colspan="9">
                   <strong>Median:</strong> ${sessionAvg.median?.totalMs != null ? formatSolveTime(sessionAvg.median.totalMs) : "-"} &bull;
-                  <strong>TrimMean (10%):</strong> ${sessionAvg.trimMean?.totalMs != null ? formatSolveTime(sessionAvg.trimMean.totalMs) : "-"} &bull;
-                  <strong>Mean:</strong> ${sessionAvg.totalMs != null ? formatSolveTime(sessionAvg.totalMs) : "-"}
+                  <strong>Trim 10%:</strong> ${sessionAvg.trimMean?.totalMs != null ? formatSolveTime(sessionAvg.trimMean.totalMs) : "-"}
                   <small class="cfop-sub-meta">(${count} solves in session)</small>
                 </td>
               </tr>
@@ -1518,6 +1494,7 @@ export function createSessionLogView({
         else if (key === "cfopSummary") nextOpen = s.cfopSummaryOpen = !s.cfopSummaryOpen;
         else if (key === "ollCases") nextOpen = s.ollCasesStatsOpen = !s.ollCasesStatsOpen;
         else if (key === "pllCases") nextOpen = s.pllCasesStatsOpen = !s.pllCasesStatsOpen;
+        else if (key === "firstLayerBreakdown") nextOpen = s.firstLayerStatsOpen = !(s.firstLayerStatsOpen !== false);
         card.classList.toggle("is-collapsed", !nextOpen);
         btn.setAttribute("aria-expanded", String(nextOpen));
         appStore.saveSettings();
@@ -1681,7 +1658,7 @@ export function createSessionLogView({
       if (selectedSolves.length === 0) return;
       const res = is2x2Puzzle
         ? await reanalyzeTwoByTwoSolves(selectedSolves, twoByTwoOpts)
-        : await reanalyzeCfopSolves(selectedSolves);
+        : await reanalyzeCfopSolves(selectedSolves, metricOpts);
       reanalyzeSelectMode = false;
       selectedReanalyzeIndices.clear();
       appStore.saveSessions?.();

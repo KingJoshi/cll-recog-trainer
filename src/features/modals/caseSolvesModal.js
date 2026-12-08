@@ -4,7 +4,7 @@
 import { ensureSolveCfop, mapOllCaseTo2Look, mapPllCaseTo2Look, computeMedian, computeTrimmedMean } from '../../cfopAnalyzer.js';
 import { ensureSolveTwoByTwo } from '../../twoByTwoAnalyzer.js';
 import { getCachedCaseSvg } from '../../caseVisualizer.js';
-import { getSolveTime } from '../../services/solveStats.js';
+import { getSolveTime, countMovesForMetric, computeMedianFloat, computeTrimmedMeanFloat, sanitizeTurnMetric, sanitizeDoubleTurnDelayMs } from '../../services/solveStats.js';
 import { resolveDrillableCaseId } from '../../services/weakCasesService.js';
 import { escapeHtml, formatCfopSplitMs, formatSolveDate, formatSolveTime } from '../../services/htmlUtils.js';
 
@@ -61,7 +61,9 @@ export function collectCaseSolves({
   twoByTwoMethod = "cll",
   layerTargetFaces = null,
   ollMode = "full",
-  pllMode = "full"
+  pllMode = "full",
+  turnMetric = undefined,
+  doubleTurnDelayMs = undefined
 } = {}) {
   if (!caseId) return [];
   const normalized = Array.isArray(solveEntries)
@@ -69,7 +71,11 @@ export function collectCaseSolves({
     : (Array.isArray(solves) ? solves.map((solve, idx) => ({ solve, solveNum: idx + 1 })) : []);
 
   const is222 = puzzleId === "222";
-  const twoOpts = { twoByTwoMethod, layerTargetFaces };
+  const metricOpts = {
+    turnMetric: sanitizeTurnMetric(turnMetric),
+    doubleTurnDelayMs: sanitizeDoubleTurnDelayMs(doubleTurnDelayMs)
+  };
+  const twoOpts = { twoByTwoMethod, layerTargetFaces, ...metricOpts };
   const matches = [];
 
   for (const item of normalized) {
@@ -117,11 +123,14 @@ export function collectCaseSolves({
         }
       }
       if (sv.id === caseId && (!sv.track || sv.track === trackId)) {
+        const mvCount = Array.isArray(sv.moves) && sv.moves.length
+          ? countMovesForMetric(sv.moves, metricOpts)
+          : (sv.moveCount ?? null);
         matches.push(buildEntry({
           solve: sv,
           solveNum,
           ms: getSolveTime(sv),
-          moveCount: sv.moveCount ?? (Array.isArray(sv.moves) && sv.moves.length ? sv.moves.length : null),
+          moveCount: mvCount,
           tps: sv.tps,
           pauseCount: two?.pauses?.totalCount || 0,
           pauseMs: two?.pauses?.totalMs || 0,
@@ -131,7 +140,7 @@ export function collectCaseSolves({
       continue;
     }
 
-    const cfop = ensureSolveCfop(sv);
+    const cfop = ensureSolveCfop(sv, metricOpts);
     if (trackId === "oll" && cfop?.ollCase?.id) {
       const effective = (ollMode === "2look" || caseId.startsWith("2look-oll-"))
         ? mapOllCaseTo2Look(cfop.ollCase)
@@ -177,11 +186,14 @@ export function collectCaseSolves({
     }
 
     if (sv.id === caseId && (!sv.track || sv.track === trackId)) {
+      const mvCount = Array.isArray(sv.moves) && sv.moves.length
+        ? countMovesForMetric(sv.moves, metricOpts)
+        : (sv.moveCount ?? null);
       matches.push(buildEntry({
         solve: sv,
         solveNum,
         ms: getSolveTime(sv),
-        moveCount: sv.moveCount ?? (Array.isArray(sv.moves) && sv.moves.length ? sv.moves.length : null),
+        moveCount: mvCount,
         tps: sv.tps,
         pauseCount: cfop?.pauses?.totalCount || 0,
         pauseMs: cfop?.pauses?.totalMs || 0,
@@ -299,7 +311,7 @@ function formatBinTickSec(ms) {
   return `${sec.toFixed(2)}s`;
 }
 
-export function renderCaseSolvesHistogramHtml(times = [], { medianMs = null, trimMeanMs = null } = {}) {
+export function renderCaseSolvesHistogramHtml(times = [], { medianMs = null, trimMeanMs = null, title = "Time Distribution" } = {}) {
   const hist = buildCaseHistogramData(times, { medianMs, trimMeanMs });
   if (!hist) return "";
 
@@ -359,7 +371,7 @@ export function renderCaseSolvesHistogramHtml(times = [], { medianMs = null, tri
   return `
     <div class="stats-chart-card case-solves-hist-card">
       <div class="stats-chart-head">
-        <span class="stats-chart-title">Time Distribution <small class="cfop-sub-meta">(${totalCount} solves)</small></span>
+        <span class="stats-chart-title">${escapeHtml(title)} <small class="cfop-sub-meta">(${totalCount} solves)</small></span>
         <span class="stats-chart-legend">
           ${med != null ? `<span class="chart-leg-item"><i class="chart-swatch swatch-median"></i>Median ${escapeHtml(formatCfopSplitMs(med))}</span>` : ""}
           ${trim != null ? `<span class="chart-leg-item"><i class="chart-swatch swatch-trim"></i>Trim 10% ${escapeHtml(formatCfopSplitMs(trim))}</span>` : ""}
@@ -414,20 +426,19 @@ export function renderCaseSolvesModalBodyHtml({
   const worstMs = totals.length ? Math.max(...totals) : null;
   const medianMs = computeMedian(totals);
   const trimMeanMs = computeTrimmedMean(totals, 0.10);
-  const meanMs = totals.length ? Math.round(meanOf(totals)) : null;
   const medianRecogMs = computeMedian(recogs);
-  const avgRecogMs = recogs.length ? Math.round(meanOf(recogs)) : null;
+  const trimRecogMs = computeTrimmedMean(recogs, 0.10);
   const medianExecMs = computeMedian(execs);
-  const avgExecMs = execs.length ? Math.round(meanOf(execs)) : null;
-  const medianMoves = computeMedian(movesList);
-  const avgMoves = movesList.length ? Number(meanOf(movesList).toFixed(1)) : null;
-  const avgPauseCount = pauseCounts.length ? Number(meanOf(pauseCounts).toFixed(1)) : 0;
-  const avgPauseMs = pauseMsList.length ? Math.round(meanOf(pauseMsList)) : 0;
+  const trimExecMs = computeTrimmedMean(execs, 0.10);
+  const medianMoves = computeMedianFloat(movesList, 1);
+  const trimMoves = computeTrimmedMeanFloat(movesList, 1, 0.10);
+  const medianPauseCount = computeMedianFloat(pauseCounts, 1) ?? 0;
+  const trimPauseCount = computeTrimmedMeanFloat(pauseCounts, 1, 0.10) ?? 0;
+  const medianPauseMs = computeMedian(pauseMsList) ?? 0;
+  const trimPauseMs = computeTrimmedMean(pauseMsList, 0.10) ?? 0;
 
-  const shareRecogBase = medianRecogMs ?? avgRecogMs;
-  const shareTotalBase = medianMs ?? meanMs;
-  const recogShare = (shareRecogBase != null && shareTotalBase > 0) ? Math.round((shareRecogBase / shareTotalBase) * 100) : null;
-  const execShare = (medianExecMs != null || avgExecMs != null) && shareTotalBase > 0 ? Math.max(0, 100 - (recogShare ?? 0)) : null;
+  const recogShare = (medianRecogMs != null && medianMs > 0) ? Math.round((medianRecogMs / medianMs) * 100) : null;
+  const execShare = (medianExecMs != null && medianMs > 0) ? Math.max(0, 100 - (recogShare ?? 0)) : null;
 
   const kpi = (label, valHtml, sub = "") => `
     <div class="solve-phase-cell">
@@ -440,12 +451,12 @@ export function renderCaseSolvesModalBodyHtml({
     <div class="case-solves-summary-grid">
       ${kpi("Best", formatCfopSplitMs(bestMs), "Fastest")}
       ${kpi("Median", formatCfopSplitMs(medianMs), `${entries.length} solve${entries.length === 1 ? "" : "s"}`)}
-      ${kpi("Trim 10%", formatCfopSplitMs(trimMeanMs), meanMs != null ? `Mean ${formatCfopSplitMs(meanMs)}` : "")}
+      ${kpi("Trim 10%", formatCfopSplitMs(trimMeanMs), "Excl. top/bot 10%")}
       ${kpi("Worst", formatCfopSplitMs(worstMs), "Slowest")}
-      ${kpi("Recog (Med)", formatCfopSplitMs(medianRecogMs), avgRecogMs != null ? `Avg Recog ${formatCfopSplitMs(avgRecogMs)}${recogShare != null ? ` · ${recogShare}%` : ""}` : "Avg Recog -")}
-      ${kpi("Exec (Med)", formatCfopSplitMs(medianExecMs), avgExecMs != null ? `Avg Exec ${formatCfopSplitMs(avgExecMs)}${execShare != null ? ` · ${execShare}%` : ""}` : "Avg Exec -")}
-      ${kpi("Avg Moves", avgMoves != null ? String(avgMoves) : "-", medianMoves != null ? `Med ${medianMoves}` : "")}
-      ${kpi("Avg Pauses", `${avgPauseCount}`, avgPauseMs > 0 ? `${formatCfopSplitMs(avgPauseMs)} avg` : "Clean")}
+      ${kpi("Recog (Med)", formatCfopSplitMs(medianRecogMs), trimRecogMs != null ? `Trim ${formatCfopSplitMs(trimRecogMs)}${recogShare != null ? ` · ${recogShare}%` : ""}` : "-")}
+      ${kpi("Exec (Med)", formatCfopSplitMs(medianExecMs), trimExecMs != null ? `Trim ${formatCfopSplitMs(trimExecMs)}${execShare != null ? ` · ${execShare}%` : ""}` : "-")}
+      ${kpi("Moves (Med)", medianMoves != null ? String(medianMoves) : "-", trimMoves != null ? `Trim ${trimMoves}` : "")}
+      ${kpi("Pauses (Med)", `${medianPauseCount}`, medianPauseMs > 0 ? `${formatCfopSplitMs(medianPauseMs)} med` : (trimPauseCount > 0 ? `Trim ${trimPauseCount} (${formatCfopSplitMs(trimPauseMs)})` : "Clean"))}
     </div>
   `;
   const histogramHtml = renderCaseSolvesHistogramHtml(totals, { medianMs, trimMeanMs });
@@ -596,7 +607,9 @@ export function createCaseSolvesModal({
       twoByTwoMethod: s.twoByTwoMethod || "cll",
       layerTargetFaces: s.layerTargetFaces,
       ollMode,
-      pllMode
+      pllMode,
+      turnMetric: s.turnMetric,
+      doubleTurnDelayMs: s.doubleTurnDelayMs
     });
 
     sortState = { col: "solveNum", dir: "desc" };
