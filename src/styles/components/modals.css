@@ -200,10 +200,54 @@
 
 .case-solves-summary-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
     gap: 8px;
     margin-bottom: 12px;
 }
+
+@media (min-width: 640px) {
+    .case-solves-summary-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+.case-solves-hist-card {
+    margin-bottom: 12px;
+}
+
+.case-solves-hist-svg {
+    max-height: 185px;
+}
+
+.chart-hist-bar-outlier {
+    fill: #f59e0b;
+    opacity: 0.85;
+}
+
+.chart-ref-median {
+    stroke: #16a34a;
+    stroke-width: 1.8;
+}
+
+[data-theme="dark"] .chart-ref-median {
+    stroke: #4ade80;
+}
+
+.chart-ref-trim {
+    stroke: #d97706;
+    stroke-width: 1.6;
+    stroke-dasharray: 4 3;
+}
+
+[data-theme="dark"] .chart-ref-trim {
+    stroke: #fbbf24;
+}
+
+.swatch-median { background: #16a34a; }
+[data-theme="dark"] .swatch-median { background: #4ade80; }
+.swatch-trim { background: #d97706; }
+[data-theme="dark"] .swatch-trim { background: #fbbf24; }
+.swatch-outlier { background: #f59e0b; height: 8px; width: 8px; }
 
 .case-solves-pct {
     color: var(--muted, #64748b);

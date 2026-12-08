@@ -1,7 +1,7 @@
 // Case Solves Breakdown Modal: inspect individual solves for a CLL, EG, OLL, PLL, or track case
 // with Recog, Exec, Total time, Moves (TPS), Pauses, and move reconstruction.
 
-import { ensureSolveCfop, mapOllCaseTo2Look, mapPllCaseTo2Look, computeMedian } from '../../cfopAnalyzer.js';
+import { ensureSolveCfop, mapOllCaseTo2Look, mapPllCaseTo2Look, computeMedian, computeTrimmedMean } from '../../cfopAnalyzer.js';
 import { ensureSolveTwoByTwo } from '../../twoByTwoAnalyzer.js';
 import { getCachedCaseSvg } from '../../caseVisualizer.js';
 import { getSolveTime } from '../../services/solveStats.js';
@@ -199,6 +199,183 @@ function meanOf(nums) {
   return nums.reduce((a, b) => a + b, 0) / nums.length;
 }
 
+function percentile(sortedNums, p) {
+  if (!sortedNums.length) return null;
+  if (sortedNums.length === 1) return sortedNums[0];
+  const idx = (sortedNums.length - 1) * p;
+  const lo = Math.floor(idx);
+  const hi = Math.ceil(idx);
+  if (lo === hi) return sortedNums[lo];
+  return sortedNums[lo] + (sortedNums[hi] - sortedNums[lo]) * (idx - lo);
+}
+
+const NICE_BIN_SIZES_MS = [50, 100, 150, 200, 250, 500, 1000, 2000, 5000];
+
+/**
+ * Bin solve durations (ms) into an outlier-aware histogram so an extreme slip/bad solve
+ * is grouped into a dedicated overflow bar without squishing normal solves.
+ */
+export function buildCaseHistogramData(times = [], { medianMs = null, trimMeanMs = null } = {}) {
+  const sorted = (Array.isArray(times) ? times : [])
+    .filter(v => typeof v === "number" && Number.isFinite(v) && v >= 0)
+    .sort((a, b) => a - b);
+  if (sorted.length < 2) return null;
+
+  const minMs = sorted[0];
+  const maxMs = sorted[sorted.length - 1];
+  const med = medianMs != null && Number.isFinite(medianMs) ? medianMs : computeMedian(sorted);
+  const trim = trimMeanMs != null && Number.isFinite(trimMeanMs) ? trimMeanMs : computeTrimmedMean(sorted, 0.10);
+
+  let inRange = sorted;
+  let outliers = [];
+  if (sorted.length >= 4) {
+    const q1 = percentile(sorted, 0.25);
+    const q3 = percentile(sorted, 0.75);
+    const iqr = Math.max(0, q3 - q1);
+    const upperFence = Math.max(q3 + 1.5 * iqr, (med || 0) * 1.75);
+    if (maxMs > upperFence) {
+      const candidateIn = sorted.filter(t => t <= upperFence);
+      const candidateOut = sorted.filter(t => t > upperFence);
+      if (candidateOut.length > 0 && candidateIn.length >= 2) {
+        inRange = candidateIn;
+        outliers = candidateOut;
+      }
+    }
+  }
+
+  const mainMaxMs = inRange[inRange.length - 1];
+  const span = Math.max(0, mainMaxMs - minMs);
+  const targetBins = Math.min(10, Math.max(4, Math.ceil(Math.sqrt(inRange.length) * 1.3)));
+  const rawStep = Math.max(50, span / targetBins);
+  const binSize = NICE_BIN_SIZES_MS.find(step => step >= rawStep)
+    || Math.max(1000, Math.ceil(rawStep / 1000) * 1000);
+
+  const startEdge = Math.floor(minMs / binSize) * binSize;
+  const mainBinCount = Math.max(1, Math.min(12, Math.floor((mainMaxMs - startEdge) / binSize) + 1));
+  const upperEdge = startEdge + mainBinCount * binSize;
+
+  const bins = Array.from({ length: mainBinCount }, (_, idx) => ({
+    lo: startEdge + idx * binSize,
+    hi: startEdge + (idx + 1) * binSize,
+    count: 0,
+    isOutlier: false
+  }));
+
+  for (const t of inRange) {
+    const idx = Math.min(mainBinCount - 1, Math.max(0, Math.floor((t - startEdge) / binSize)));
+    bins[idx].count++;
+  }
+
+  if (outliers.length > 0) {
+    bins.push({
+      lo: upperEdge,
+      hi: maxMs,
+      count: outliers.length,
+      isOutlier: true,
+      minOutlierMs: outliers[0],
+      maxOutlierMs: outliers[outliers.length - 1]
+    });
+  }
+
+  return {
+    bins,
+    mainBinCount,
+    startEdge,
+    upperEdge,
+    binSize,
+    totalCount: sorted.length,
+    outlierCount: outliers.length,
+    medianMs: med,
+    trimMeanMs: trim,
+    minMs,
+    maxMs
+  };
+}
+
+function formatBinTickSec(ms) {
+  const sec = ms / 1000;
+  if (ms % 1000 === 0) return `${sec.toFixed(0)}s`;
+  if (ms % 100 === 0) return `${sec.toFixed(1)}s`;
+  return `${sec.toFixed(2)}s`;
+}
+
+export function renderCaseSolvesHistogramHtml(times = [], { medianMs = null, trimMeanMs = null } = {}) {
+  const hist = buildCaseHistogramData(times, { medianMs, trimMeanMs });
+  if (!hist) return "";
+
+  const { bins, mainBinCount, startEdge, upperEdge, totalCount, outlierCount, medianMs: med, trimMeanMs: trim } = hist;
+  const totalSlots = bins.length;
+  const peak = Math.max(1, ...bins.map(b => b.count));
+
+  const w = 560;
+  const h = 155;
+  const padL = 14;
+  const padR = 14;
+  const padT = 20;
+  const padB = 24;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const slotW = plotW / totalSlots;
+  const barW = Math.max(10, Math.min(48, slotW * 0.72));
+  const mainPlotW = mainBinCount * slotW;
+
+  const xForMs = (ms) => {
+    const span = Math.max(1, upperEdge - startEdge);
+    const ratio = Math.max(0, Math.min(1, (ms - startEdge) / span));
+    return padL + ratio * mainPlotW;
+  };
+
+  const barsHtml = bins.map((b, i) => {
+    const barH = b.count > 0 ? Math.max(3, (b.count / peak) * plotH) : 0;
+    const x = padL + i * slotW + (slotW - barW) / 2;
+    const y = padT + plotH - barH;
+    const cx = x + barW / 2;
+    const pct = Math.round((b.count / totalCount) * 100);
+    const showLabel = b.isOutlier || totalSlots <= 8 || i % 2 === 0 || i === totalSlots - 1;
+    const labelStr = b.isOutlier ? `>${formatBinTickSec(upperEdge)}` : formatBinTickSec(b.lo);
+    const titleTxt = b.isOutlier
+      ? `Outliers (>${formatCfopSplitMs(upperEdge)}, up to ${formatCfopSplitMs(b.maxOutlierMs)}): ${b.count} solve${b.count === 1 ? "" : "s"} (${pct}%)`
+      : `${formatCfopSplitMs(b.lo)}–${formatCfopSplitMs(b.hi)}: ${b.count} solve${b.count === 1 ? "" : "s"} (${pct}%)`;
+    const cls = b.isOutlier ? "chart-hist-bar chart-hist-bar-outlier" : "chart-hist-bar";
+    return `
+      <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" rx="3" class="${cls}">
+        <title>${escapeHtml(titleTxt)}</title>
+      </rect>
+      ${b.count > 0 ? `<text x="${cx.toFixed(1)}" y="${(y - 4).toFixed(1)}" class="chart-hist-count" text-anchor="middle">${b.count}</text>` : ""}
+      ${showLabel ? `<text x="${cx.toFixed(1)}" y="${h - 6}" class="chart-axis-text" text-anchor="middle">${escapeHtml(labelStr)}</text>` : ""}
+    `;
+  }).join("");
+
+  const refLine = (ms, cls, label) => {
+    if (ms == null || !Number.isFinite(ms)) return "";
+    const x = xForMs(ms);
+    return `
+      <line x1="${x.toFixed(1)}" y1="${padT - 3}" x2="${x.toFixed(1)}" y2="${padT + plotH}" class="${cls}">
+        <title>${escapeHtml(`${label}: ${formatCfopSplitMs(ms)}`)}</title>
+      </line>
+    `;
+  };
+
+  return `
+    <div class="stats-chart-card case-solves-hist-card">
+      <div class="stats-chart-head">
+        <span class="stats-chart-title">Time Distribution <small class="cfop-sub-meta">(${totalCount} solves)</small></span>
+        <span class="stats-chart-legend">
+          ${med != null ? `<span class="chart-leg-item"><i class="chart-swatch swatch-median"></i>Median ${escapeHtml(formatCfopSplitMs(med))}</span>` : ""}
+          ${trim != null ? `<span class="chart-leg-item"><i class="chart-swatch swatch-trim"></i>Trim 10% ${escapeHtml(formatCfopSplitMs(trim))}</span>` : ""}
+          ${outlierCount > 0 ? `<span class="chart-leg-item"><i class="chart-swatch swatch-outlier"></i>Outliers (${outlierCount})</span>` : ""}
+        </span>
+      </div>
+      <svg class="stats-chart-svg case-solves-hist-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="Case solve time distribution histogram">
+        <line x1="${padL}" y1="${padT + plotH}" x2="${w - padR}" y2="${padT + plotH}" class="chart-grid-line" />
+        ${barsHtml}
+        ${refLine(trim, "chart-ref-trim", "Trim 10%")}
+        ${refLine(med, "chart-ref-median", "Median")}
+      </svg>
+    </div>
+  `;
+}
+
 export function sortCaseSolveEntries(entries = [], sortState = { col: "solveNum", dir: "desc" }) {
   const col = sortState?.col || "solveNum";
   const dir = sortState?.dir === "asc" ? "asc" : "desc";
@@ -233,16 +410,24 @@ export function renderCaseSolvesModalBodyHtml({
   const pauseCounts = entries.map(e => e.pauseCount).filter(v => Number.isFinite(v));
   const pauseMsList = entries.map(e => e.pauseMs).filter(v => Number.isFinite(v));
 
+  const bestMs = totals.length ? Math.min(...totals) : null;
+  const worstMs = totals.length ? Math.max(...totals) : null;
   const medianMs = computeMedian(totals);
+  const trimMeanMs = computeTrimmedMean(totals, 0.10);
   const meanMs = totals.length ? Math.round(meanOf(totals)) : null;
+  const medianRecogMs = computeMedian(recogs);
   const avgRecogMs = recogs.length ? Math.round(meanOf(recogs)) : null;
+  const medianExecMs = computeMedian(execs);
   const avgExecMs = execs.length ? Math.round(meanOf(execs)) : null;
+  const medianMoves = computeMedian(movesList);
   const avgMoves = movesList.length ? Number(meanOf(movesList).toFixed(1)) : null;
   const avgPauseCount = pauseCounts.length ? Number(meanOf(pauseCounts).toFixed(1)) : 0;
   const avgPauseMs = pauseMsList.length ? Math.round(meanOf(pauseMsList)) : 0;
 
-  const recogShare = (avgRecogMs != null && meanMs > 0) ? Math.round((avgRecogMs / meanMs) * 100) : null;
-  const execShare = (avgExecMs != null && meanMs > 0) ? Math.max(0, 100 - (recogShare ?? 0)) : null;
+  const shareRecogBase = medianRecogMs ?? avgRecogMs;
+  const shareTotalBase = medianMs ?? meanMs;
+  const recogShare = (shareRecogBase != null && shareTotalBase > 0) ? Math.round((shareRecogBase / shareTotalBase) * 100) : null;
+  const execShare = (medianExecMs != null || avgExecMs != null) && shareTotalBase > 0 ? Math.max(0, 100 - (recogShare ?? 0)) : null;
 
   const kpi = (label, valHtml, sub = "") => `
     <div class="solve-phase-cell">
@@ -253,14 +438,17 @@ export function renderCaseSolvesModalBodyHtml({
 
   const summaryHtml = `
     <div class="case-solves-summary-grid">
-      ${kpi("Solves", String(entries.length), medianMs != null ? `Median ${formatCfopSplitMs(medianMs)}` : "")}
-      ${kpi("Mean", formatCfopSplitMs(meanMs), totals.length ? `Best ${formatCfopSplitMs(Math.min(...totals))}` : "")}
-      ${kpi("Avg Recog", formatCfopSplitMs(avgRecogMs), recogShare != null ? `${recogShare}% of case` : "")}
-      ${kpi("Avg Exec", formatCfopSplitMs(avgExecMs), execShare != null ? `${execShare}% of case` : "")}
-      ${kpi("Avg Moves", avgMoves != null ? String(avgMoves) : "-", "")}
+      ${kpi("Best", formatCfopSplitMs(bestMs), "Fastest")}
+      ${kpi("Median", formatCfopSplitMs(medianMs), `${entries.length} solve${entries.length === 1 ? "" : "s"}`)}
+      ${kpi("Trim 10%", formatCfopSplitMs(trimMeanMs), meanMs != null ? `Mean ${formatCfopSplitMs(meanMs)}` : "")}
+      ${kpi("Worst", formatCfopSplitMs(worstMs), "Slowest")}
+      ${kpi("Recog (Med)", formatCfopSplitMs(medianRecogMs), avgRecogMs != null ? `Avg Recog ${formatCfopSplitMs(avgRecogMs)}${recogShare != null ? ` · ${recogShare}%` : ""}` : "Avg Recog -")}
+      ${kpi("Exec (Med)", formatCfopSplitMs(medianExecMs), avgExecMs != null ? `Avg Exec ${formatCfopSplitMs(avgExecMs)}${execShare != null ? ` · ${execShare}%` : ""}` : "Avg Exec -")}
+      ${kpi("Avg Moves", avgMoves != null ? String(avgMoves) : "-", medianMoves != null ? `Med ${medianMoves}` : "")}
       ${kpi("Avg Pauses", `${avgPauseCount}`, avgPauseMs > 0 ? `${formatCfopSplitMs(avgPauseMs)} avg` : "Clean")}
     </div>
   `;
+  const histogramHtml = renderCaseSolvesHistogramHtml(totals, { medianMs, trimMeanMs });
 
   const rowsHtml = sorted.map((entry, idx) => {
     const shareRecog = (entry.recogMs != null && entry.ms > 0)
@@ -309,6 +497,7 @@ export function renderCaseSolvesModalBodyHtml({
 
   return `
     ${summaryHtml}
+    ${histogramHtml}
     <div class="cfop-table-scroll">
       <table class="cfop-step-breakdown-table case-solves-table">
         <thead>
