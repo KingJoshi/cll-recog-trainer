@@ -89,12 +89,13 @@ function createMockDocument() {
   const listEl = createMockElement('div', 'quickTogglesList');
   const reflectionBtn = createMockElement('button', 'quickToggleReflectionBtn');
   const cubeBtn = createMockElement('button', 'quickToggleCubeBtn');
+  const inspectionBtn = createMockElement('button', 'quickToggleInspectionBtn');
   const solutionsBtn = createMockElement('button', 'quickToggleSolutionsBtn');
   const statsBtn = createMockElement('button', 'quickToggleStatsBtn');
   const crossWidget = createMockElement('details', 'crossSolutionsWidget');
   const layerWidget = createMockElement('details', 'layerSolutionsWidget');
 
-  for (const el of [dock, collapseBtn, listEl, reflectionBtn, cubeBtn, solutionsBtn, statsBtn, crossWidget, layerWidget]) {
+  for (const el of [dock, collapseBtn, listEl, reflectionBtn, cubeBtn, inspectionBtn, solutionsBtn, statsBtn, crossWidget, layerWidget]) {
     byId.set(el.id, el);
   }
 
@@ -124,6 +125,7 @@ test('computeQuickTogglesViewState adapts cleanly across puzzles, modes, and foc
     mode: 'solve',
     showReflection: true,
     solveShowCube: true,
+    solveInspection: true,
     showCrossSolutionsWidget: false,
     statsDisplayMode: 'basic',
     statsPanelVisibility: 'hidden',
@@ -139,6 +141,10 @@ test('computeQuickTogglesViewState adapts cleanly across puzzles, modes, and foc
     { vis: s333Solve.cube.visible, act: s333Solve.cube.active },
     { vis: true, act: true }
   );
+  assert.deepEqual(
+    { vis: s333Solve.inspection.visible, act: s333Solve.inspection.active },
+    { vis: true, act: true }
+  );
   assert.equal(s333Solve.solutions.visible, true);
   assert.equal(s333Solve.solutions.kind, 'cross');
   assert.equal(s333Solve.solutions.label, 'Cross Solutions');
@@ -151,6 +157,7 @@ test('computeQuickTogglesViewState adapts cleanly across puzzles, modes, and foc
     mode: 'solve',
     showReflection: false,
     solveShowCube: false,
+    solveInspection: false,
     showCrossSolutionsWidget: true,
     statsDisplayMode: 'advanced',
     statsPanelVisibility: 'solve-only',
@@ -158,6 +165,8 @@ test('computeQuickTogglesViewState adapts cleanly across puzzles, modes, and foc
   });
   assert.equal(s333OhSolve.reflection.active, false);
   assert.equal(s333OhSolve.cube.active, false);
+  assert.equal(s333OhSolve.inspection.visible, true);
+  assert.equal(s333OhSolve.inspection.active, false);
   assert.equal(s333OhSolve.solutions.kind, 'cross');
   assert.equal(s333OhSolve.solutions.active, true);
   assert.equal(s333OhSolve.stats.active, true);
@@ -167,12 +176,15 @@ test('computeQuickTogglesViewState adapts cleanly across puzzles, modes, and foc
     mode: 'practice',
     trainSubMode: 'timed-drill',
     solveTarget: 'face',
+    solveInspection: true,
     showLayerSolutionsWidget: true,
     statsDisplayMode: 'basic',
     statsPanelVisibility: 'always',
     showStatsPanel: true
   });
   assert.equal(s222Face.cube.visible, true);
+  assert.equal(s222Face.inspection.visible, true);
+  assert.equal(s222Face.inspection.active, true);
   assert.equal(s222Face.solutions.visible, true);
   assert.equal(s222Face.solutions.kind, 'layer');
   assert.equal(s222Face.solutions.label, '1st Face Solutions');
@@ -183,42 +195,50 @@ test('computeQuickTogglesViewState adapts cleanly across puzzles, modes, and foc
     mode: 'practice',
     trainSubMode: 'timed-drill',
     solveTarget: 'timer-drill',
+    solveInspection: true,
     showLayerSolutionsWidget: true
   });
+  assert.equal(s222TimerDrill.inspection.visible, true);
   assert.equal(s222TimerDrill.solutions.visible, false);
 
   const s444Recog = computeQuickTogglesViewState({
     currentPuzzle: '444',
     mode: 'practice',
     trainSubMode: 'recog',
+    solveInspection: true,
     statsDisplayMode: 'basic',
     statsPanelVisibility: 'solve-only',
     showStatsPanel: true
   });
   assert.equal(s444Recog.reflection.visible, true);
   assert.equal(s444Recog.cube.visible, false);
+  assert.equal(s444Recog.inspection.visible, false);
   assert.equal(s444Recog.solutions.visible, false);
   assert.equal(s444Recog.stats.active, false);
 
   const s555Sim = computeQuickTogglesViewState({
     currentPuzzle: '555',
     mode: 'practice',
-    trainSubMode: 'simulate'
+    trainSubMode: 'simulate',
+    solveInspection: true
   });
   assert.equal(s555Sim.reflection.visible, true);
   assert.equal(s555Sim.cube.visible, false);
+  assert.equal(s555Sim.inspection.visible, false);
   assert.equal(s555Sim.solutions.visible, false);
 
   const sStudy = computeQuickTogglesViewState({
     currentPuzzle: '333',
     mode: 'study',
     focusMode: true,
+    solveInspection: true,
     statsDisplayMode: 'basic',
     statsPanelVisibility: 'always',
     showStatsPanel: true
   });
   assert.equal(sStudy.dockHidden, false);
   assert.equal(sStudy.cube.visible, false);
+  assert.equal(sStudy.inspection.visible, false);
   assert.equal(sStudy.solutions.visible, false);
   assert.equal(sStudy.stats.active, true);
 
@@ -234,10 +254,13 @@ test('computeQuickTogglesViewState adapts cleanly across puzzles, modes, and foc
     const custom = store.addCustomEvent({ name: 'Relay', scrambleType: 'none' });
     const sCustom = computeQuickTogglesViewState({
       currentPuzzle: custom.id,
-      mode: 'solve'
+      mode: 'solve',
+      solveInspection: true
     });
     assert.equal(sCustom.reflection.visible, false);
     assert.equal(sCustom.cube.visible, false);
+    assert.equal(sCustom.inspection.visible, true);
+    assert.equal(sCustom.inspection.active, true);
     assert.equal(sCustom.solutions.visible, false);
     assert.equal(sCustom.stats.visible, true);
   } finally {
@@ -280,7 +303,7 @@ test('AppStore.setShowReflection persists showReflection and notifies subscriber
   }
 });
 
-test('createQuickTogglesController toggles all 4 options, persists collapse state, and syncs on external AppStore updates', () => {
+test('createQuickTogglesController toggles all 5 options, persists collapse state, and syncs on external AppStore updates', () => {
   const prevDoc = globalThis.document;
   const prevStorage = globalThis.localStorage;
   const mem = createMemoryStorage();
@@ -319,16 +342,20 @@ test('createQuickTogglesController toggles all 4 options, persists collapse stat
 
     const reflBtn = mockDoc.getElementById('quickToggleReflectionBtn');
     const cubeBtn = mockDoc.getElementById('quickToggleCubeBtn');
+    const inspectionBtn = mockDoc.getElementById('quickToggleInspectionBtn');
     const solBtn = mockDoc.getElementById('quickToggleSolutionsBtn');
     const statsBtn = mockDoc.getElementById('quickToggleStatsBtn');
     const collapseBtn = mockDoc.getElementById('quickTogglesCollapseBtn');
     const dock = mockDoc.getElementById('quickTogglesDock');
     const listEl = mockDoc.getElementById('quickTogglesList');
 
-    // Initial state for clean new user: reflections ON, 3D cube ON, solutions OFF, stats OFF
+    // Initial state for clean new user: reflections ON, 3D cube ON, 15s inspection ON, solutions OFF, stats OFF
     assert.equal(reflBtn.getAttribute('aria-pressed'), 'true');
     assert.equal(reflBtn.classList.contains('is-active'), true);
     assert.equal(cubeBtn.getAttribute('aria-pressed'), 'true');
+    assert.equal(inspectionBtn.hidden, false);
+    assert.equal(inspectionBtn.getAttribute('aria-pressed'), 'true');
+    assert.equal(inspectionBtn.classList.contains('is-active'), true);
     assert.equal(solBtn.getAttribute('aria-pressed'), 'false');
     assert.equal(statsBtn.getAttribute('aria-pressed'), 'false');
 
@@ -343,6 +370,13 @@ test('createQuickTogglesController toggles all 4 options, persists collapse stat
     cubeBtn.dispatchClick();
     assert.equal(store.state.solveShowCube, false);
     assert.equal(cubeBtn.getAttribute('aria-pressed'), 'false');
+
+    // 3. Toggle 15s Inspection OFF
+    inspectionBtn.dispatchClick();
+    assert.equal(store.state.solveInspection, false);
+    assert.equal(inspectionBtn.getAttribute('aria-pressed'), 'false');
+    assert.equal(inspectionBtn.classList.contains('is-active'), false);
+    assert.equal(inspectionBtn.blurred, true);
 
     // 3. Toggle Cross Solutions ON (3x3) -> opens #crossSolutionsWidget and computes solutions
     solBtn.dispatchClick();
@@ -399,7 +433,10 @@ test('createQuickTogglesController toggles all 4 options, persists collapse stat
     store.setShowReflection(true);
     assert.equal(reflBtn.getAttribute('aria-pressed'), 'true');
     assert.equal(reflBtn.classList.contains('is-active'), true);
-    assert.ok(tooltipHideCalls >= 5);
+    store.setSolveInspection(true);
+    assert.equal(inspectionBtn.getAttribute('aria-pressed'), 'true');
+    assert.equal(inspectionBtn.classList.contains('is-active'), true);
+    assert.ok(tooltipHideCalls >= 6);
 
     ctrl.destroy();
     ctrl2.destroy();
@@ -422,6 +459,7 @@ test('HTML and CSS contain mobile single-row header dropdown, compact single-scr
   assert.ok(html.includes('id="quickTogglesCollapseBtn"'));
   assert.ok(html.includes('id="quickToggleReflectionBtn"'));
   assert.ok(html.includes('id="quickToggleCubeBtn"'));
+  assert.ok(html.includes('id="quickToggleInspectionBtn"'));
   assert.ok(html.includes('id="quickToggleSolutionsBtn"'));
   assert.ok(html.includes('id="quickToggleStatsBtn"'));
 

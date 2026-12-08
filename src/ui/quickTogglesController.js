@@ -1,4 +1,4 @@
-// Floating/fixed Quick Display Toggles side dock (Reflections, 3D Cube, Cross/1st Layer Solutions, Stats & History)
+// Floating/fixed Quick Display Toggles side dock (Reflections, 3D Cube, 15s Inspection, Cross/1st Layer Solutions, Stats & History)
 
 import { PUZZLES } from '../data/algRegistry.js';
 import { isTimerViewMode, isSimulateViewMode } from '../state/appStore.js';
@@ -36,6 +36,15 @@ export function computeQuickTogglesViewState(state = {}) {
     label: '3D Cube',
     tooltip: cubeActive ? '3D Cube: Shown (click to hide)' : '3D Cube: Hidden (click to show)',
     ariaLabel: cubeActive ? 'Hide 3D Cube' : 'Show 3D Cube'
+  };
+
+  const inspectionActive = Boolean(state.solveInspection);
+  const inspection = {
+    visible: isTimer,
+    active: inspectionActive,
+    label: '15s Inspection',
+    tooltip: inspectionActive ? '15s Inspection: On (click to turn off)' : '15s Inspection: Off (click to turn on)',
+    ariaLabel: inspectionActive ? 'Turn off 15s inspection timer' : 'Turn on 15s inspection timer'
   };
 
   const solutionsKind = (puzzle === '333' || puzzle === '333oh')
@@ -83,6 +92,7 @@ export function computeQuickTogglesViewState(state = {}) {
     dockHidden,
     reflection,
     cube,
+    inspection,
     solutions,
     stats
   };
@@ -103,6 +113,7 @@ export function createQuickTogglesController({
   const listEl = typeof document !== 'undefined' ? document.getElementById('quickTogglesList') : null;
   const reflectionBtn = typeof document !== 'undefined' ? document.getElementById('quickToggleReflectionBtn') : null;
   const cubeBtn = typeof document !== 'undefined' ? document.getElementById('quickToggleCubeBtn') : null;
+  const inspectionBtn = typeof document !== 'undefined' ? document.getElementById('quickToggleInspectionBtn') : null;
   const solutionsBtn = typeof document !== 'undefined' ? document.getElementById('quickToggleSolutionsBtn') : null;
   const statsBtn = typeof document !== 'undefined' ? document.getElementById('quickToggleStatsBtn') : null;
 
@@ -152,6 +163,7 @@ export function createQuickTogglesController({
     applyCollapseUI();
     syncButton(reflectionBtn, view.reflection);
     syncButton(cubeBtn, view.cube);
+    syncButton(inspectionBtn, view.inspection);
     syncButton(solutionsBtn, view.solutions);
     syncButton(statsBtn, view.stats);
   }
@@ -186,6 +198,13 @@ export function createQuickTogglesController({
     appStore.setSolveShowCube?.(next);
     showToast(next ? '3D Cube: Shown' : '3D Cube: Hidden', 'info', 1800);
     finishClick(cubeBtn, e);
+  }
+
+  function onInspectionClick(e) {
+    const next = !Boolean(appStore.state.solveInspection);
+    appStore.setSolveInspection?.(next);
+    showToast(next ? '15s Inspection: On' : '15s Inspection: Off', 'info', 1800);
+    finishClick(inspectionBtn, e);
   }
 
   function onSolutionsClick(e) {
@@ -242,6 +261,7 @@ export function createQuickTogglesController({
   collapseBtn?.addEventListener('click', onCollapseClick);
   reflectionBtn?.addEventListener('click', onReflectionClick);
   cubeBtn?.addEventListener('click', onCubeClick);
+  inspectionBtn?.addEventListener('click', onInspectionClick);
   solutionsBtn?.addEventListener('click', onSolutionsClick);
   statsBtn?.addEventListener('click', onStatsClick);
 
@@ -265,6 +285,7 @@ export function createQuickTogglesController({
     collapseBtn?.removeEventListener('click', onCollapseClick);
     reflectionBtn?.removeEventListener('click', onReflectionClick);
     cubeBtn?.removeEventListener('click', onCubeClick);
+    inspectionBtn?.removeEventListener('click', onInspectionClick);
     solutionsBtn?.removeEventListener('click', onSolutionsClick);
     statsBtn?.removeEventListener('click', onStatsClick);
     unsubscribe?.();
