@@ -43,7 +43,8 @@ import {
   getActiveSessionId,
   setActiveSessionId,
   resolveSessionForTarget,
-  splitSessionByTarget
+  splitSessionByTarget,
+  pickMostRecentSession
 } from './sessionStore.js';
 import { isIndexedDbAvailable, requestPersistentStorage } from './indexedDbStore.js';
 
@@ -434,11 +435,18 @@ export class AppStore {
     // Sessions (avoid writing dummy sessions to localStorage when IndexedDB is available)
     const sessions = loadSessions({ persistIfEmpty: !isIndexedDbAvailable() });
     const hasRecordedSolves = sessions.some(s => Array.isArray(s.solves) && s.solves.length > 0);
-    const savedActiveSession = savedSettings.activeSessionId || getActiveSessionId() || sessions[0].id;
-    const activeSessionId = sessions.some(s => s.id === savedActiveSession) ? savedActiveSession : sessions[0].id;
+    const savedActiveSession = savedSettings.activeSessionId || getActiveSessionId() || "";
+    const hasSavedActiveInLoaded = Boolean(savedActiveSession && sessions.some(s => s.id === savedActiveSession));
+    const deferIdbActiveSession = isIndexedDbAvailable() && Boolean(savedActiveSession) && !hasSavedActiveInLoaded;
+    this._pendingActiveSessionId = deferIdbActiveSession ? savedActiveSession : "";
+    const activeSessionId = (hasSavedActiveInLoaded || deferIdbActiveSession)
+      ? savedActiveSession
+      : (pickMostRecentSession(sessions, { puzzle: currentPuzzle })?.id || sessions[0].id);
     const activeSession = sessions.find(s => s.id === activeSessionId) || sessions[0];
 
-    let solveTarget = activeSession.target || savedSettings.solveTarget || "full";
+    let solveTarget = hasSavedActiveInLoaded
+      ? (activeSession.target || savedSettings.solveTarget || "full")
+      : (savedSettings.solveTarget || activeSession.target || "full");
     if (typeof window !== "undefined") {
       const urlParams = new URLSearchParams(window.location.search);
       if (urlParams.has("target")) {
@@ -1486,6 +1494,7 @@ export class AppStore {
     const s = this.state;
     const payload = this.getSettingsPayload();
     const settingsSaved = writeStorageJSON(STORAGE_KEYS.SETTINGS, payload);
+    setActiveSessionId(s.activeSessionId);
     const expSaved = writeStorageJSON(STORAGE_KEYS.EXPERIMENTAL_PREFS, {
       experimentalFeatures: payload.experimentalFeatures,
       experimentalAllEnabled: payload.experimentalAllEnabled,
@@ -1615,10 +1624,11 @@ export class AppStore {
         : this.state.sessions;
 
       const desiredActiveId = savedSettings.activeSessionId || this.state.activeSessionId;
-      const activeSessionId = incomingSessions.some(s => s.id === desiredActiveId)
-        ? desiredActiveId
-        : (incomingSessions.find(s => (s.puzzle || "222") === currentPuzzle)?.id || incomingSessions[0].id);
-      const activeSession = incomingSessions.find(s => s.id === activeSessionId) || incomingSessions[0];
+      const exactActive = incomingSessions.find(sess => sess && sess.id === desiredActiveId) || null;
+      const activeSession = (exactActive && (exactActive.puzzle || "222") === currentPuzzle)
+        ? exactActive
+        : (pickMostRecentSession(incomingSessions, { puzzle: currentPuzzle, target: savedSettings.solveTarget }) || incomingSessions[0]);
+      const activeSessionId = activeSession.id;
 
       const rawSimSpeed = Number(savedSettings.simSpeed);
       const simSpeed = SIM_SPEED_OPTIONS.includes(rawSimSpeed) ? rawSimSpeed : 1;
@@ -1794,6 +1804,12 @@ export class AppStore {
       this._isHydrating = true;
       try {
         const s = this.state;
+        this.lastHydratePrev = {
+          puzzle: s.currentPuzzle,
+          trackId: s.currentTrackId,
+          mode: s.mode,
+          solveTarget: s.solveTarget
+        };
         const nextSessions = this._sessionsModifiedBeforeIdbHydrate
           ? mergeSessionLists(s.sessions, res.sessions)
           : res.sessions;
@@ -1802,9 +1818,16 @@ export class AppStore {
           void saveSessionsToIdb(nextSessions);
         }
 
+        const desiredActiveId = s.activeSessionId || this._pendingActiveSessionId || getActiveSessionId() || "";
+        this._pendingActiveSessionId = "";
+
         s.sessions = nextSessions;
-        const activeSession = nextSessions.find(sess => sess.id === s.activeSessionId) || nextSessions[0];
+        const exactMatch = nextSessions.find(sess => sess && sess.id === desiredActiveId) || null;
+        const activeSession = (exactMatch && (exactMatch.puzzle || "222") === s.currentPuzzle)
+          ? exactMatch
+          : (pickMostRecentSession(nextSessions, { puzzle: s.currentPuzzle, target: s.solveTarget }) || nextSessions[0]);
         s.activeSessionId = activeSession.id;
+        setActiveSessionId(activeSession.id);
         if (activeSession.target) {
           s.solveTarget = activeSession.target;
           if (!isTrackEnabled(s, s.currentPuzzle, s.solveTarget)) {
@@ -1814,6 +1837,9 @@ export class AppStore {
         s.lastSolve = activeSession.solves?.length ? activeSession.solves[activeSession.solves.length - 1] : null;
         s.sessionLogPage = 1;
         this.syncEffectiveSolveOptions();
+        if (activeSession.id !== desiredActiveId) {
+          this.saveSettings();
+        }
       } finally {
         this._isHydrating = false;
       }

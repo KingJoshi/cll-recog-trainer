@@ -2,6 +2,7 @@
 
 import { PUZZLES, getTrack, getDefaultTrack, getSolveTargetsForPuzzle, getSolveTargetInfo, getSolveTargetLabel } from '../data/algRegistry.js';
 import { MODES, VALID_PUZZLES, caseById, isTimerViewMode, isSimulateViewMode, DEFAULT_VISIBLE_EVENTS, isBetaTrack, isBetaPuzzle, isExperimentalEnabled, isTrackEnabled, isPuzzleEnabled } from '../state/appStore.js';
+import { pickMostRecentSession } from '../state/sessionStore.js';
 import { escapeHtml } from '../services/htmlUtils.js';
 import { showToast } from './toastService.js';
 import {
@@ -814,14 +815,15 @@ export function createNavController({
       appStore.saveSessions();
     }
     if (s.mode === "solve") {
-      const fullSess = matchingSessions.find(sess => (sess.target || "full") === "full");
+      const fullPool = matchingSessions.filter(sess => (sess.target || "full") === "full");
+      const fullSess = pickMostRecentSession(fullPool);
       if (fullSess) {
         s.activeSessionId = fullSess.id;
       } else {
         appStore.selectOrCreateSessionForTarget("full");
       }
     } else {
-      s.activeSessionId = matchingSessions[0].id;
+      s.activeSessionId = pickMostRecentSession(matchingSessions, { puzzle: s.currentPuzzle })?.id || matchingSessions[0].id;
     }
     const activeSess = appStore.getActiveSession();
     s.lastSolve = activeSess.solves?.length ? activeSess.solves[activeSess.solves.length - 1] : null;

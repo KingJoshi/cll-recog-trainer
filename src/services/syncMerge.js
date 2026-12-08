@@ -986,6 +986,30 @@ function extractComparablePayload(snapshot) {
   };
 }
 
+function getMergedSessionLastUsedAt(sess) {
+  if (!sess || typeof sess !== "object") return 0;
+  let maxTs = Math.max(Number(sess.lastUsedAt || 0), Number(sess.updatedAt || 0));
+  if (Array.isArray(sess.solves)) {
+    for (const sv of sess.solves) {
+      const t = Number(sv?.at || 0);
+      if (Number.isFinite(t) && t > maxTs) maxTs = t;
+    }
+  }
+  return Number.isFinite(maxTs) ? maxTs : 0;
+}
+
+function pickMostRecentMergedSession(sessions = [], puzzle = "222") {
+  const list = (Array.isArray(sessions) ? sessions : []).filter(Boolean);
+  if (list.length === 0) return null;
+  const byPuzzle = puzzle ? list.filter(s => (s.puzzle || "222") === puzzle) : [];
+  const pool = byPuzzle.length > 0 ? byPuzzle : list;
+  return [...pool].sort((a, b) => {
+    const diff = getMergedSessionLastUsedAt(b) - getMergedSessionLastUsedAt(a);
+    if (diff !== 0) return diff;
+    return (b.solves?.length || 0) - (a.solves?.length || 0);
+  })[0];
+}
+
 export function mergeSyncPayloads(local, remote, base = null, now = Date.now(), options = {}) {
   const localEmpty = isSnapshotEmpty(local);
   const remoteEmpty = isSnapshotEmpty(remote);
@@ -1033,8 +1057,7 @@ export function mergeSyncPayloads(local, remote, base = null, now = Date.now(), 
   // Ensure activeSessionId resolves to an existing session in mergedSessions
   const validSessionIds = new Set(mergedSessions.map(s => s.id));
   if (!mergedSettings.activeSessionId || !validSessionIds.has(mergedSettings.activeSessionId)) {
-    const puzzleMatch = mergedSessions.find(s => (s.puzzle || "222") === (mergedSettings.currentPuzzle || "222"));
-    const fallbackSession = puzzleMatch || mergedSessions[0];
+    const fallbackSession = pickMostRecentMergedSession(mergedSessions, mergedSettings.currentPuzzle || "222") || mergedSessions[0];
     mergedSettings.activeSessionId = fallbackSession.id;
     mergedSettings.solveTarget = fallbackSession.target || "full";
     if (mergedSettings.allowSessionOverrides === true) {

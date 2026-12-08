@@ -4,12 +4,16 @@ import { AppStore } from '../src/state/appStore.js';
 import { resetIndexedDbCache, idbGet, idbSet } from '../src/state/indexedDbStore.js';
 import {
   SESSIONS_STORAGE_KEY,
+  ACTIVE_SESSION_STORAGE_KEY,
   LEGACY_SOLVES_KEY,
   LEGACY_LAYER_SOLVES_KEY,
   LEGACY_SESSION_STORAGE_KEYS,
   loadAndMigrateSessionsFromIdb,
-  mergeSessionLists
+  mergeSessionLists,
+  pickMostRecentSession,
+  resolveSessionForTarget
 } from '../src/state/sessionStore.js';
+import { mergeSyncPayloads } from '../src/services/syncMerge.js';
 
 function createMockLocalStorage(initial = {}) {
   const store = { ...initial };
@@ -262,4 +266,170 @@ test('AppStore hydrates sessions from IndexedDB and writes subsequent solves to 
     globalThis.localStorage = prevLs;
     globalThis.indexedDB = prevIdb;
   }
+});
+
+test('force refresh with IndexedDB sessions preserves saved activeSessionId and recent solveTarget instead of clobbering to default', async () => {
+  const prevLs = globalThis.localStorage;
+  const prevIdb = globalThis.indexedDB;
+  const prevDoc = globalThis.document;
+  const mockLs = createMockLocalStorage({
+    cllTrainerSettings: JSON.stringify({
+      currentPuzzle: '222',
+      mode: 'practice',
+      trainSubMode: 'timed-drill',
+      activeSessionId: 'sess-recent-cll',
+      solveTarget: 'cll'
+    }),
+    [ACTIVE_SESSION_STORAGE_KEY]: 'sess-recent-cll'
+  });
+  const mockIdb = createMockIndexedDb();
+
+  globalThis.localStorage = mockLs;
+  globalThis.indexedDB = mockIdb;
+  globalThis.document = {
+    cookie: '',
+    documentElement: { style: { setProperty() {} }, dataset: {} }
+  };
+  resetIndexedDbCache();
+
+  try {
+    await idbSet(SESSIONS_STORAGE_KEY, [
+      {
+        id: 'default',
+        puzzle: '333',
+        name: '3x3 Main',
+        target: 'full',
+        lastUsedAt: 1000,
+        solves: [{ uid: 'old-3x3', ms: 15000, at: 1000 }]
+      },
+      {
+        id: 'sess-old-2x2',
+        puzzle: '222',
+        name: 'Old 2x2',
+        target: 'full',
+        lastUsedAt: 2000,
+        solves: [{ uid: 'old-2x2', ms: 4000, at: 2000 }]
+      },
+      {
+        id: 'sess-recent-cll',
+        puzzle: '222',
+        name: '2x2 CLL Drill',
+        target: 'cll',
+        lastUsedAt: 9000,
+        solves: [{ uid: 'recent-cll', ms: 2100, at: 9000 }]
+      }
+    ]);
+
+    const store = new AppStore();
+    assert.strictEqual(store.state.activeSessionId, 'sess-recent-cll');
+    assert.strictEqual(store.state.solveTarget, 'cll');
+
+    const hydRes = await store.hydrateFromIndexedDb();
+    assert.strictEqual(hydRes.hydrated, true);
+    assert.strictEqual(store.state.activeSessionId, 'sess-recent-cll');
+    assert.strictEqual(store.state.solveTarget, 'cll');
+    assert.strictEqual(store.getActiveSession().id, 'sess-recent-cll');
+  } finally {
+    resetIndexedDbCache();
+    globalThis.localStorage = prevLs;
+    globalThis.indexedDB = prevIdb;
+    if (prevDoc === undefined) delete globalThis.document;
+    else globalThis.document = prevDoc;
+  }
+});
+
+test('hydrateFromIndexedDb recovers from mismatched or deleted activeSessionId by picking most recent session for currentPuzzle', async () => {
+  const prevLs = globalThis.localStorage;
+  const prevIdb = globalThis.indexedDB;
+  const prevDoc = globalThis.document;
+  const mockLs = createMockLocalStorage({
+    cllTrainerSettings: JSON.stringify({
+      currentPuzzle: '222',
+      mode: 'solve',
+      activeSessionId: 'default',
+      solveTarget: 'full'
+    }),
+    [ACTIVE_SESSION_STORAGE_KEY]: 'default'
+  });
+  const mockIdb = createMockIndexedDb();
+
+  globalThis.localStorage = mockLs;
+  globalThis.indexedDB = mockIdb;
+  globalThis.document = {
+    cookie: '',
+    documentElement: { style: { setProperty() {} }, dataset: {} }
+  };
+  resetIndexedDbCache();
+
+  try {
+    await idbSet(SESSIONS_STORAGE_KEY, [
+      {
+        id: 'default',
+        puzzle: '333',
+        name: '3x3 Main',
+        target: 'full',
+        lastUsedAt: 1000,
+        solves: [{ uid: '3-1', ms: 14000, at: 1000 }]
+      },
+      {
+        id: 'sess-222-old',
+        puzzle: '222',
+        name: '2x2 Older',
+        target: 'full',
+        lastUsedAt: 3000,
+        solves: [{ uid: '2-1', ms: 3800, at: 3000 }]
+      },
+      {
+        id: 'sess-222-newest',
+        puzzle: '222',
+        name: '2x2 Newer',
+        target: 'full',
+        lastUsedAt: 8500,
+        solves: [{ uid: '2-2', ms: 2900, at: 8500 }]
+      }
+    ]);
+
+    const store = new AppStore();
+    await store.hydrateFromIndexedDb();
+    assert.strictEqual(store.state.activeSessionId, 'sess-222-newest');
+    assert.strictEqual(mockLs.getItem(ACTIVE_SESSION_STORAGE_KEY), 'sess-222-newest');
+    const healedSettings = JSON.parse(mockLs.getItem('cllTrainerSettings'));
+    assert.strictEqual(healedSettings.activeSessionId, 'sess-222-newest');
+  } finally {
+    resetIndexedDbCache();
+    globalThis.localStorage = prevLs;
+    globalThis.indexedDB = prevIdb;
+    if (prevDoc === undefined) delete globalThis.document;
+    else globalThis.document = prevDoc;
+  }
+});
+
+test('pickMostRecentSession, resolveSessionForTarget, and mergeSyncPayloads rank by lastUsedAt', () => {
+  const sessions = [
+    { id: 's-old', puzzle: '222', target: 'full', lastUsedAt: 1000, solves: [{ at: 1000 }, { at: 1500 }, { at: 2000 }] },
+    { id: 's-recent-empty', puzzle: '222', target: 'full', lastUsedAt: 9500, solves: [] }
+  ];
+  assert.strictEqual(pickMostRecentSession(sessions, { puzzle: '222' }).id, 's-recent-empty');
+
+  const resolved = resolveSessionForTarget(sessions, 'other-id', '222', 'full');
+  assert.strictEqual(resolved.session.id, 's-recent-empty');
+
+  const { merged } = mergeSyncPayloads(
+    {
+      updatedAt: 2000,
+      settings: { currentPuzzle: '222', activeSessionId: 'deleted-sess', solveTarget: 'full' },
+      sessions: [
+        { id: 's1', puzzle: '222', target: 'full', lastUsedAt: 1000, solves: [{ uid: 'x1', at: 1000 }] },
+        { id: 's2', puzzle: '222', target: 'full', lastUsedAt: 7000, solves: [{ uid: 'x2', at: 7000 }] }
+      ],
+      timestamps: { settings: { activeSessionId: 2000 } }
+    },
+    {
+      updatedAt: 1500,
+      settings: { currentPuzzle: '222', activeSessionId: 'deleted-sess', solveTarget: 'full' },
+      sessions: [],
+      timestamps: { settings: { activeSessionId: 1500 } }
+    }
+  );
+  assert.strictEqual(merged.settings.activeSessionId, 's2');
 });

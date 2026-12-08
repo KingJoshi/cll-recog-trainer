@@ -484,14 +484,29 @@ function makeUniqueSessionName(sessions = [], baseName = "Session") {
 function rankBestMatchingSession(matching = []) {
   if (matching.length <= 1) return matching[0] || null;
   const ranked = [...matching].sort((a, b) => {
-    const aSolves = Array.isArray(a.solves) ? a.solves : [];
-    const bSolves = Array.isArray(b.solves) ? b.solves : [];
-    const aLastAt = aSolves.length ? (aSolves[aSolves.length - 1]?.at || 0) : (a.updatedAt || 0);
-    const bLastAt = bSolves.length ? (bSolves[bSolves.length - 1]?.at || 0) : (b.updatedAt || 0);
-    if (bLastAt !== aLastAt) return bLastAt - aLastAt;
-    return bSolves.length - aSolves.length;
+    const diff = getSessionLastUsedAt(b) - getSessionLastUsedAt(a);
+    if (diff !== 0) return diff;
+    const aSolves = Array.isArray(a.solves) ? a.solves.length : 0;
+    const bSolves = Array.isArray(b.solves) ? b.solves.length : 0;
+    return bSolves - aSolves;
   });
   return ranked[0];
+}
+
+export function pickMostRecentSession(sessions = [], { puzzle = null, target = null } = {}) {
+  const list = (Array.isArray(sessions) ? sessions : []).filter(s => s && typeof s === "object");
+  if (list.length === 0) return null;
+
+  let pool = list;
+  if (puzzle) {
+    const byPuzzle = pool.filter(s => (s.puzzle || "222") === puzzle);
+    if (byPuzzle.length > 0) pool = byPuzzle;
+  }
+  if (target) {
+    const byTarget = pool.filter(s => (s.target || "full") === target);
+    if (byTarget.length > 0) pool = byTarget;
+  }
+  return rankBestMatchingSession(pool);
 }
 
 function getSolveDedupeKey(sv) {
