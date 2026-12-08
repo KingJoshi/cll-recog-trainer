@@ -3,6 +3,7 @@
 import { initCfopAnalyzer, ensureSolveCfop } from '../../cfopAnalyzer.js';
 import { initTwoByTwoAnalyzer, ensureSolveTwoByTwo } from '../../twoByTwoAnalyzer.js';
 import { escapeHtml, formatSolveDate, formatSolveDisplay, formatCfopSplitMs } from '../../services/htmlUtils.js';
+import { applySolvePenalty, normalizeSolvePenalty } from '../../services/solveStats.js';
 import { getSolveFingerprint } from '../../services/syncMerge.js';
 import { recordTombstone } from '../../services/syncStorage.js';
 import { showToast } from '../../ui/toastService.js';
@@ -40,6 +41,9 @@ export function createSolveDetailModal({
   const reanalyzeBtn = typeof document !== "undefined" ? document.getElementById("solveModalReanalyzeBtn") : null;
   const closeBtn = typeof document !== "undefined" ? document.getElementById("solveModalCloseBtn") : null;
   const dismissBtn = typeof document !== "undefined" ? document.getElementById("solveModalDismissBtn") : null;
+  const penaltyOkBtn = typeof document !== "undefined" ? document.getElementById("solveModalPenaltyOkBtn") : null;
+  const penaltyPlus2Btn = typeof document !== "undefined" ? document.getElementById("solveModalPenaltyPlus2Btn") : null;
+  const penaltyDnfBtn = typeof document !== "undefined" ? document.getElementById("solveModalPenaltyDnfBtn") : null;
   const copyScrambleBtn = typeof document !== "undefined" ? document.getElementById("solveModalCopyScrambleBtn") : null;
   const reattemptBtn = typeof document !== "undefined" ? document.getElementById("solveModalReattemptBtn") : null;
   const simBtn = typeof document !== "undefined" ? document.getElementById("solveModalSimBtn") : null;
@@ -62,6 +66,48 @@ export function createSolveDetailModal({
     getStatsCtrl()?.updateStatsTable?.();
   }
 
+  function syncPenaltyButtons(solve) {
+    const pen = normalizeSolvePenalty(solve?.penalty);
+    const isOk = pen === null;
+    const isP2 = pen === "+2";
+    const isDnf = pen === "DNF";
+    if (penaltyOkBtn) {
+      penaltyOkBtn.classList.toggle("active", isOk);
+      penaltyOkBtn.setAttribute("aria-pressed", String(isOk));
+    }
+    if (penaltyPlus2Btn) {
+      penaltyPlus2Btn.classList.toggle("active", isP2);
+      penaltyPlus2Btn.setAttribute("aria-pressed", String(isP2));
+    }
+    if (penaltyDnfBtn) {
+      penaltyDnfBtn.classList.toggle("active", isDnf);
+      penaltyDnfBtn.setAttribute("aria-pressed", String(isDnf));
+    }
+  }
+
+  function setActivePenalty(targetPenalty, { toggle = false } = {}) {
+    if (!activeSolve) return;
+    applySolvePenalty(activeSolve, targetPenalty, { toggle });
+    const st = appStore?.state;
+    const last = st?.lastSolve;
+    if (last && last !== activeSolve && ((activeSolve.uid && last.uid === activeSolve.uid) || (last.at === activeSolve.at && last.rawMs === activeSolve.rawMs))) {
+      last.penalty = activeSolve.penalty;
+      last.rawMs = activeSolve.rawMs;
+      last.ms = activeSolve.ms;
+      last.updatedAt = activeSolve.updatedAt;
+    }
+    if (typeof appStore?.setSolves === "function") {
+      appStore.setSolves(appStore.getSolves?.() || []);
+    } else {
+      appStore?.saveSessions?.();
+    }
+    if (timeEl) timeEl.textContent = formatSolveDisplay(activeSolve);
+    syncPenaltyButtons(activeSolve);
+    getSessionModal()?.populateSessionSelect?.();
+    getSolvePanel()?.renderSolvePanel?.();
+    getStatsCtrl()?.updateStatsTable?.();
+  }
+
   function open(solve, solveNum) {
     if (!solve || !modal) return;
     activeSolve = solve;
@@ -70,6 +116,7 @@ export function createSolveDetailModal({
 
     if (titleEl) titleEl.textContent = `Solve #${solveNum} (${sess.name})`;
     if (timeEl) timeEl.textContent = formatSolveDisplay(solve);
+    syncPenaltyButtons(solve);
     if (scrambleEl) scrambleEl.textContent = solve.scramble || "(no scramble recorded)";
     if (dateEl) dateEl.textContent = formatSolveDate(solve.at);
     if (noteInput) noteInput.value = solve.comment || "";
@@ -242,6 +289,9 @@ export function createSolveDetailModal({
 
   closeBtn?.addEventListener("click", close);
   dismissBtn?.addEventListener("click", close);
+  penaltyOkBtn?.addEventListener("click", () => setActivePenalty(null, { toggle: false }));
+  penaltyPlus2Btn?.addEventListener("click", () => setActivePenalty("+2", { toggle: true }));
+  penaltyDnfBtn?.addEventListener("click", () => setActivePenalty("DNF", { toggle: true }));
   noteInput?.addEventListener("change", saveActiveNote);
   noteInput?.addEventListener("blur", saveActiveNote);
 

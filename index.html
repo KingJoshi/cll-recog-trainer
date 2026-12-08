@@ -431,6 +431,12 @@
       <div id="solveTimerPad" class="solve-timer-pad">
         <div id="solveTime" class="solve-time">0.00</div>
         <div id="solveCase" class="solve-case"></div>
+        <div id="solveLastActions" class="solve-last-actions" role="group" aria-label="Last solve penalty and delete" hidden>
+          <button type="button" id="solvePenaltyOkBtn" class="btn btn-xs solve-penalty-btn" aria-pressed="true" title="No penalty (OK)">OK</button>
+          <button type="button" id="solvePenaltyPlus2Btn" class="btn btn-xs solve-penalty-btn solve-penalty-plus2" aria-pressed="false" title="Toggle +2 penalty on last solve">+2</button>
+          <button type="button" id="solvePenaltyDnfBtn" class="btn btn-xs solve-penalty-btn solve-penalty-dnf" aria-pressed="false" title="Toggle DNF on last solve">DNF</button>
+          <button type="button" id="solveDeleteLastBtn" class="btn btn-xs solve-penalty-btn solve-penalty-del" title="Delete last solve" aria-label="Delete last solve">&times;</button>
+        </div>
         <div id="solveLiveStats" class="solve-live-stats" hidden>
           <span id="solveLiveMovesCount" class="badge">0 moves</span>
           <span id="solveLiveTps" class="badge">0.00 TPS</span>
@@ -644,6 +650,14 @@
       <button type="button" id="solveModalCloseBtn" class="solve-modal-close" aria-label="Close dialog">&times;</button>
     </div>
     <div class="solve-modal-body">
+      <div class="solve-modal-field solve-modal-penalty-field">
+        <span class="solve-modal-label">Penalty</span>
+        <div class="solve-modal-penalty-group" role="group" aria-label="Solve penalty">
+          <button type="button" id="solveModalPenaltyOkBtn" class="btn btn-small solve-penalty-btn" aria-pressed="true">OK</button>
+          <button type="button" id="solveModalPenaltyPlus2Btn" class="btn btn-small solve-penalty-btn solve-penalty-plus2" aria-pressed="false">+2</button>
+          <button type="button" id="solveModalPenaltyDnfBtn" class="btn btn-small solve-penalty-btn solve-penalty-dnf" aria-pressed="false">DNF</button>
+        </div>
+      </div>
       <div class="solve-modal-field">
         <span class="solve-modal-label">Scramble</span>
         <div class="solve-modal-scramble-box">

@@ -12,6 +12,32 @@ export function getSolveTime(solve) {
   return isPlus2 ? baseMs + 2000 : baseMs;
 }
 
+export function normalizeSolvePenalty(penalty) {
+  if (penalty === "+2" || penalty === 2) return "+2";
+  if (penalty === "DNF" || penalty === -1) return "DNF";
+  return null;
+}
+
+/**
+ * Mutates `solve` in place to set (or toggle) its penalty (`null` | `"+2"` | `"DNF"`),
+ * preserving `rawMs` and keeping `ms` and `updatedAt` in sync.
+ * Returns the resulting normalized penalty (`null` | `"+2"` | `"DNF"`).
+ */
+export function applySolvePenalty(solve, targetPenalty, { toggle = false, now = Date.now() } = {}) {
+  if (!solve) return null;
+  const current = normalizeSolvePenalty(solve.penalty);
+  const desired = normalizeSolvePenalty(targetPenalty);
+  const next = (toggle && desired !== null && current === desired) ? null : desired;
+  const raw = (solve.rawMs != null && Number.isFinite(solve.rawMs))
+    ? solve.rawMs
+    : (solve.ms != null && Number.isFinite(solve.ms) ? solve.ms : 0);
+  solve.rawMs = raw;
+  solve.penalty = next;
+  solve.ms = next === "+2" ? raw + 2000 : raw;
+  solve.updatedAt = now;
+  return next;
+}
+
 export function filterSolves(solves = [], criteria = {}) {
   return solves.filter(s => {
     if (criteria.puzzle && s.puzzle && s.puzzle !== criteria.puzzle) return false;

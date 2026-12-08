@@ -8,6 +8,7 @@ import { ensureSolveTwoByTwo } from '../../twoByTwoAnalyzer.js';
 import { MAX_SOLVES, isTimerViewMode, isExperimentalEnabled, sanitizePostSolveCooldownSec } from '../../state/appStore.js';
 import { playInspectionBeep, playInspectionCallout, cancelInspectionCallout, startMetronome, stopMetronome, playPauseAlert } from '../../services/audioService.js';
 import { formatSolveTime, formatSolveDisplay } from '../../services/htmlUtils.js';
+import { applySolvePenalty } from '../../services/solveStats.js';
 import { getSolveFingerprint } from '../../services/syncMerge.js';
 import { recordTombstone } from '../../services/syncStorage.js';
 import { showToast } from '../../ui/toastService.js';
@@ -48,6 +49,7 @@ export function createTimerController({
   const solveLiveTps = typeof document !== "undefined" ? document.getElementById("solveLiveTps") : null;
   const solvePostSummary = typeof document !== "undefined" ? document.getElementById("solvePostSummary") : null;
   const solvePostReplayBtn = typeof document !== "undefined" ? document.getElementById("solvePostReplayBtn") : null;
+  const solvePenaltyOkBtn = typeof document !== "undefined" ? document.getElementById("solvePenaltyOkBtn") : null;
   const solvePenaltyPlus2Btn = typeof document !== "undefined" ? document.getElementById("solvePenaltyPlus2Btn") : null;
   const solvePenaltyDnfBtn = typeof document !== "undefined" ? document.getElementById("solvePenaltyDnfBtn") : null;
   const solveDeleteLastBtn = typeof document !== "undefined" ? document.getElementById("solveDeleteLastBtn") : null;
@@ -737,23 +739,11 @@ export function createTimerController({
     return false;
   }
 
-  function toggleLastSolvePenalty(targetPenalty) {
+  function toggleLastSolvePenalty(targetPenalty, { toggle = true } = {}) {
     const solves = appStore.getSolves();
     const last = appStore.state.lastSolve;
     if (!last || !solves.length) return;
-    const isSame = last.penalty === targetPenalty ||
-      (targetPenalty === "+2" && last.penalty === 2) ||
-      (targetPenalty === "DNF" && last.penalty === -1);
-    const raw = last.rawMs != null && Number.isFinite(last.rawMs) ? last.rawMs : (last.ms ?? 0);
-    last.rawMs = raw;
-    if (isSame) {
-      last.penalty = null;
-      last.ms = raw;
-    } else {
-      last.penalty = targetPenalty;
-      last.ms = targetPenalty === "+2" ? raw + 2000 : raw;
-    }
-    last.updatedAt = Date.now();
+    applySolvePenalty(last, targetPenalty, { toggle });
     appStore.setSolves(solves);
     getSolvePanel()?.renderSolvePanel?.();
     getStatsCtrl()?.updateStatsTable?.();
@@ -847,6 +837,7 @@ export function createTimerController({
       e.target.closest(".solve-inline-recent-stats") ||
       e.target.closest(".cfop-step-table-wrap") ||
       e.target.closest(".solve-post-summary") ||
+      e.target.closest(".solve-last-actions") ||
       e.target.closest(".smart-cube-solve-indicator")
     ) return;
     if (!isTimerViewMode(appStore.state) || solveState !== "idle" || isInPostSolveCooldown()) return;
@@ -978,9 +969,23 @@ export function createTimerController({
     if (isTimerViewMode(appStore.state)) cancelSolve();
   });
 
-  solvePenaltyPlus2Btn?.addEventListener("click", () => toggleLastSolvePenalty("+2"));
-  solvePenaltyDnfBtn?.addEventListener("click", () => toggleLastSolvePenalty("DNF"));
-  solveDeleteLastBtn?.addEventListener("click", () => {
+  const blurIfPointer = (btn, e) => {
+    if (e && e.detail > 0) btn?.blur?.();
+  };
+  solvePenaltyOkBtn?.addEventListener("click", (e) => {
+    toggleLastSolvePenalty(null, { toggle: false });
+    blurIfPointer(solvePenaltyOkBtn, e);
+  });
+  solvePenaltyPlus2Btn?.addEventListener("click", (e) => {
+    toggleLastSolvePenalty("+2", { toggle: true });
+    blurIfPointer(solvePenaltyPlus2Btn, e);
+  });
+  solvePenaltyDnfBtn?.addEventListener("click", (e) => {
+    toggleLastSolvePenalty("DNF", { toggle: true });
+    blurIfPointer(solvePenaltyDnfBtn, e);
+  });
+  solveDeleteLastBtn?.addEventListener("click", (e) => {
+    blurIfPointer(solveDeleteLastBtn, e);
     const solves = appStore.getSolves();
     const last = appStore.state.lastSolve;
     if (!last || !solves.length) return;

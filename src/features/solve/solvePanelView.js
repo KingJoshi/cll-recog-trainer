@@ -200,6 +200,8 @@ export function createSolvePanelView({
   const solveCustomApplyBtn = typeof document !== "undefined" ? document.getElementById("solveCustomApplyBtn") : null;
   const solveCustomCancelBtn = typeof document !== "undefined" ? document.getElementById("solveCustomCancelBtn") : null;
   const timerDrillPresetSelectEl = typeof document !== "undefined" ? document.getElementById("timerDrillPresetSelect") : null;
+  const solveLastActions = typeof document !== "undefined" ? document.getElementById("solveLastActions") : null;
+  const solvePenaltyOkBtn = typeof document !== "undefined" ? document.getElementById("solvePenaltyOkBtn") : null;
   const solvePenaltyPlus2Btn = typeof document !== "undefined" ? document.getElementById("solvePenaltyPlus2Btn") : null;
   const solvePenaltyDnfBtn = typeof document !== "undefined" ? document.getElementById("solvePenaltyDnfBtn") : null;
   const solveDeleteLastBtn = typeof document !== "undefined" ? document.getElementById("solveDeleteLastBtn") : null;
@@ -514,15 +516,26 @@ export function createSolvePanelView({
       }
     }
 
+    const isP2 = Boolean(lastSolve && (lastSolve.penalty === "+2" || lastSolve.penalty === 2));
+    const isDnf = Boolean(lastSolve && (lastSolve.penalty === "DNF" || lastSolve.penalty === -1));
+    const isOk = Boolean(lastSolve && !isP2 && !isDnf);
+    if (solveLastActions) {
+      solveLastActions.hidden = !lastSolve;
+    }
+    if (solvePenaltyOkBtn) {
+      solvePenaltyOkBtn.hidden = !lastSolve;
+      solvePenaltyOkBtn.classList.toggle("active", isOk);
+      solvePenaltyOkBtn.setAttribute("aria-pressed", String(isOk));
+    }
     if (solvePenaltyPlus2Btn) {
-      const isP2 = lastSolve && (lastSolve.penalty === "+2" || lastSolve.penalty === 2);
       solvePenaltyPlus2Btn.hidden = !lastSolve;
-      solvePenaltyPlus2Btn.classList.toggle("active", Boolean(isP2));
+      solvePenaltyPlus2Btn.classList.toggle("active", isP2);
+      solvePenaltyPlus2Btn.setAttribute("aria-pressed", String(isP2));
     }
     if (solvePenaltyDnfBtn) {
-      const isDnf = lastSolve && (lastSolve.penalty === "DNF" || lastSolve.penalty === -1);
       solvePenaltyDnfBtn.hidden = !lastSolve;
-      solvePenaltyDnfBtn.classList.toggle("active", Boolean(isDnf));
+      solvePenaltyDnfBtn.classList.toggle("active", isDnf);
+      solvePenaltyDnfBtn.setAttribute("aria-pressed", String(isDnf));
     }
     if (solveDeleteLastBtn) {
       solveDeleteLastBtn.hidden = !lastSolve;

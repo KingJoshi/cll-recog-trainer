@@ -100,6 +100,19 @@
     gap: 4px;
 }
 
+.solve-modal-penalty-field {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.solve-modal-penalty-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
 .solve-modal-label {
     font-size: 0.75rem;
     font-weight: 600;
