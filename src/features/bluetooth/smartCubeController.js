@@ -10,6 +10,7 @@ import { playScrambleCompleteChime, playDisconnectAlertSound } from '../../servi
 import { showToast } from '../../ui/toastService.js';
 import { isTimerViewMode, isExperimentalEnabled } from '../../state/appStore.js';
 import { normalize2x2ScrambleToURF } from '../../services/scrambleService.js';
+import { isInstantTimedDrillMode } from '../solve/timerController.js';
 
 const SCRAMBLE_CORRECTION_DELAY_MS = 180;
 
@@ -321,9 +322,14 @@ export function createSmartCubeController({
     playScrambleCompleteChime();
     renderSmartScrambleAssistant();
 
+    const extConnected = ganTimer.isConnected() || stackmatTimer.isConnected();
     if (s.solveInspection) {
       smartCubeStage = "inspecting";
-      timerCtrl?.startSolveInspection?.();
+      timerCtrl?.startSolveInspection?.({ bypassCooldown: true });
+    } else if (isInstantTimedDrillMode(s) && !extConnected) {
+      smartCubeStage = "solving";
+      timerCtrl?.startSolveImmediatelyFromScramble?.();
+      updateSmartCubeIndicator();
     } else {
       smartCubeStage = "ready";
       updateSmartCubeIndicator();

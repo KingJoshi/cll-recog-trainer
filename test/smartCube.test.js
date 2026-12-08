@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import { SmartCubeManager, getSolvedPatterns, formatMacAddress, checkFaceletsSolved } from '../src/smartCube.js';
+import { toHardwareScramble } from '../src/scrambleTracker.js';
 
 test('getSolvedPatterns generates all 24 orientations for 3x3 and 2x2', async () => {
   const p3 = await getSolvedPatterns('333');
@@ -403,6 +404,46 @@ test('SmartCubeManager hardReset avoids document.body mutation, getSavedCubes is
     globalThis.document = prevDoc;
   }
 });
+
+test('toHardwareScramble conjugates 2x2 DLB and 3x3 rotated scrambles to hardware frame', () => {
+  assert.strictEqual(toHardwareScramble("z2 F R U R' U' F'", { is2x2: true }), "F R F R' U' R'");
+  assert.strictEqual(toHardwareScramble("z2 F R U R' U' F'", { is2x2: false }), "F L D L' D' F'");
+  assert.strictEqual(toHardwareScramble("R U R' U'", { is2x2: false }), "R U R' U'");
+  assert.strictEqual(toHardwareScramble("R U R' F'", { is2x2: true }), "R U R' F'");
+});
+
+test('SmartCubeManager detects solved state immediately for rotated 2x2 DLB and 3x3 scrambles', async () => {
+  const sc = new SmartCubeManager();
+
+  // 2x2 rotated scramble (White bottom, z2) + DLB {U, R, F} solve turns
+  await sc.setScramble("z2 F R U R' U' F'", "222");
+  assert.strictEqual(sc.currentHardwareScramble, "F R F R' U' R'");
+  assert.strictEqual(sc.isCurrentPatternSolved(), false);
+
+  for (const mv of ["R", "U", "R", "F'", "R'"]) {
+    assert.strictEqual(sc.handleMove(mv, 100).isSolved, false);
+  }
+  const final222 = sc.handleMove("F'", 200);
+  assert.strictEqual(final222.isSolved, true);
+  assert.strictEqual(sc.isCurrentPatternSolved(), true);
+
+  // Synchronous cached setScramble (without awaiting) must immediately arm pattern with zero microtask race
+  void sc.setScramble("z2 F R U R' U' F'", "222");
+  assert.strictEqual(sc.isCurrentPatternSolved(), false);
+  for (const mv of ["R", "U", "R", "F'", "R'"]) {
+    assert.strictEqual(sc.handleMove(mv, 300).isSolved, false);
+  }
+  assert.strictEqual(sc.handleMove("F'", 400).isSolved, true);
+
+  // 3x3 rotated scramble (z2) + WCA solve turns
+  await sc.setScramble("z2 F R U R' U' F'", "333");
+  assert.strictEqual(sc.currentHardwareScramble, "F L D L' D' F'");
+  for (const mv of ["F", "D", "L", "D'", "L'"]) {
+    assert.strictEqual(sc.handleMove(mv, 500).isSolved, false);
+  }
+  assert.strictEqual(sc.handleMove("F'", 600).isSolved, true);
+});
+
 
 
 

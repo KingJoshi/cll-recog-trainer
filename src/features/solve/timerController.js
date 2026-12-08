@@ -17,6 +17,15 @@ export const TOUCH_HOLD_MS = 200;
 const TOUCH_MOVE_CANCEL_PX = 10;
 export const TOUCH_CANCEL_SLIDE_PX = 50;
 
+export function isInstantTimedDrillMode(state = {}) {
+  return Boolean(
+    state &&
+    state.mode === "practice" &&
+    state.trainSubMode === "timed-drill" &&
+    state.solveTarget !== "timer-drill"
+  );
+}
+
 export function createTimerController({
   appStore,
   solveReplayViewer,
@@ -89,6 +98,12 @@ export function createTimerController({
         solveTimerPad?.classList.remove("is-cooldown");
       }, cooldownMs);
     }
+  }
+
+  function clearPostSolveCooldown() {
+    lastSolveFinishedAt = 0;
+    clearTimeout(cooldownUiTimeout);
+    solveTimerPad?.classList.remove("is-cooldown");
   }
 
   function armSwallowNextClick() {
@@ -190,9 +205,10 @@ export function createTimerController({
     getDisconnectAlertView()?.renderAlerts?.();
   }
 
-  function startSolveInspection() {
+  function startSolveInspection({ bypassCooldown = false } = {}) {
     const s = appStore.state;
-    if (!isTimerViewMode(s) || solveState !== "idle" || isInPostSolveCooldown()) return;
+    if (!isTimerViewMode(s) || solveState !== "idle" || (!bypassCooldown && isInPostSolveCooldown())) return;
+    if (bypassCooldown) clearPostSolveCooldown();
     solveState = "inspecting";
     solvePenalty = null;
     solveWarning8Played = false;
@@ -281,11 +297,12 @@ export function createTimerController({
     getDisconnectAlertView()?.renderAlerts?.();
   }
 
-  function startSolve(fromSmartCube = false, { timerDriven = false, timerSource = "", startTs = null } = {}) {
+  function startSolve(fromSmartCube = false, { timerDriven = false, timerSource = "", startTs = null, bypassCooldown = false } = {}) {
     const autoStart = fromSmartCube || timerDriven;
     if (!autoStart && solveState !== "armed") return;
     if (autoStart && solveState !== "inspecting" && solveState !== "idle" && solveState !== "armed") return;
-    if (autoStart && solveState === "idle" && isInPostSolveCooldown()) return;
+    if (autoStart && solveState === "idle" && !bypassCooldown && isInPostSolveCooldown()) return;
+    if (bypassCooldown) clearPostSolveCooldown();
 
     solveState = "running";
     activeOverlayPointer = null;
@@ -333,6 +350,10 @@ export function createTimerController({
     if (typeof requestAnimationFrame === "function") tick();
   }
 
+  function startSolveImmediatelyFromScramble() {
+    startSolve(true, { timerDriven: false, bypassCooldown: true });
+  }
+
   function stopSolve(byPointer, { hardwareMs = null, stopTs = null } = {}) {
     if (solveState !== "running") return;
     const s = appStore.state;
@@ -345,9 +366,12 @@ export function createTimerController({
     if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(solveRaf);
     clearInterval(solveInspectionInterval);
 
-    const scr = s.scrambleMoves || s.currentSolveScramble || s.scramble;
-    const isCaseTarget = ["cll", "pll", "oll", "f2l", "ortega", "parity", "timer-drill"].includes(s.solveTarget);
     const hasMoves = trackedSolveMoves && trackedSolveMoves.length > 0;
+    const smartHwScramble = (hasMoves && smartCube.getStatus().connected && smartCube.currentHardwareScramble)
+      ? smartCube.currentHardwareScramble
+      : "";
+    const scr = smartHwScramble || s.scrambleMoves || s.currentSolveScramble || s.scramble;
+    const isCaseTarget = ["cll", "pll", "oll", "f2l", "ortega", "parity", "timer-drill"].includes(s.solveTarget);
     const faceMoveCount = hasMoves ? trackedSolveMoves.filter(m => !m.isRotation).length : null;
     const moveCount = hasMoves ? (faceMoveCount > 0 ? faceMoveCount : trackedSolveMoves.length) : null;
     const smartCubeName = hasMoves ? (smartCube.deviceName || (smartCube.isVirtual ? "Virtual Keyboard Cube" : "Smart Cube")) : null;
@@ -610,11 +634,17 @@ export function createTimerController({
     }
     const cubeTracking = smartCube.getStatus().connected &&
       (stage === "inspecting" || stage === "ready");
+    const useHandlingTimerMode = cubeTracking && !isInstantTimedDrillMode(s);
 
-    if (cubeTracking) {
+    if (useHandlingTimerMode) {
       scUi?.setSmartCubeStage?.("solving");
       startSolve(false, { timerDriven: true, timerSource: source });
       smartCube.logDiag("TIMER_RUNNING", { timerSource: source, cubeTracking: true });
+      scUi?.updateSmartCubeIndicator?.();
+    } else if (cubeTracking) {
+      scUi?.setSmartCubeStage?.("solving");
+      startSolve(false, { timerDriven: false });
+      smartCube.logDiag("DRILL_TIMER_RUNNING", { timerSource: source, cubeTracking: true });
       scUi?.updateSmartCubeIndicator?.();
     } else {
       startSolve(false);
@@ -767,10 +797,23 @@ export function createTimerController({
         if (solveOverlayHint) solveOverlayHint.textContent = getRunningOverlayHint();
         getSmartCubeUi()?.updateSmartCubeIndicator?.();
       }
+    } else {
+      if (isRotation && !solveFirstMoveTs) return null;
+      if (!isRotation && !solveFirstMoveTs) {
+        solveFirstMoveTs = now;
+      }
     }
     const elapsed = Math.round(now - solveMoveOrigin);
-    const prevT = trackedSolveMoves.length > 0 ? trackedSolveMoves[trackedSolveMoves.length - 1].t : 0;
-    const split = trackedSolveMoves.length > 0 ? Math.max(10, elapsed - prevT) : 0;
+    let prevFaceT = null;
+    for (let i = trackedSolveMoves.length - 1; i >= 0; i--) {
+      if (!trackedSolveMoves[i].isRotation) {
+        prevFaceT = trackedSolveMoves[i].t;
+        break;
+      }
+    }
+    const split = isRotation
+      ? 0
+      : (prevFaceT != null ? Math.max(10, elapsed - prevFaceT) : Math.max(0, elapsed));
     trackedSolveMoves.push({ move, t: elapsed, split, isRotation: Boolean(isRotation) });
     if (appStore.state.pauseAlertEnabled && isExperimentalEnabled(appStore.state, "metronome") && !isRotation && split >= 400) {
       playPauseAlert();
@@ -787,7 +830,7 @@ export function createTimerController({
   function recordSmartRotation(rotMove) {
     if (solveState !== "running" || !rotMove) return null;
     if (solveTimerDriven && getSmartCubeUi()?.getSmartCubeStage?.() !== "solving") return null;
-    if ((solveTimerDriven || solveTimerStartTs > 0) && !solveFirstMoveTs) return null;
+    if (!solveFirstMoveTs) return null;
     const elapsed = Math.max(0, Math.round(performance.now() - solveMoveOrigin));
     trackedSolveMoves.push({ move: rotMove, t: elapsed, split: 0, isRotation: true });
     return trackedSolveMoves.length;
@@ -965,6 +1008,7 @@ export function createTimerController({
     startSolveInspection,
     armSolve,
     startSolve,
+    startSolveImmediatelyFromScramble,
     stopSolve,
     cancelSolve,
     handleSmartCubeSolved,

@@ -211,6 +211,19 @@ export function formatMove(face, amount) {
   return face + (norm === 2 ? '2' : (norm === 3 ? "'" : ''));
 }
 
+export function toHardwareScramble(scrambleStr = '', { is2x2 = false } = {}) {
+  const trimmed = String(scrambleStr || '').trim();
+  if (!trimmed) return '';
+  const hasRot = /(?:^|\s)[xyz](?:2'|2|')?(?=\s|$)/i.test(trimmed);
+  const has222NonUrf = is2x2 && /(?:^|\s)[LDB](?:2'|2|')?(?=\s|$)/.test(trimmed);
+  if (!hasRot && !has222NonUrf) {
+    return trimmed;
+  }
+  const tokens = trimmed.split(/\s+/).filter(Boolean);
+  const { moves } = conjugateTokensToHardwareMoves(tokens, { is2x2 });
+  return moves.map(m => formatMove(m.face, m.amount)).filter(Boolean).join(' ');
+}
+
 export function invertMove(moveObj) {
   if (!moveObj) return null;
   const invAmount = (4 - (moveObj.amount % 4)) % 4;

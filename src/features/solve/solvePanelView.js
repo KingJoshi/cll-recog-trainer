@@ -14,6 +14,7 @@ import { showToast } from '../../ui/toastService.js';
 import { TIMER_DRILL_PRESETS, resolveTimerDrillPreset } from '../../ui/navController.js';
 import { describeTrainingBottomOrientation, stripSolveCubeRotations } from '../../services/scrambleService.js';
 import { renderLastSolveCfopInline, renderSolvePhaseInline } from './cfopBreakdownRenderer.js';
+import { isInstantTimedDrillMode } from './timerController.js';
 
 export function renderSolveStatsBar(container, solvesList, { sessionName = "", compact = false, stepBreakdownHtml = "", onSelectSolve = null } = {}) {
   if (!container) return;
@@ -344,6 +345,9 @@ export function createSolvePanelView({
       }
     }
 
+    const timerConnected = ganTimer.isConnected() || stackmatTimer.isConnected();
+    const instantSmartDrill = smartCube.getStatus().connected && !timerConnected && isInstantTimedDrillMode(s) && !s.solveInspection;
+
     if (lastSolve) {
       const isLast222 = (lastSolve.puzzle || s.currentPuzzle) === "222";
       const twoByTwoOpts = { twoByTwoMethod: s.twoByTwoMethod || "cll", layerTargetFaces: s.layerTargetFaces };
@@ -405,9 +409,11 @@ export function createSolvePanelView({
     } else {
       if (solveTimeEl) solveTimeEl.textContent = "0.00";
       if (solveCaseEl) {
-        solveCaseEl.textContent = s.solveInspection
-          ? "Scramble cube, then inspect & start timer."
-          : "Scramble cube, then hold to arm & start timer.";
+        solveCaseEl.textContent = instantSmartDrill
+          ? "Scramble cube — timer starts right away (includes recog) & stops on solve."
+          : (s.solveInspection
+            ? "Scramble cube, then inspect & start timer."
+            : "Scramble cube, then hold to arm & start timer.");
       }
       if (solveStepBreakdown) {
         solveStepBreakdown.hidden = true;
@@ -419,21 +425,24 @@ export function createSolvePanelView({
     if (solveSurface) {
       const keyHint = solveSurface.querySelector(".solve-hint-key");
       const touchHint = solveSurface.querySelector(".solve-hint-touch");
-      const timerConnected = ganTimer.isConnected() || stackmatTimer.isConnected();
       const timerLabel = stackmatTimer.isConnected() ? "Stackmat" : "GAN timer";
       if (keyHint) {
         keyHint.innerHTML = timerConnected
           ? (s.solveInspection ? `Space to inspect &bull; Use the ${timerLabel} to start &amp; stop` : `${timerLabel} connected &bull; Hands on timer, release to start`)
-          : s.solveInspection
-            ? "Space to inspect &bull; Hold Space to arm &bull; Release to start"
-            : "Hold Space to arm &bull; Release to start &bull; any key to stop";
+          : instantSmartDrill
+            ? "Smart cube connected &bull; Timer starts right after scramble (includes recog) &amp; stops on solve"
+            : s.solveInspection
+              ? "Space to inspect &bull; Hold Space to arm &bull; Release to start"
+              : "Hold Space to arm &bull; Release to start &bull; any key to stop";
       }
       if (touchHint) {
         touchHint.innerHTML = timerConnected
           ? (s.solveInspection ? `Tap to inspect &bull; Use the ${timerLabel} to start &amp; stop` : `${timerLabel} connected &bull; Hands on timer, release to start`)
-          : s.solveInspection
-            ? "Tap to inspect &bull; Hold to arm &bull; Release to start"
-            : "Tap and hold to arm &bull; Release to start";
+          : instantSmartDrill
+            ? "Smart cube connected &bull; Timer starts right after scramble (includes recog) &amp; stops on solve"
+            : s.solveInspection
+              ? "Tap to inspect &bull; Hold to arm &bull; Release to start"
+              : "Tap and hold to arm &bull; Release to start";
       }
     }
 

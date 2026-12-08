@@ -3,6 +3,7 @@ import { connectSmartPuzzle, KeyboardPuzzle } from 'cubing/bluetooth';
 import { Alg } from 'cubing/alg';
 import { getSolvedOrientations } from './cube/cubeUtils.js';
 import { loadSmartCubeBluetooth, getConnectSmartCubeFn } from './cube/bleLoader.js';
+import { toHardwareScramble } from './scrambleTracker.js';
 
 const nowMs = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
@@ -106,15 +107,22 @@ export function evaluatePatternFinishState(pattern, solvedPatterns) {
   return "DNF";
 }
 
+const _solvedPatternsSyncCache = new Map();
+
 export async function getSolvedPatterns(puzzleId = "333") {
+  if (_solvedPatternsSyncCache.has(puzzleId)) {
+    return _solvedPatternsSyncCache.get(puzzleId);
+  }
   try {
     const info = await getSolvedOrientations(puzzleId);
     if (!info) return null;
-    return {
+    const entry = {
       kpuzzle: info.kpuzzle,
       defaultPat: info.defaultPat,
       patterns: info.patterns
     };
+    _solvedPatternsSyncCache.set(puzzleId, entry);
+    return entry;
   } catch (err) {
     console.warn("Could not precompute solved patterns:", puzzleId, err);
     return null;
@@ -140,6 +148,8 @@ export class SmartCubeManager extends EventTarget {
     this.manualMac = "";
     this.latestFacelets = "";
     this._lastFaceletsSolved = false;
+    this.currentHardwareScramble = "";
+    this._setScrambleGen = 0;
     this.connectSmartCubeFn = connectSmartCubeFn;
     this.onRequestMac = onRequestMac;
 
@@ -767,6 +777,7 @@ export class SmartCubeManager extends EventTarget {
     this._lastFaceletsSolved = false;
     this.recentMoves = [];
     this.currentPattern = null;
+    this.currentHardwareScramble = "";
 
     this.disconnect("manual");
 
@@ -837,6 +848,7 @@ export class SmartCubeManager extends EventTarget {
     this.deviceName = "";
     this.latestFacelets = "";
     this._lastFaceletsSolved = false;
+    this.currentHardwareScramble = "";
     this.battery = null;
     this.isVirtual = false;
     this.logDiag("DISCONNECT", { reason, deviceName: prevDeviceName });
@@ -934,21 +946,36 @@ export class SmartCubeManager extends EventTarget {
   }
 
   async setScramble(scrambleStr, puzzleId = "333") {
+    const gen = ++this._setScrambleGen;
     this.currentPuzzleId = puzzleId;
     this.recentMoves = [];
     this.latestFacelets = "";
     this._lastFaceletsSolved = false;
-    this.logDiag("SET_SCRAMBLE", { scramble: scrambleStr, puzzleId });
-    try {
-      const info = await getSolvedPatterns(puzzleId);
-      if (!info) return;
+    const hwScramble = toHardwareScramble(scrambleStr, { is2x2: puzzleId === "222" && !this.isVirtual });
+    this.currentHardwareScramble = hwScramble;
+    this.logDiag("SET_SCRAMBLE", { scramble: scrambleStr, hwScramble, puzzleId });
+
+    const applyInfo = (info, replayPendingMoves) => {
       this.solvedPatterns = info.patterns;
-      if (scrambleStr && scrambleStr.trim()) {
-        const alg = new Alg(scrambleStr.trim());
-        this.currentPattern = info.defaultPat.applyAlg(alg);
-      } else {
-        this.currentPattern = info.defaultPat;
+      let pat = hwScramble ? info.defaultPat.applyAlg(new Alg(hwScramble)) : info.defaultPat;
+      if (replayPendingMoves && this.recentMoves.length > 0) {
+        for (const rm of this.recentMoves) {
+          try {
+            pat = pat.applyAlg(new Alg(rm.move));
+          } catch {}
+        }
       }
+      this.currentPattern = pat;
+    };
+
+    try {
+      if (_solvedPatternsSyncCache.has(puzzleId)) {
+        applyInfo(_solvedPatternsSyncCache.get(puzzleId), false);
+        return;
+      }
+      const info = await getSolvedPatterns(puzzleId);
+      if (!info || this._setScrambleGen !== gen) return;
+      applyInfo(info, true);
     } catch (e) {
       console.warn("Could not set scramble pattern:", e);
     }
