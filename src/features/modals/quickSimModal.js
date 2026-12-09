@@ -6,14 +6,10 @@ import { applyColorsTo3DCube } from '../../caseVisualizer.js';
 import { escapeHtml } from '../../services/htmlUtils.js';
 import { copyTextWithButtonFeedback } from '../../services/clipboard.js';
 import { ICON_PLAY, ICON_PAUSE, ICON_REPLAY } from '../../ui/transportIcons.js';
+import { loadScrambleDisplay } from '../../cube/scrambleDisplayLoader.js';
 
-let ScrambleDisplayClass = null;
 async function getScrambleDisplay() {
-  if (!ScrambleDisplayClass && typeof window !== "undefined") {
-    const mod = await import("scramble-display");
-    ScrambleDisplayClass = mod.ScrambleDisplay;
-  }
-  return ScrambleDisplayClass;
+  return loadScrambleDisplay();
 }
 
 function capitalize(str) {

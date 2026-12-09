@@ -6,7 +6,7 @@ import { getEffectiveAlgsForCase } from '../../cube/algMirror.js';
 import { pblCases, pblCaseById } from '../../data/ortegaData.js';
 import { cleanAlg, normalizeAlgForCompare, parseScrambleInput } from '../../algParser.js';
 import { applyColorsTo3DCube } from '../../caseVisualizer.js';
-import { GROUP_DISPLAY_ORDER, caseById, casesByGroup, isSimulateViewMode, isExperimentalEnabled } from '../../state/appStore.js';
+import { GROUP_DISPLAY_ORDER, caseById, casesByGroup, isSimulateViewMode, isTrackEnabled } from '../../state/appStore.js';
 import { escapeHtml } from '../../services/htmlUtils.js';
 import { showToast } from '../../ui/toastService.js';
 import { ICON_PLAY, ICON_PAUSE, ICON_REPLAY } from '../../ui/transportIcons.js';
@@ -739,6 +739,7 @@ export function createSimulatorController({
        ["coll", "COLL (40 cases)"],
        ["cmll", "CMLL (42 cases)"],
        ["wv", "Winter Variation (27 cases)"]].forEach(([tid, label]) => {
+        if (!isTrackEnabled(appStore?.state, puz, tid)) return;
         const tr = getTrack(puz, tid) || getTrack("333", tid);
         if (!tr) return;
         const g = document.createElement("optgroup");
@@ -807,7 +808,7 @@ export function createSimulatorController({
     });
 
     ["eg1", "eg2"].forEach(egTid => {
-      if (!isExperimentalEnabled(appStore?.state, egTid)) return;
+      if (!isTrackEnabled(appStore?.state, "222", egTid)) return;
       const egTr = getTrack("222", egTid);
       if (!egTr) return;
       const g = document.createElement("optgroup");
@@ -976,7 +977,11 @@ export function createSimulatorController({
     if (s.currentCaseId) {
       const track = getTrack(s.currentPuzzle, s.currentTrackId);
       const c = track?.caseById?.get(s.currentCaseId) || caseById.get(s.currentCaseId);
-      if (c) { simLoadCaseWithSolution(c, 0); return; }
+      if (c) {
+        const casePayload = track ? wrapTrackCaseForSim(track, c, s.currentPuzzle) : c;
+        simLoadCaseWithSolution(casePayload, 0);
+        return;
+      }
     }
     if (s.scramble) {
       if (simScrambleInput) simScrambleInput.value = s.scramble;

@@ -218,6 +218,7 @@ export function createCasePickerController({
     if (appStore.state.caseTagMode) {
       appStore.cycleCaseTag(id);
       updateCasePickerTags();
+      onTagChanged?.(id);
       return;
     }
     const next = new Set(appStore.state.selectedCases);

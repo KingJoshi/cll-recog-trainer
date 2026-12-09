@@ -24,14 +24,10 @@ import {
   ICON_DIAGRAM,
   renderIconLegendHtml
 } from '../../ui/transportIcons.js';
+import { loadScrambleDisplay } from '../../cube/scrambleDisplayLoader.js';
 
-let FlbScrambleDisplayClass = null;
 async function getFlbScrambleDisplay() {
-  if (!FlbScrambleDisplayClass && typeof window !== 'undefined') {
-    const mod = await import('scramble-display');
-    FlbScrambleDisplayClass = mod.ScrambleDisplay;
-  }
-  return FlbScrambleDisplayClass;
+  return loadScrambleDisplay();
 }
 
 const TOTAL_LAYER_CASES =

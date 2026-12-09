@@ -3,7 +3,7 @@
 import { ensureSolveCfop, computeOllPllCaseStats } from '../../cfopAnalyzer.js';
 import { ensureSolveTwoByTwo, computeCllCaseStats, computeFirstLayerStats } from '../../twoByTwoAnalyzer.js';
 import { getCachedCaseSvg } from '../../caseVisualizer.js';
-import { escapeHtml, formatCfopSplitMs, formatSolveDisplay } from '../../services/htmlUtils.js';
+import { escapeHtml, formatCfopSplitMs } from '../../services/htmlUtils.js';
 import { computeMedianDelta, countMovesForMetric, sanitizeTurnMetric, sanitizeDoubleTurnDelayMs } from '../../services/solveStats.js';
 import { resolveDrillableCaseId } from '../../services/weakCasesService.js';
 import { renderCaseSolvesHistogramHtml } from '../modals/caseSolvesModal.js';
@@ -18,23 +18,21 @@ const TAG_LABELS = {
 function sortBreakdownItems(items, sortState) {
   const col = sortState?.col || "medianMs";
   const dir = sortState?.dir === "asc" ? "asc" : "desc";
-  const isDeltaOrOptionalNum = col === "delta100Ms" || col === "last100MedianMs";
   return [...items].sort((a, b) => {
-    let vA = a[col];
-    let vB = b[col];
+    const vA = a[col];
+    const vB = b[col];
     if (col === "shortName" || col === "group") {
-      vA = String(vA || "").toLowerCase();
-      vB = String(vB || "").toLowerCase();
-    } else if (isDeltaOrOptionalNum) {
-      const aOk = typeof vA === "number" && Number.isFinite(vA);
-      const bOk = typeof vB === "number" && Number.isFinite(vB);
-      if (!aOk && !bOk) return (b.medianMs ?? 0) - (a.medianMs ?? 0);
-      if (!aOk) return 1;
-      if (!bOk) return -1;
-    } else {
-      vA = Number.isFinite(vA) ? vA : -1;
-      vB = Number.isFinite(vB) ? vB : -1;
+      const sA = String(vA || "").toLowerCase();
+      const sB = String(vB || "").toLowerCase();
+      if (sA < sB) return dir === "asc" ? -1 : 1;
+      if (sA > sB) return dir === "asc" ? 1 : -1;
+      return 0;
     }
+    const aOk = typeof vA === "number" && Number.isFinite(vA);
+    const bOk = typeof vB === "number" && Number.isFinite(vB);
+    if (!aOk && !bOk) return (b.medianMs ?? 0) - (a.medianMs ?? 0);
+    if (!aOk) return 1;
+    if (!bOk) return -1;
     if (vA < vB) return dir === "asc" ? -1 : 1;
     if (vA > vB) return dir === "asc" ? 1 : -1;
     return 0;
@@ -71,14 +69,14 @@ export function renderSolvePhaseInline(solve) {
   return `<span class="solve-phase-inline" title="Measured across inspection, timer, and smart cube events">⏱ ${parts.join(" · ")}</span>`;
 }
 
-export function renderCfopStepTable(solve, { detailed = false, basic = false, refMedians = null, twoByTwoMethod = "cll", turnMetric = undefined, doubleTurnDelayMs = undefined } = {}) {
+export function renderCfopStepTable(solve, { detailed = false, basic = false, refMedians = null, twoByTwoMethod = "cll", layerTargetFaces = undefined, turnMetric = undefined, doubleTurnDelayMs = undefined } = {}) {
   const metricOpts = {
     turnMetric: sanitizeTurnMetric(turnMetric),
     doubleTurnDelayMs: sanitizeDoubleTurnDelayMs(doubleTurnDelayMs)
   };
   const is2x2 = solve?.puzzle === "222";
   const analysis = is2x2
-    ? ensureSolveTwoByTwo(solve, { twoByTwoMethod, ...metricOpts })
+    ? ensureSolveTwoByTwo(solve, { twoByTwoMethod, layerTargetFaces, ...metricOpts })
     : ensureSolveCfop(solve, metricOpts);
   if (!analysis || (!analysis.steps?.length && !analysis.splits)) return "";
 
@@ -121,6 +119,8 @@ export function renderCfopStepTable(solve, { detailed = false, basic = false, re
     oll: "oll",
     pll: "pll",
     cll: "cll",
+    eg1: "eg",
+    eg2: "eg",
     pbl: "pbl",
     auf: "auf",
     cubeTotal: "cubeMs",
@@ -179,7 +179,7 @@ export function renderCfopStepTable(solve, { detailed = false, basic = false, re
         accumMs: analysis.f2lSummary.accumMs != null ? analysis.f2lSummary.accumMs + pickupOffset : null
       });
     }
-    if ((st.phase === "pll" || st.phase === "cll") && analysis.aufSummary) {
+    if ((st.phase === "pll" || st.phase === "cll" || st.phase === "eg1" || st.phase === "eg2") && analysis.aufSummary) {
       displayRows.push({
         ...analysis.aufSummary,
         accumMs: analysis.aufSummary.accumMs != null ? analysis.aufSummary.accumMs + pickupOffset : null
@@ -227,7 +227,7 @@ export function renderCfopStepTable(solve, { detailed = false, basic = false, re
     if (row.phase === "f2lTotal" || row.phase === "cubeTotal") stepBadgeClass = "cfop-step-badge-f2lsum";
     else if (row.phase === "auf") stepBadgeClass = "cfop-step-badge-auf";
     else if (row.phase === "oll") stepBadgeClass = "cfop-step-badge-oll";
-    else if (row.phase === "pll" || row.phase === "cll" || row.phase === "pbl") stepBadgeClass = "cfop-step-badge-pll";
+    else if (row.phase === "pll" || row.phase === "cll" || row.phase === "eg1" || row.phase === "eg2" || row.phase === "pbl") stepBadgeClass = "cfop-step-badge-pll";
     else if (row.phase === "cross" || row.phase === "layer" || row.phase === "face") stepBadgeClass = "cfop-step-badge-cross";
 
     const splitCmp = getSplitCompareMeta(row.phase, row.ms);
@@ -253,6 +253,9 @@ export function renderCfopStepTable(solve, { detailed = false, basic = false, re
       caseDisplay = `<span class="badge badge-pll-case"${fullTitle}>${escapeHtml(row.caseId)}</span>`;
     } else if (row.phase === "cll" && row.caseId && row.caseId !== "-") {
       const fullTitle = analysis.cllCase?.name ? ` title="${escapeHtml(analysis.cllCase.name)}"` : "";
+      caseDisplay = `<span class="badge badge-pll-case"${fullTitle}>${escapeHtml(row.caseId)}</span>`;
+    } else if ((row.phase === "eg1" || row.phase === "eg2") && row.caseId && row.caseId !== "-") {
+      const fullTitle = analysis.egCase?.name ? ` title="${escapeHtml(analysis.egCase.name)}"` : "";
       caseDisplay = `<span class="badge badge-pll-case"${fullTitle}>${escapeHtml(row.caseId)}</span>`;
     } else if ((row.phase === "layer" || row.phase === "face") && row.caseId && row.caseId !== "-") {
       caseDisplay = `<span class="cfop-slot-tag">${renderColorDotHtml(row.caseId)} ${escapeHtml(row.caseId)}</span>`;
@@ -368,8 +371,8 @@ export function renderCfopStepTable(solve, { detailed = false, basic = false, re
   `;
 }
 
-export function renderLastSolveCfopInline(solve, { basic = false, refMedians = null, twoByTwoMethod = "cll", turnMetric = undefined, doubleTurnDelayMs = undefined } = {}) {
-  return renderCfopStepTable(solve, { detailed: false, basic, refMedians, twoByTwoMethod, turnMetric, doubleTurnDelayMs });
+export function renderLastSolveCfopInline(solve, { basic = false, refMedians = null, twoByTwoMethod = "cll", layerTargetFaces = undefined, turnMetric = undefined, doubleTurnDelayMs = undefined } = {}) {
+  return renderCfopStepTable(solve, { detailed: false, basic, refMedians, twoByTwoMethod, layerTargetFaces, turnMetric, doubleTurnDelayMs });
 }
 
 function renderBreakdownCaseTable({
@@ -641,7 +644,7 @@ export function renderFirstLayerMoveHistogramHtml(moveDistribution = [], medianM
     const x = padL + i * slotW + (slotW - barW) / 2;
     const y = padT + plotH - barH;
     const cx = x + barW / 2;
-    const titleTxt = `${b.movesLabel} (${b.count} solve${b.count === 1 ? "" : "s"}, ${b.pct}%${b.medianMs != null ? `, Med ${formatSolveDisplay(b.medianMs)}` : ""})`;
+    const titleTxt = `${b.movesLabel} (${b.count} solve${b.count === 1 ? "" : "s"}, ${b.pct}%${b.medianMs != null ? `, Med ${formatCfopSplitMs(b.medianMs)}` : ""})`;
     const cls = b.isOutlier ? "chart-hist-bar chart-hist-bar-outlier" : "chart-hist-bar";
     return `
       <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" rx="3" class="${cls}">
@@ -760,8 +763,9 @@ export function renderFirstLayerBreakdownHtml(solvesList, { isOpen = true, twoBy
   `;
 }
 
-export function renderCllCasesBreakdownHtml(solvesList, { cllOpen = true, sortStateByTrack = {}, caseTags = {}, twoByTwoMethod = "cll", turnMetric = undefined, doubleTurnDelayMs = undefined } = {}) {
+export function renderCllCasesBreakdownHtml(solvesList, { cllOpen = true, sortStateByTrack = {}, caseTags = {}, twoByTwoMethod = "cll", layerTargetFaces = undefined, turnMetric = undefined, doubleTurnDelayMs = undefined } = {}) {
   const metricOpts = {
+    layerTargetFaces,
     turnMetric: sanitizeTurnMetric(turnMetric),
     doubleTurnDelayMs: sanitizeDoubleTurnDelayMs(doubleTurnDelayMs)
   };

@@ -6,6 +6,7 @@ import { escapeHtml } from '../../services/htmlUtils.js';
 import { applyColorsTo3DCube } from '../../caseVisualizer.js';
 import { createInlineCubeManager, resetCubeCamera } from './inlineCubePlayer.js';
 import { ICON_PLAY, ICON_SKIP_START, ICON_STEP_BACK, ICON_STEP_FORWARD, ICON_RESET_ANGLE, ICON_POPUP_SIM } from '../../ui/transportIcons.js';
+import { loadScrambleDisplay } from '../../cube/scrambleDisplayLoader.js';
 
 export const NOTATION_FACE_MOVES = [
   { letter: 'R', face: 'Right', desc: 'Clockwise if looking directly at the Right face (away from you).', demoAlg: 'R', demoSetup: "R'" },
@@ -413,13 +414,8 @@ export const SANDBOX_PUZZLES = [
   { id: '555', label: '5x5' }
 ];
 
-let SandboxSD = null;
 async function getSandboxScrambleDisplay() {
-  if (!SandboxSD && typeof window !== 'undefined') {
-    const mod = await import('scramble-display');
-    SandboxSD = mod.ScrambleDisplay;
-  }
-  return SandboxSD;
+  return loadScrambleDisplay();
 }
 
 export function createNotationTutorialView({

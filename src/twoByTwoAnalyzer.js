@@ -15,6 +15,7 @@ import {
 import {
   DEFAULT_TURN_METRIC,
   DEFAULT_DOUBLE_TURN_DELAY_MS,
+  getSolveTime,
   sanitizeTurnMetric,
   sanitizeDoubleTurnDelayMs,
   collapseTimedDoubleFlicks,
@@ -306,12 +307,16 @@ export async function initTwoByTwoAnalyzer() {
   initPromise = (async () => {
     try {
       const solvedData = await getSolvedOrientations("2x2x2");
-      if (!solvedData?.kpuzzle || !solvedData?.defaultPat) return false;
+      if (!solvedData?.kpuzzle || !solvedData?.defaultPat) {
+        initPromise = null;
+        return false;
+      }
       kp222 = solvedData.kpuzzle;
       defaultPat222 = solvedData.defaultPat;
       buildLookupTables(kp222, defaultPat222);
       return true;
     } catch (e) {
+      initPromise = null;
       console.warn("Could not initialize 2x2 CLL analyzer:", e);
       return false;
     }
@@ -735,11 +740,11 @@ export function analyzeTwoByTwoSolveSync(solve, options = {}) {
     return tVal;
   };
 
-  const preferredColors = new Set(
-    (Array.isArray(options.layerTargetFaces) ? options.layerTargetFaces : [])
-      .map(c => String(c || "").toLowerCase())
-      .filter(Boolean)
-  );
+  const layerFacesArr = (Array.isArray(options.layerTargetFaces) ? options.layerTargetFaces : [])
+    .map(c => String(c || "").toLowerCase())
+    .filter(Boolean);
+  const layerTargetFacesKey = [...new Set(layerFacesArr)].sort().join(",");
+  const preferredColors = new Set(layerFacesArr);
   const colorPreferenceRank = (colorName) => {
     const lower = String(colorName || "").toLowerCase();
     const prefBonus = preferredColors.has(lower) ? 100 : 0;
@@ -1111,6 +1116,7 @@ export function analyzeTwoByTwoSolveSync(solve, options = {}) {
       version: TWO_BY_TWO_ANALYSIS_VERSION,
       turnMetric,
       doubleTurnDelayMs,
+      layerTargetFacesKey,
       method: egMethod,
       methodPref,
       layerColor: faceColor,
@@ -1192,6 +1198,7 @@ export function analyzeTwoByTwoSolveSync(solve, options = {}) {
       version: TWO_BY_TWO_ANALYSIS_VERSION,
       turnMetric,
       doubleTurnDelayMs,
+      layerTargetFacesKey,
       method: "ortega",
       methodPref,
       layerColor: faceColor,
@@ -1333,6 +1340,7 @@ export function analyzeTwoByTwoSolveSync(solve, options = {}) {
     version: TWO_BY_TWO_ANALYSIS_VERSION,
     turnMetric,
     doubleTurnDelayMs,
+    layerTargetFacesKey,
     method: "cll",
     methodPref,
     layerColor,
@@ -1362,10 +1370,20 @@ export function ensureSolveTwoByTwo(solve, options = {}) {
     : "cll";
   const turnMetric = sanitizeTurnMetric(options.turnMetric);
   const doubleTurnDelayMs = sanitizeDoubleTurnDelayMs(options.doubleTurnDelayMs);
+  const layerFacesKey = [...new Set(
+    (Array.isArray(options.layerTargetFaces) ? options.layerTargetFaces : [])
+      .map(c => String(c || "").toLowerCase())
+      .filter(Boolean)
+  )].sort().join(",");
   const hasMoves = Boolean(solve.moves?.length);
+  const layerFacesMatch = !hasMoves ||
+    options.layerTargetFaces === undefined ||
+    solve.twoByTwo?.layerTargetFacesKey === undefined ||
+    solve.twoByTwo.layerTargetFacesKey === layerFacesKey;
   const metricMatches = !hasMoves || (
     (solve.twoByTwo?.turnMetric || DEFAULT_TURN_METRIC) === turnMetric &&
-    (solve.twoByTwo?.doubleTurnDelayMs ?? DEFAULT_DOUBLE_TURN_DELAY_MS) === doubleTurnDelayMs
+    (solve.twoByTwo?.doubleTurnDelayMs ?? DEFAULT_DOUBLE_TURN_DELAY_MS) === doubleTurnDelayMs &&
+    layerFacesMatch
   );
 
   const hasValidCache =
@@ -1428,14 +1446,6 @@ export function computeTwoByTwoAverages(solves = [], options = {}) {
     return Number((clean.reduce((a, b) => a + b, 0) / clean.length).toFixed(decimals));
   };
 
-  const medianFloat = (vals, decimals = 1) => {
-    const clean = vals.filter(v => typeof v === "number" && Number.isFinite(v)).sort((a, b) => a - b);
-    if (clean.length === 0) return null;
-    const mid = Math.floor(clean.length / 2);
-    const med = clean.length % 2 !== 0 ? clean[mid] : (clean[mid - 1] + clean[mid]) / 2;
-    return Number(med.toFixed(decimals));
-  };
-
   const totalTimes = [];
   const cubeTimes = [];
   const inspectionTimes = [];
@@ -1450,11 +1460,12 @@ export function computeTwoByTwoAverages(solves = [], options = {}) {
   let analyzedCount = 0;
 
   for (const s of validSolves) {
-    const timeVal = (s.penalty === "+2" || s.penalty === 2) && s.rawMs != null
-      ? s.rawMs + 2000
-      : (s.ms != null ? s.ms : s.rawMs);
+    const timeVal = getSolveTime(s);
     if (timeVal != null && Number.isFinite(timeVal)) totalTimes.push(timeVal);
-    if (typeof s.cubeMs === "number" && Number.isFinite(s.cubeMs)) cubeTimes.push(s.cubeMs);
+    const cubeMsVal = (typeof s.cubeMs === "number" && Number.isFinite(s.cubeMs))
+      ? s.cubeMs
+      : ((Array.isArray(s.moves) && s.moves.length > 0 && Number.isFinite(s.rawMs ?? s.ms)) ? (s.rawMs ?? s.ms) : null);
+    if (cubeMsVal != null) cubeTimes.push(cubeMsVal);
     if (typeof s.inspectionMs === "number" && Number.isFinite(s.inspectionMs)) inspectionTimes.push(s.inspectionMs);
     if (typeof s.pickupMs === "number" && Number.isFinite(s.pickupMs)) pickupTimes.push(s.pickupMs);
     if (typeof s.putdownMs === "number" && Number.isFinite(s.putdownMs)) putdownTimes.push(s.putdownMs);
@@ -1512,10 +1523,10 @@ export function computeTwoByTwoAverages(solves = [], options = {}) {
       face: computeMedian(phaseBuckets.face),
       oll: computeMedian(phaseBuckets.oll),
       pbl: computeMedian(phaseBuckets.pbl),
-      layerMoves: medianFloat(layerMoveCounts, 1),
-      cllMoves: medianFloat(cllMoveCounts, 1),
-      egMoves: medianFloat(egMoveCounts, 1),
-      pauseCount: medianFloat(pauseCounts, 1) ?? 0,
+      layerMoves: computeMedianFloat(layerMoveCounts, 1),
+      cllMoves: computeMedianFloat(cllMoveCounts, 1),
+      egMoves: computeMedianFloat(egMoveCounts, 1),
+      pauseCount: computeMedianFloat(pauseCounts, 1) ?? 0,
       pauseMs: computeMedian(pauseTimes) ?? 0
     },
     trimMean: {
@@ -1791,7 +1802,7 @@ export function computeFirstLayerStats(solves = [], options = {}) {
     times: allTimes,
     moves: allMoves,
     bestMs: Math.min(...allTimes),
-    worstMs: maxMoves != null ? Math.max(...allTimes) : null,
+    worstMs: allTimes.length > 0 ? Math.max(...allTimes) : null,
     medianMs: computeMedian(allTimes),
     trimMeanMs: computeTrimmedMean(allTimes, 0.10),
     bestMoves: minMoves,

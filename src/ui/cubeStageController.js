@@ -92,10 +92,6 @@ export function createCubeStageController({
       themeToggleBtn.setAttribute("data-tooltip", dark ? "Switch to Light Theme" : "Switch to Dark Theme");
       themeToggleBtn.removeAttribute("title");
     }
-    const toggleDark = document.getElementById("toggleDarkMode");
-    if (toggleDark) {
-      toggleDark.setAttribute("aria-pressed", String(Boolean(dark)));
-    }
   }
 
   function setDarkMode(enabled) {

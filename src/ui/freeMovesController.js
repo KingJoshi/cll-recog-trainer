@@ -34,7 +34,7 @@ export function createFreeMovesController({
     const reverseBtn = document.getElementById("freeMoveReverseBtn");
     const listEl = document.getElementById("freeMovesList");
     const wrapEl = document.getElementById("freeMovesHistoryWrap");
-    const wideWrap = document.getElementById("freeMovesWideWrap") || document.getElementById("freeMovesWideRow");
+    const wideWrap = document.getElementById("freeMovesWideWrap");
 
     if (countBadge) {
       countBadge.textContent = `${userFreeMoves.length} turn${userFreeMoves.length === 1 ? "" : "s"}`;

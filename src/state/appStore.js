@@ -338,6 +338,7 @@ export class AppStore {
     this.listeners = new Set();
     this._isHydrating = false;
     this._idbHydrated = !isIndexedDbAvailable();
+    this._idbHydratePromise = null;
     this._sessionsModifiedBeforeIdbHydrate = false;
     this._storageBackend = isIndexedDbAvailable() ? "indexeddb" : "localStorage";
 
@@ -473,7 +474,7 @@ export class AppStore {
       trainSubMode = "recog";
     }
 
-    const ohHand = savedSettings.ohHand === "right" ? "right" : (cookiePrefs.ohHand === "right" ? "right" : "left");
+    const ohHand = savedSettings.ohHand === "right" ? "right" : "left";
     const ohTableAbuse = savedSettings.ohTableAbuse !== undefined
       ? Boolean(savedSettings.ohTableAbuse)
       : (cookiePrefs.ohTableAbuse !== undefined ? Boolean(cookiePrefs.ohTableAbuse) : true);
@@ -659,6 +660,13 @@ export class AppStore {
     this.notify("persist", { section, ...detail });
   }
 
+  async whenIdbHydrated() {
+    if (!isIndexedDbAvailable() || this._idbHydrated) return;
+    if (this._idbHydratePromise) {
+      try { await this._idbHydratePromise; } catch {}
+    }
+  }
+
   getActiveSession() {
     return this.state.sessions.find(s => s.id === this.state.activeSessionId) || this.state.sessions[0];
   }
@@ -692,6 +700,9 @@ export class AppStore {
     if (isIndexedDbAvailable()) {
       if (!this._idbHydrated) {
         this._sessionsModifiedBeforeIdbHydrate = true;
+        setActiveSessionId(this.state.activeSessionId);
+        if (!silent) this._emitPersist("sessions");
+        return;
       }
       void saveSessionsToIdb(this.state.sessions).then(ok => {
         if (!ok) {
@@ -1454,8 +1465,8 @@ export class AppStore {
       showExtraWcaEvents: Boolean(s.showExtraWcaEvents),
       visibleEvents: sanitizeVisibleEvents(s.visibleEvents, s.showExtraWcaEvents),
       inspectionAudioMode: ["voice", "beep", "off"].includes(s.inspectionAudioMode) ? s.inspectionAudioMode : "voice",
-      showLayerSolutionsWidget: s.showLayerSolutionsWidget !== false,
-      showCrossSolutionsWidget: s.showCrossSolutionsWidget !== false,
+      showLayerSolutionsWidget: Boolean(s.showLayerSolutionsWidget),
+      showCrossSolutionsWidget: Boolean(s.showCrossSolutionsWidget),
       showStatsPanel: s.showStatsPanel !== false,
       statsPanelVisibility: ["always", "solve-only", "hidden"].includes(s.statsPanelVisibility) ? s.statsPanelVisibility : (s.showStatsPanel === false ? "hidden" : "always"),
       showFreeFaceTurns: Boolean(s.showFreeFaceTurns),
@@ -1540,8 +1551,8 @@ export class AppStore {
       showExtraWcaEvents: Boolean(s.showExtraWcaEvents),
       visibleEvents: sanitizeVisibleEvents(s.visibleEvents, s.showExtraWcaEvents),
       inspectionAudioMode: ["voice", "beep", "off"].includes(s.inspectionAudioMode) ? s.inspectionAudioMode : "voice",
-      showLayerSolutionsWidget: s.showLayerSolutionsWidget !== false,
-      showCrossSolutionsWidget: s.showCrossSolutionsWidget !== false,
+      showLayerSolutionsWidget: Boolean(s.showLayerSolutionsWidget),
+      showCrossSolutionsWidget: Boolean(s.showCrossSolutionsWidget),
       showStatsPanel: s.showStatsPanel !== false,
       statsPanelVisibility: ["always", "solve-only", "hidden"].includes(s.statsPanelVisibility) ? s.statsPanelVisibility : (s.showStatsPanel === false ? "hidden" : "always"),
       showFreeFaceTurns: Boolean(s.showFreeFaceTurns),
@@ -1568,6 +1579,7 @@ export class AppStore {
       puzzle: this.state.currentPuzzle,
       trackId: this.state.currentTrackId,
       mode: this.state.mode,
+      trainSubMode: this.state.trainSubMode,
       solveTarget: this.state.solveTarget
     };
     this._isHydrating = true;
@@ -1623,13 +1635,6 @@ export class AppStore {
         ? JSON.parse(JSON.stringify(mergedPayload.sessions))
         : this.state.sessions;
 
-      const desiredActiveId = savedSettings.activeSessionId || this.state.activeSessionId;
-      const exactActive = incomingSessions.find(sess => sess && sess.id === desiredActiveId) || null;
-      const activeSession = (exactActive && (exactActive.puzzle || "222") === currentPuzzle)
-        ? exactActive
-        : (pickMostRecentSession(incomingSessions, { puzzle: currentPuzzle, target: savedSettings.solveTarget }) || incomingSessions[0]);
-      const activeSessionId = activeSession.id;
-
       const rawSimSpeed = Number(savedSettings.simSpeed);
       const simSpeed = SIM_SPEED_OPTIONS.includes(rawSimSpeed) ? rawSimSpeed : 1;
 
@@ -1647,6 +1652,13 @@ export class AppStore {
       s.betaFeatures = EXPERIMENTAL_FEATURE_IDS.some(id => Boolean(incomingExp[id]));
       s.currentPuzzle = (!isPuzzleEnabled(s, currentPuzzle)) ? "333" : currentPuzzle;
       s.currentTrackId = (!isTrackEnabled(s, s.currentPuzzle, currentTrackId)) ? getFallbackTrackForPuzzle(s.currentPuzzle) : (s.currentPuzzle !== currentPuzzle ? (getDefaultTrack(s.currentPuzzle)?.id || "oll") : currentTrackId);
+
+      const desiredActiveId = savedSettings.activeSessionId || this.state.activeSessionId;
+      const exactActive = incomingSessions.find(sess => sess && sess.id === desiredActiveId) || null;
+      const activeSession = (exactActive && (exactActive.puzzle || "222") === s.currentPuzzle)
+        ? exactActive
+        : (pickMostRecentSession(incomingSessions, { puzzle: s.currentPuzzle, target: savedSettings.solveTarget }) || incomingSessions[0]);
+      const activeSessionId = activeSession.id;
       s.mode = mode;
       s.ohHand = savedSettings.ohHand === "right" ? "right" : "left";
       s.ohTableAbuse = savedSettings.ohTableAbuse !== undefined ? Boolean(savedSettings.ohTableAbuse) : true;
@@ -1722,11 +1734,11 @@ export class AppStore {
       const rawSynced222Method = savedSettings.twoByTwoMethod ?? s.twoByTwoMethod;
       s.twoByTwoMethod = ["cll", "auto", "ortega"].includes(rawSynced222Method) ? rawSynced222Method : "cll";
       s.trainSubMode = sanitizeTrainSubMode(savedSettings.trainSubMode);
-      if (s.mode === "simulate" && !PUZZLES[currentPuzzle]?.solveOnly && !PUZZLES[currentPuzzle]?.hideSimulate) {
+      if (s.mode === "simulate" && !PUZZLES[s.currentPuzzle]?.solveOnly && !PUZZLES[s.currentPuzzle]?.hideSimulate) {
         s.mode = "practice";
         s.trainSubMode = "simulate";
       }
-      if (PUZZLES[currentPuzzle]?.hideSimulate && s.trainSubMode === "simulate") {
+      if (PUZZLES[s.currentPuzzle]?.hideSimulate) {
         s.trainSubMode = "recog";
       }
       s.desktopMultiPane = savedSettings.desktopMultiPane ?? s.desktopMultiPane ?? true;
@@ -1769,7 +1781,7 @@ export class AppStore {
       s.pblSettings = mergedPayload.pblSettings ? JSON.parse(JSON.stringify(mergedPayload.pblSettings)) : {};
       s.lastSolve = activeSession.solves?.length ? activeSession.solves[activeSession.solves.length - 1] : null;
 
-      this.loadTrackSelection(currentPuzzle, currentTrackId);
+      this.loadTrackSelection(s.currentPuzzle, s.currentTrackId);
 
       // Persist hydrated state to IndexedDB / localStorage & cookie while _isHydrating suppresses persist loop
       this.saveSettings();
@@ -1795,63 +1807,81 @@ export class AppStore {
       this._idbHydrated = true;
       return { hydrated: false, migrated: false };
     }
+    if (this._idbHydratePromise) {
+      return this._idbHydratePromise;
+    }
 
-    const res = await loadAndMigrateSessionsFromIdb();
-    this._idbHydrated = true;
-    void requestPersistentStorage();
+    const runHydrate = async () => {
+      const res = await loadAndMigrateSessionsFromIdb();
+      if (res.readError) {
+        return { hydrated: false, migrated: false, readError: true };
+      }
+      this._idbHydrated = true;
+      void requestPersistentStorage();
 
-    if (Array.isArray(res.sessions) && res.sessions.length > 0) {
-      this._isHydrating = true;
-      try {
-        const s = this.state;
-        this.lastHydratePrev = {
-          puzzle: s.currentPuzzle,
-          trackId: s.currentTrackId,
-          mode: s.mode,
-          solveTarget: s.solveTarget
-        };
-        const nextSessions = this._sessionsModifiedBeforeIdbHydrate
-          ? mergeSessionLists(s.sessions, res.sessions)
-          : res.sessions;
+      if (Array.isArray(res.sessions) && res.sessions.length > 0) {
+        this._isHydrating = true;
+        try {
+          const s = this.state;
+          this.lastHydratePrev = {
+            puzzle: s.currentPuzzle,
+            trackId: s.currentTrackId,
+            mode: s.mode,
+            trainSubMode: s.trainSubMode,
+            solveTarget: s.solveTarget
+          };
+          const nextSessions = this._sessionsModifiedBeforeIdbHydrate
+            ? mergeSessionLists(s.sessions, res.sessions)
+            : res.sessions;
 
-        if (this._sessionsModifiedBeforeIdbHydrate) {
-          void saveSessionsToIdb(nextSessions);
-        }
-
-        const desiredActiveId = s.activeSessionId || this._pendingActiveSessionId || getActiveSessionId() || "";
-        this._pendingActiveSessionId = "";
-
-        s.sessions = nextSessions;
-        const exactMatch = nextSessions.find(sess => sess && sess.id === desiredActiveId) || null;
-        const activeSession = (exactMatch && (exactMatch.puzzle || "222") === s.currentPuzzle)
-          ? exactMatch
-          : (pickMostRecentSession(nextSessions, { puzzle: s.currentPuzzle, target: s.solveTarget }) || nextSessions[0]);
-        s.activeSessionId = activeSession.id;
-        setActiveSessionId(activeSession.id);
-        if (activeSession.target) {
-          s.solveTarget = activeSession.target;
-          if (!isTrackEnabled(s, s.currentPuzzle, s.solveTarget)) {
-            s.solveTarget = s.mode === "solve" ? "full" : getFallbackTrackForPuzzle(s.currentPuzzle);
+          if (this._sessionsModifiedBeforeIdbHydrate) {
+            void saveSessionsToIdb(nextSessions);
           }
+
+          const desiredActiveId = s.activeSessionId || this._pendingActiveSessionId || getActiveSessionId() || "";
+          this._pendingActiveSessionId = "";
+
+          s.sessions = nextSessions;
+          const exactMatch = nextSessions.find(sess => sess && sess.id === desiredActiveId) || null;
+          const activeSession = (exactMatch && (exactMatch.puzzle || "222") === s.currentPuzzle)
+            ? exactMatch
+            : (pickMostRecentSession(nextSessions, { puzzle: s.currentPuzzle, target: s.solveTarget }) || nextSessions[0]);
+          s.activeSessionId = activeSession.id;
+          setActiveSessionId(activeSession.id);
+          if (s.mode === "solve") {
+            s.solveTarget = "full";
+          } else if (activeSession.target) {
+            s.solveTarget = activeSession.target;
+            if (!isTrackEnabled(s, s.currentPuzzle, s.solveTarget)) {
+              s.solveTarget = getFallbackTrackForPuzzle(s.currentPuzzle);
+            }
+          }
+          s.lastSolve = activeSession.solves?.length ? activeSession.solves[activeSession.solves.length - 1] : null;
+          s.sessionLogPage = 1;
+          this.syncEffectiveSolveOptions();
+          if (activeSession.id !== desiredActiveId) {
+            this.saveSettings();
+          }
+        } finally {
+          this._isHydrating = false;
         }
-        s.lastSolve = activeSession.solves?.length ? activeSession.solves[activeSession.solves.length - 1] : null;
-        s.sessionLogPage = 1;
-        this.syncEffectiveSolveOptions();
-        if (activeSession.id !== desiredActiveId) {
-          this.saveSettings();
-        }
-      } finally {
-        this._isHydrating = false;
+
+        this.notify("hydrate", { source: "indexeddb" });
+        return { hydrated: true, migrated: Boolean(res.migrated) };
       }
 
-      this.notify("hydrate", { source: "indexeddb" });
-      return { hydrated: true, migrated: Boolean(res.migrated) };
-    }
+      if (Array.isArray(this.state.sessions) && this.state.sessions.length > 0) {
+        await saveSessionsToIdb(this.state.sessions);
+      }
+      return { hydrated: false, migrated: Boolean(res.migrated) };
+    };
 
-    if (Array.isArray(this.state.sessions) && this.state.sessions.length > 0) {
-      await saveSessionsToIdb(this.state.sessions);
+    this._idbHydratePromise = runHydrate();
+    try {
+      return await this._idbHydratePromise;
+    } finally {
+      this._idbHydratePromise = null;
     }
-    return { hydrated: false, migrated: Boolean(res.migrated) };
   }
 }
 

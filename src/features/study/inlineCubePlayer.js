@@ -14,14 +14,10 @@ import {
   ICON_RESET_ANGLE,
   ICON_POPUP_SIM
 } from '../../ui/transportIcons.js';
+import { loadScrambleDisplay } from '../../cube/scrambleDisplayLoader.js';
 
-let CachedScrambleDisplay = null;
 async function getScrambleDisplay() {
-  if (!CachedScrambleDisplay && typeof window !== 'undefined') {
-    const mod = await import('scramble-display');
-    CachedScrambleDisplay = mod.ScrambleDisplay;
-  }
-  return CachedScrambleDisplay;
+  return loadScrambleDisplay();
 }
 
 function parseCombinedMoves(setupStr, algStr) {

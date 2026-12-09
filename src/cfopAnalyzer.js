@@ -18,13 +18,18 @@ import {
 import {
   DEFAULT_TURN_METRIC,
   DEFAULT_DOUBLE_TURN_DELAY_MS,
+  getSolveTime,
   sanitizeTurnMetric,
   sanitizeDoubleTurnDelayMs,
   collapseTimedDoubleFlicks,
   countMovesForMetric,
+  computeMedian,
+  computeTrimmedMean,
   computeMedianFloat,
   computeTrimmedMeanFloat
 } from './services/solveStats.js';
+
+export { computeMedian, computeTrimmedMean };
 
 export const DEFAULT_PAUSE_THRESHOLD_MS = 400;
 export const CFOP_ANALYSIS_VERSION = 4;
@@ -55,7 +60,6 @@ export function computePhaseRecogSetupExec(
 
 let kp333 = null;
 let defaultPat = null;
-let solvedOrientations = []; // All 24 solved cube orientations
 let solvedOrientationsByCenterKey = null;
 let ollKeyMap = new Map();   // canonical orientation key -> ollCase object
 let pllKeyMap = new Map();   // canonical permutation key -> pllCase object
@@ -188,14 +192,17 @@ export async function initCfopAnalyzer() {
   initPromise = (async () => {
     try {
       const solvedData = await getSolvedOrientations('3x3x3');
-      if (!solvedData) return false;
+      if (!solvedData) {
+        initPromise = null;
+        return false;
+      }
       kp333 = solvedData.kpuzzle;
       defaultPat = solvedData.defaultPat;
-      solvedOrientations = solvedData.patterns;
       solvedOrientationsByCenterKey = solvedData.byCenterKey;
       buildOllAndPllTables(defaultPat);
       return true;
     } catch (e) {
+      initPromise = null;
       console.warn("Could not initialize CFOP analyzer:", e);
       return false;
     }
@@ -377,26 +384,6 @@ export function collapseDoubleFlickMoves(moveList = []) {
     }
   }
   return out;
-}
-
-export function computeMedian(vals = []) {
-  const clean = vals.filter(v => typeof v === "number" && Number.isFinite(v)).sort((a, b) => a - b);
-  if (clean.length === 0) return null;
-  const mid = Math.floor(clean.length / 2);
-  return clean.length % 2 !== 0
-    ? Math.round(clean[mid])
-    : Math.round((clean[mid - 1] + clean[mid]) / 2);
-}
-
-export function computeTrimmedMean(vals = [], trimRatio = 0.10) {
-  const clean = vals.filter(v => typeof v === "number" && Number.isFinite(v)).sort((a, b) => a - b);
-  if (clean.length === 0) return null;
-  if (clean.length < 3) {
-    return Math.round(clean.reduce((a, b) => a + b, 0) / clean.length);
-  }
-  const trimCount = Math.max(1, Math.min(Math.floor((clean.length - 1) / 2), Math.round(clean.length * trimRatio)));
-  const sliced = clean.slice(trimCount, clean.length - trimCount);
-  return Math.round(sliced.reduce((a, b) => a + b, 0) / sliced.length);
 }
 
 export function analyzeCfopSolveSync(solve, options = {}) {
@@ -980,29 +967,7 @@ export function computeCfopAverages(solves = [], options = {}) {
     return Number((clean.reduce((a, b) => a + b, 0) / clean.length).toFixed(decimals));
   };
 
-  const medianFloat = (vals, decimals = 1) => {
-    const clean = vals.filter(v => typeof v === "number" && Number.isFinite(v)).sort((a, b) => a - b);
-    if (clean.length === 0) return null;
-    const mid = Math.floor(clean.length / 2);
-    const med = clean.length % 2 !== 0 ? clean[mid] : (clean[mid - 1] + clean[mid]) / 2;
-    return Number(med.toFixed(decimals));
-  };
-
-  const trimFloat = (vals, decimals = 1, trimRatio = 0.10) => {
-    const clean = vals.filter(v => typeof v === "number" && Number.isFinite(v)).sort((a, b) => a - b);
-    if (clean.length === 0) return null;
-    if (clean.length < 3) {
-      return Number((clean.reduce((a, b) => a + b, 0) / clean.length).toFixed(decimals));
-    }
-    const trimCount = Math.max(1, Math.min(Math.floor((clean.length - 1) / 2), Math.round(clean.length * trimRatio)));
-    const sliced = clean.slice(trimCount, clean.length - trimCount);
-    return Number((sliced.reduce((a, b) => a + b, 0) / sliced.length).toFixed(decimals));
-  };
-
-  const totalTimes = validSolves.map(s => {
-    const ms = s.ms ?? s.time ?? 0;
-    return (s.penalty === "+2" || s.penalty === 2) ? ms + 2000 : ms;
-  });
+  const totalTimes = validSolves.map(s => getSolveTime(s));
 
   const crossVals = [];
   const f2l1Vals = [];
@@ -1083,7 +1048,7 @@ export function computeCfopAverages(solves = [], options = {}) {
       oll: computeMedian(ollVals),
       pll: computeMedian(pllVals),
       auf: computeMedian(aufVals),
-      pauseCount: medianFloat(pauseCountVals, 1),
+      pauseCount: computeMedianFloat(pauseCountVals, 1),
       pauseMs: computeMedian(pauseMsVals)
     },
     trimMean: {
@@ -1101,7 +1066,7 @@ export function computeCfopAverages(solves = [], options = {}) {
       oll: computeTrimmedMean(ollVals, 0.10),
       pll: computeTrimmedMean(pllVals, 0.10),
       auf: computeTrimmedMean(aufVals, 0.10),
-      pauseCount: trimFloat(pauseCountVals, 1, 0.10),
+      pauseCount: computeTrimmedMeanFloat(pauseCountVals, 1, 0.10),
       pauseMs: computeTrimmedMean(pauseMsVals, 0.10)
     }
   };
@@ -1218,56 +1183,60 @@ export function computeOllPllCaseStats(solves = [], options = {}) {
 
     if (cfop.ollCase && cfop.ollCase.id && cfop.ollCase.id !== "OLL Skip") {
       const rawOc = cfop.ollCase;
-      const oc = ollMode === "2look" ? mapOllCaseTo2Look(rawOc) : rawOc;
-      if (!ollMap.has(oc.id)) {
-        ollMap.set(oc.id, {
-          id: oc.id,
-          svgCaseId: oc.svgCaseId || oc.id,
-          name: oc.name || oc.id,
-          shortName: oc.shortName || oc.id,
-          group: oc.group || "OLL",
-          times: [],
-          pauseCounts: [],
-          pauseMsList: [],
-          recogMsList: [],
-          execMsList: [],
-          moveCounts: []
-        });
+      if (typeof rawOc.ms === "number" && rawOc.ms > 0) {
+        const oc = ollMode === "2look" ? mapOllCaseTo2Look(rawOc) : rawOc;
+        if (!ollMap.has(oc.id)) {
+          ollMap.set(oc.id, {
+            id: oc.id,
+            svgCaseId: oc.svgCaseId || oc.id,
+            name: oc.name || oc.id,
+            shortName: oc.shortName || oc.id,
+            group: oc.group || "OLL",
+            times: [],
+            pauseCounts: [],
+            pauseMsList: [],
+            recogMsList: [],
+            execMsList: [],
+            moveCounts: []
+          });
+        }
+        const entry = ollMap.get(oc.id);
+        entry.times.push(rawOc.ms);
+        if (typeof rawOc.pauseCount === "number") entry.pauseCounts.push(rawOc.pauseCount);
+        if (typeof rawOc.pauseMs === "number") entry.pauseMsList.push(rawOc.pauseMs);
+        if (typeof rawOc.recogMs === "number") entry.recogMsList.push(rawOc.recogMs);
+        if (typeof rawOc.execMs === "number") entry.execMsList.push(rawOc.execMs);
+        if (typeof rawOc.moveCount === "number") entry.moveCounts.push(rawOc.moveCount);
       }
-      const entry = ollMap.get(oc.id);
-      if (typeof rawOc.ms === "number" && rawOc.ms > 0) entry.times.push(rawOc.ms);
-      if (typeof rawOc.pauseCount === "number") entry.pauseCounts.push(rawOc.pauseCount);
-      if (typeof rawOc.pauseMs === "number") entry.pauseMsList.push(rawOc.pauseMs);
-      if (typeof rawOc.recogMs === "number") entry.recogMsList.push(rawOc.recogMs);
-      if (typeof rawOc.execMs === "number") entry.execMsList.push(rawOc.execMs);
-      if (typeof rawOc.moveCount === "number") entry.moveCounts.push(rawOc.moveCount);
     }
 
     if (cfop.pllCase && cfop.pllCase.id && cfop.pllCase.id !== "PLL Skip") {
       const rawPc = cfop.pllCase;
-      const pc = pllMode === "2look" ? mapPllCaseTo2Look(rawPc) : rawPc;
-      if (!pllMap.has(pc.id)) {
-        pllMap.set(pc.id, {
-          id: pc.id,
-          svgCaseId: pc.svgCaseId || pc.id,
-          name: pc.name || pc.id,
-          shortName: pc.shortName || pc.id,
-          group: pc.group || "PLL",
-          times: [],
-          pauseCounts: [],
-          pauseMsList: [],
-          recogMsList: [],
-          execMsList: [],
-          moveCounts: []
-        });
+      if (typeof rawPc.ms === "number" && rawPc.ms > 0) {
+        const pc = pllMode === "2look" ? mapPllCaseTo2Look(rawPc) : rawPc;
+        if (!pllMap.has(pc.id)) {
+          pllMap.set(pc.id, {
+            id: pc.id,
+            svgCaseId: pc.svgCaseId || pc.id,
+            name: pc.name || pc.id,
+            shortName: pc.shortName || pc.id,
+            group: pc.group || "PLL",
+            times: [],
+            pauseCounts: [],
+            pauseMsList: [],
+            recogMsList: [],
+            execMsList: [],
+            moveCounts: []
+          });
+        }
+        const entry = pllMap.get(pc.id);
+        entry.times.push(rawPc.ms);
+        if (typeof rawPc.pauseCount === "number") entry.pauseCounts.push(rawPc.pauseCount);
+        if (typeof rawPc.pauseMs === "number") entry.pauseMsList.push(rawPc.pauseMs);
+        if (typeof rawPc.recogMs === "number") entry.recogMsList.push(rawPc.recogMs);
+        if (typeof rawPc.execMs === "number") entry.execMsList.push(rawPc.execMs);
+        if (typeof rawPc.moveCount === "number") entry.moveCounts.push(rawPc.moveCount);
       }
-      const entry = pllMap.get(pc.id);
-      if (typeof rawPc.ms === "number" && rawPc.ms > 0) entry.times.push(rawPc.ms);
-      if (typeof rawPc.pauseCount === "number") entry.pauseCounts.push(rawPc.pauseCount);
-      if (typeof rawPc.pauseMs === "number") entry.pauseMsList.push(rawPc.pauseMs);
-      if (typeof rawPc.recogMs === "number") entry.recogMsList.push(rawPc.recogMs);
-      if (typeof rawPc.execMs === "number") entry.execMsList.push(rawPc.execMs);
-      if (typeof rawPc.moveCount === "number") entry.moveCounts.push(rawPc.moveCount);
     }
   }
 

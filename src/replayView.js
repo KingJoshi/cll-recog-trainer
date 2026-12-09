@@ -5,8 +5,7 @@ import { ensureSolveTwoByTwo } from './twoByTwoAnalyzer.js';
 import { applyColorsTo3DCube } from './caseVisualizer.js';
 import { getSolveTime } from './services/solveStats.js';
 import { ICON_PLAY, ICON_PAUSE, ICON_REPLAY } from './ui/transportIcons.js';
-
-let ScrambleDisplayClass = null;
+import { loadScrambleDisplay } from './cube/scrambleDisplayLoader.js';
 const ROTATION_TOKEN_RE = /^[xyz][2']?$/i;
 
 const HALF_SQRT2 = Math.SQRT1_2;
@@ -98,11 +97,7 @@ export function buildReplayDisplaySequence(scramble = "", moves = [], viewRotati
 }
 
 async function getScrambleDisplay() {
-  if (!ScrambleDisplayClass && typeof window !== "undefined") {
-    const mod = await import('scramble-display');
-    ScrambleDisplayClass = mod.ScrambleDisplay;
-  }
-  return ScrambleDisplayClass;
+  return loadScrambleDisplay();
 }
 
 export class SolveReplayViewer {

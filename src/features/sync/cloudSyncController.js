@@ -61,7 +61,6 @@ export function createCloudSyncController({
   const headerDot = typeof document !== "undefined" ? document.getElementById("cloudSyncHeaderDot") : null;
   const headerAvatar = typeof document !== "undefined" ? document.getElementById("cloudSyncHeaderAvatar") : null;
   const headerIcon = typeof document !== "undefined" ? document.getElementById("cloudSyncHeaderIcon") : null;
-  const headerLabel = typeof document !== "undefined" ? document.getElementById("cloudSyncHeaderLabel") : null;
 
   const settingsStatusEl = typeof document !== "undefined" ? document.getElementById("settingsCloudSyncStatus") : null;
   const settingsOpenBtn = typeof document !== "undefined" ? document.getElementById("settingsOpenCloudSyncBtn") : null;
@@ -160,16 +159,6 @@ export function createCloudSyncController({
         headerAvatar.hidden = true;
         headerIcon.hidden = false;
       }
-    }
-
-    if (headerLabel) {
-      if (!state.signedIn) headerLabel.textContent = "Cloud Sync";
-      else if (state.status === "syncing" || busy) headerLabel.textContent = "Syncing…";
-      else if (state.status === "needs_reauth") headerLabel.textContent = "Reconnect";
-      else if (state.status === "offline") headerLabel.textContent = "Offline";
-      else if (state.status === "error") headerLabel.textContent = "Sync Error";
-      else if (state.pendingChanges) headerLabel.textContent = "Pending…";
-      else headerLabel.textContent = "Synced";
     }
 
     if (headerBtn) {

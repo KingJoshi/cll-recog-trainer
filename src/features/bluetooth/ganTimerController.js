@@ -82,7 +82,7 @@ export function createGanTimerController({
   ganTimer.addEventListener("disconnected", (e) => {
     const reason = e.detail?.reason || "unexpected";
     getTimerCtrl()?.onGanTimerDisconnectedMidSolve?.();
-    if (reason !== "manual" || isTimerViewMode(appStore.state)) {
+    if (reason !== "manual") {
       const alertView = getDisconnectAlertView();
       alertView?.setTimerAlert?.(true);
       playDisconnectAlertSound();

@@ -27,9 +27,11 @@ export function createKeyboardRouter({
     // 1. Active modal (Escape closes top modal, Tab stays trapped inside it)
     if (modalManager?.hasOpenModal?.()) {
       modalManager.handleKeyDown(e);
-      if (isReplayOpen() && e.key !== "Escape" && e.key !== "Tab") {
+      const topEl = modalManager.getTopModal?.()?.el || null;
+      const topId = topEl?.id || "";
+      if (isReplayOpen() && (!topId || topId === "replayModal") && e.key !== "Escape" && e.key !== "Tab") {
         onReplayKey(e);
-      } else if (isQuickSimOpen() && e.key !== "Escape" && e.key !== "Tab") {
+      } else if (isQuickSimOpen() && (!topId || topId === "quickSimModal") && e.key !== "Escape" && e.key !== "Tab") {
         onQuickSimKey(e);
       }
       return true;

@@ -77,6 +77,7 @@ export function defaultLoadGisScript() {
     script.dataset.gisClient = "true";
 
     const timeout = setTimeout(() => {
+      try { script.remove(); } catch {}
       gisLoadPromise = null;
       reject(new Error("Timed out loading Google Sign-In. Check your internet connection."));
     }, 15000);
@@ -86,12 +87,14 @@ export function defaultLoadGisScript() {
       if (window.google?.accounts?.oauth2?.initTokenClient) {
         resolve(window.google);
       } else {
+        try { script.remove(); } catch {}
         gisLoadPromise = null;
         reject(new Error("Google Identity Services did not initialize properly."));
       }
     };
     script.onerror = () => {
       clearTimeout(timeout);
+      try { script.remove(); } catch {}
       gisLoadPromise = null;
       reject(new Error("Could not load Google Sign-In (you may be offline or blocked by a content blocker)."));
     };
@@ -164,6 +167,8 @@ export class GoogleDriveSyncService {
     this.lastVisibilityPullAt = 0;
     this.tokenClient = null;
     this.tokenClientId = "";
+    this._syncEpoch = 0;
+    this._mutationSeq = 0;
 
     this.status = this._computeInitialStatus();
 
@@ -264,6 +269,8 @@ export class GoogleDriveSyncService {
     saveStoredClientId(clientId);
     this.tokenClient = null;
     this.tokenClientId = "";
+    this._syncEpoch = 0;
+    this._mutationSeq = 0;
     this.emit();
   }
 
@@ -463,6 +470,7 @@ export class GoogleDriveSyncService {
   }
 
   async signOut() {
+    this._syncEpoch += 1;
     clearTimeout(this.autoSyncTimer);
     this.autoSyncTimer = 0;
     const activeToken = this.token?.accessToken;
@@ -474,6 +482,7 @@ export class GoogleDriveSyncService {
     this.lastError = "";
     this.lastSummary = null;
     this.pendingChanges = false;
+    this.pendingSyncAfterCurrent = false;
     this.emit();
 
     if (activeToken) {
@@ -501,6 +510,7 @@ export class GoogleDriveSyncService {
 
   scheduleAutoSync() {
     if (!this.isSignedIn() || this.meta.autoSync === false) return;
+    this._mutationSeq += 1;
     this.pendingChanges = true;
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       this.status = "offline";
@@ -589,8 +599,10 @@ export class GoogleDriveSyncService {
     return res.json();
   }
 
-  async _performDriveSync(accessToken, reason = "manual") {
+  async _performDriveSync(accessToken, reason = "manual", epoch = this._syncEpoch) {
+    const isStaleSession = () => epoch !== this._syncEpoch || !this.isSignedIn();
     let remoteFile = await this._findDriveSyncFile(accessToken);
+    if (isStaleSession()) return { aborted: true };
     let remotePayload = null;
 
     if (remoteFile?.id) {
@@ -604,6 +616,7 @@ export class GoogleDriveSyncService {
           throw err;
         }
       }
+      if (isStaleSession()) return { aborted: true };
     }
 
     const localPayload = exportLocalSyncPayload(this.appStore);
@@ -662,6 +675,8 @@ export class GoogleDriveSyncService {
       };
     }
 
+    if (isStaleSession()) return { aborted: true };
+
     saveSyncBaseSnapshot(merged, accountKey);
     const syncedAt = this.nowFn();
     this.meta = {
@@ -714,6 +729,7 @@ export class GoogleDriveSyncService {
     clearTimeout(this.autoSyncTimer);
     this.autoSyncTimer = 0;
 
+    const epoch = this._syncEpoch;
     this.syncing = true;
     this.pendingSyncAfterCurrent = false;
     this.status = "syncing";
@@ -721,7 +737,15 @@ export class GoogleDriveSyncService {
     this.emit();
 
     let result;
+    let startMutationSeq = this._mutationSeq;
     try {
+      if (typeof this.appStore?.whenIdbHydrated === "function") {
+        await this.appStore.whenIdbHydrated();
+      }
+      if (epoch !== this._syncEpoch || !this.isSignedIn()) {
+        return { aborted: true };
+      }
+
       let tokenObj = this._hasValidToken() ? this.token : null;
       if (!tokenObj) {
         if (!interactive) {
@@ -737,10 +761,18 @@ export class GoogleDriveSyncService {
         });
       }
 
+      if (epoch !== this._syncEpoch || !this.isSignedIn()) {
+        return { aborted: true };
+      }
+
+      startMutationSeq = this._mutationSeq;
       try {
-        result = await this._performDriveSync(tokenObj.accessToken, reason);
+        result = await this._performDriveSync(tokenObj.accessToken, reason, epoch);
       } catch (err) {
         if (err instanceof HttpStatusError && err.status === 401) {
+          if (epoch !== this._syncEpoch || !this.isSignedIn()) {
+            return { aborted: true };
+          }
           this.token = null;
           clearSessionToken();
           if (!interactive) {
@@ -754,19 +786,31 @@ export class GoogleDriveSyncService {
             loginHint: this.meta.email || "",
             promptOverride: ""
           });
-          result = await this._performDriveSync(refreshed.accessToken, reason);
+          if (epoch !== this._syncEpoch || !this.isSignedIn()) {
+            return { aborted: true };
+          }
+          startMutationSeq = this._mutationSeq;
+          result = await this._performDriveSync(refreshed.accessToken, reason, epoch);
         } else {
           throw err;
         }
       }
 
-      this.pendingChanges = false;
+      if (result?.aborted || epoch !== this._syncEpoch || !this.isSignedIn()) {
+        return { aborted: true };
+      }
+
+      const mutatedDuringSync = this._mutationSeq !== startMutationSeq;
+      this.pendingChanges = mutatedDuringSync;
       this.lastSummary = result.summary;
       this.status = "synced";
       this.lastError = "";
       this.emit();
       return result;
     } catch (err) {
+      if (epoch !== this._syncEpoch || !this.isSignedIn()) {
+        return { aborted: true };
+      }
       const msg = err?.message || "Sync failed.";
       this.status = "error";
       this.lastError = msg;
@@ -774,11 +818,10 @@ export class GoogleDriveSyncService {
       return { ok: false, error: msg };
     } finally {
       this.syncing = false;
-      if (this.pendingSyncAfterCurrent && this.isSignedIn() && this.status === "synced") {
-        this.pendingSyncAfterCurrent = false;
+      const shouldFollowUp = (this.pendingSyncAfterCurrent || this.pendingChanges) && epoch === this._syncEpoch && this.isSignedIn() && this.status === "synced";
+      this.pendingSyncAfterCurrent = false;
+      if (shouldFollowUp) {
         this.scheduleAutoSync();
-      } else {
-        this.pendingSyncAfterCurrent = false;
       }
     }
   }

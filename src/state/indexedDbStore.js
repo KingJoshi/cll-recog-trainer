@@ -32,8 +32,13 @@ export function openDb() {
           db.createObjectStore(IDB_STORE_NAME);
         }
       };
+      let blockedRejected = false;
       req.onsuccess = () => {
         const db = req.result;
+        if (blockedRejected) {
+          try { db.close(); } catch {}
+          return;
+        }
         db.onversionchange = () => {
           try { db.close(); } catch {}
           dbPromise = null;
@@ -48,6 +53,7 @@ export function openDb() {
         reject(req.error || new Error("Failed to open IndexedDB"));
       };
       req.onblocked = () => {
+        blockedRejected = true;
         dbPromise = null;
         reject(new Error("IndexedDB open blocked"));
       };
@@ -60,8 +66,8 @@ export function openDb() {
   return dbPromise;
 }
 
-export async function idbGet(key) {
-  if (!isIndexedDbAvailable()) return undefined;
+export async function idbGetResult(key) {
+  if (!isIndexedDbAvailable()) return { ok: false, value: undefined };
   try {
     const db = await openDb();
     return await new Promise((resolve) => {
@@ -69,16 +75,21 @@ export async function idbGet(key) {
         const tx = db.transaction(IDB_STORE_NAME, "readonly");
         const store = tx.objectStore(IDB_STORE_NAME);
         const req = store.get(key);
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => resolve(undefined);
-        tx.onabort = () => resolve(undefined);
+        req.onsuccess = () => resolve({ ok: true, value: req.result });
+        req.onerror = () => resolve({ ok: false, value: undefined });
+        tx.onabort = () => resolve({ ok: false, value: undefined });
       } catch {
-        resolve(undefined);
+        resolve({ ok: false, value: undefined });
       }
     });
   } catch {
-    return undefined;
+    return { ok: false, value: undefined };
   }
+}
+
+export async function idbGet(key) {
+  const res = await idbGetResult(key);
+  return res.value;
 }
 
 export async function idbSet(key, value) {

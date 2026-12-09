@@ -9,11 +9,10 @@ import { getEffectiveAlgsForCase } from '../../cube/algMirror.js';
 import { getCachedCaseSvg, renderCaseSvg } from '../../caseVisualizer.js';
 import { ScrambleTracker, formatMove } from '../../scrambleTracker.js';
 import { computeMedian } from '../../cfopAnalyzer.js';
-import { computeMedianFloat } from '../../services/solveStats.js';
-import { applyTrainingBottomOrientation, pickBottomLayerOrientation } from '../../services/scrambleService.js';
+import { computeMedianFloat, computeAverageOfN } from '../../services/solveStats.js';
+import { pickBottomLayerOrientation } from '../../services/scrambleService.js';
 import { getWeakestCasesForTrack } from '../../services/weakCasesService.js';
 import { escapeHtml, formatCfopSplitMs } from '../../services/htmlUtils.js';
-import { computeAverageOfN } from '../../services/solveStats.js';
 import { renderBottomLayerPickerHtml, bindBottomLayerPickerEvents } from '../../ui/bottomLayerPicker.js';
 
 export class AlgDrillView {
@@ -71,8 +70,12 @@ export class AlgDrillView {
   }
 
   _startLiveTimer() {
-    this._stopLiveTimer();
-    this._timerUiStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const startedAt = this._timerUiStartedAt ?? (typeof performance !== "undefined" ? performance.now() : Date.now());
+    if (this._timerInterval) {
+      clearInterval(this._timerInterval);
+      this._timerInterval = null;
+    }
+    this._timerUiStartedAt = startedAt;
     const updateTick = () => {
       const el = this.container?.querySelector?.("#algDrillTimerDisplay");
       if (!el || this._timerUiStartedAt == null) return;

@@ -1,9 +1,9 @@
 // Solve Panel View: compact rolling-stats strip (Ao5/Ao12/Ao100/Best/Mean), last solve breakdown, timer drill banner, and custom scramble
 
 import { Alg } from 'cubing/alg';
-import { initCfopAnalyzer, ensureSolveCfop, computeCfopAverages, isCfopAnalyzerReady, computeMedian, computeTrimmedMean } from '../../cfopAnalyzer.js';
+import { initCfopAnalyzer, ensureSolveCfop, computeCfopAverages, isCfopAnalyzerReady } from '../../cfopAnalyzer.js';
 import { initTwoByTwoAnalyzer, ensureSolveTwoByTwo, computeTwoByTwoAverages, isTwoByTwoAnalyzerReady } from '../../twoByTwoAnalyzer.js';
-import { averagePhase, medianPhase, trimMeanPhase, ganTimer } from '../../ganTimer.js';
+import { medianPhase, trimMeanPhase, ganTimer } from '../../ganTimer.js';
 import { stackmatTimer } from '../../stackmatTimer.js';
 import { smartCube } from '../../smartCube.js';
 import { getSolveTargetLabel } from '../../data/algRegistry.js';
@@ -11,7 +11,7 @@ import { getSolveTime, computeAverageOfN, getBestAverageOfN, countMovesForMetric
 import { caseById, isTimerViewMode } from '../../state/appStore.js';
 import { escapeHtml, formatSolveTime, formatSolveDisplay, formatCfopSplitMs } from '../../services/htmlUtils.js';
 import { showToast } from '../../ui/toastService.js';
-import { TIMER_DRILL_PRESETS, resolveTimerDrillPreset } from '../../ui/navController.js';
+import { resolveTimerDrillPreset } from '../../ui/navController.js';
 import { describeTrainingBottomOrientation, stripSolveCubeRotations } from '../../services/scrambleService.js';
 import { renderLastSolveCfopInline, renderSolvePhaseInline } from './cfopBreakdownRenderer.js';
 import { isInstantTimedDrillMode } from './timerController.js';
@@ -232,19 +232,15 @@ export function createSolvePanelView({
     const lastDrill = drillSolves.length ? drillSolves[drillSolves.length - 1] : appStore.state.lastSolve;
     const medPickup = medianPhase(pool, "pickupMs");
     const trimPickup = trimMeanPhase(pool, "pickupMs");
-    const avgPickup = averagePhase(pool, "pickupMs");
     const medCube = medianPhase(pool, "cubeMs");
     const trimCube = trimMeanPhase(pool, "cubeMs");
-    const avgCube = averagePhase(pool, "cubeMs");
     const medPutdown = medianPhase(pool, "putdownMs");
     const trimPutdown = trimMeanPhase(pool, "putdownMs");
-    const avgPutdown = averagePhase(pool, "putdownMs");
     const lastHandling = (lastDrill && lastDrill.pickupMs != null && lastDrill.putdownMs != null)
       ? (lastDrill.pickupMs + lastDrill.putdownMs)
       : null;
     const medHandling = (medPickup != null && medPutdown != null) ? (medPickup + medPutdown) : null;
     const trimHandling = (trimPickup != null && trimPutdown != null) ? (trimPickup + trimPutdown) : null;
-    const avgHandling = (avgPickup != null && avgPutdown != null) ? (avgPickup + avgPutdown) : null;
 
     const fmtSub = (med, trim) =>
       `Med: ${med != null ? formatCfopSplitMs(med) : "-"} · Trim: ${trim != null ? formatCfopSplitMs(trim) : "-"}`;
@@ -355,11 +351,12 @@ export function createSolvePanelView({
       doubleTurnDelayMs: sanitizeDoubleTurnDelayMs(s.doubleTurnDelayMs)
     };
 
+    const statsMode = s.statsDisplayMode || (s.showStatsPanel === false ? "none" : (s.advancedMode ? "advanced" : "basic"));
+    let refMedians = null;
     if (lastSolve) {
       const isLast222 = (lastSolve.puzzle || s.currentPuzzle) === "222";
       const twoByTwoOpts = { twoByTwoMethod: s.twoByTwoMethod || "cll", layerTargetFaces: s.layerTargetFaces, ...metricOpts };
       const refWindow = solves.slice(-100);
-      let refMedians = null;
       if (isLast222) {
         if (!isTwoByTwoAnalyzerReady()) {
           initTwoByTwoAnalyzer().then(() => {
@@ -367,7 +364,7 @@ export function createSolvePanelView({
           });
         }
         ensureSolveTwoByTwo(lastSolve, twoByTwoOpts);
-        if ((isTwoByTwoAnalyzerReady() || refWindow.some(sv => sv?.twoByTwo?.splits)) && refWindow.length >= 2) {
+        if (statsMode !== "none" && (isTwoByTwoAnalyzerReady() || refWindow.some(sv => sv?.twoByTwo?.splits)) && refWindow.length >= 2) {
           refMedians = computeTwoByTwoAverages(refWindow, twoByTwoOpts).median;
         }
       } else {
@@ -377,7 +374,7 @@ export function createSolvePanelView({
           });
         }
         ensureSolveCfop(lastSolve, metricOpts);
-        if ((isCfopAnalyzerReady() || refWindow.some(sv => sv?.cfop?.splits)) && refWindow.length >= 2) {
+        if (statsMode !== "none" && (isCfopAnalyzerReady() || refWindow.some(sv => sv?.cfop?.splits)) && refWindow.length >= 2) {
           refMedians = computeCfopAverages(refWindow, metricOpts).median;
         }
       }
@@ -398,13 +395,12 @@ export function createSolvePanelView({
       }
       const phaseMeta = renderSolvePhaseInline(lastSolve);
       if (phaseMeta) metaLine += ` · ${phaseMeta}`;
-      const statsMode = s.statsDisplayMode || (s.showStatsPanel === false ? "none" : (s.advancedMode ? "advanced" : "basic"));
       if (solveCaseEl) {
         solveCaseEl.innerHTML = `<div class="solve-case-meta">${metaLine}</div>`;
       }
       if (solveStepBreakdown) {
         const advTableHtml = (statsMode === "advanced" && lastSolve.moves && lastSolve.moves.length > 0)
-          ? renderLastSolveCfopInline(lastSolve, { basic: false, refMedians, twoByTwoMethod: s.twoByTwoMethod || "cll", ...metricOpts })
+          ? renderLastSolveCfopInline(lastSolve, { basic: false, refMedians, twoByTwoMethod: s.twoByTwoMethod || "cll", layerTargetFaces: s.layerTargetFaces, ...metricOpts })
           : "";
         solveStepBreakdown.innerHTML = advTableHtml;
         solveStepBreakdown.hidden = !advTableHtml;
@@ -456,7 +452,6 @@ export function createSolvePanelView({
       }
     }
 
-    const statsMode = s.statsDisplayMode || (s.showStatsPanel === false ? "none" : (s.advancedMode ? "advanced" : "basic"));
     const activeSess = appStore.getActiveSession?.();
     const openDetail = (sv, num) => getSolveDetailModal()?.open?.(sv, num);
     if (statsMode === "advanced") {
@@ -480,16 +475,8 @@ export function createSolvePanelView({
         const showInline = isTimerViewMode(s) && solves.length > 0;
         solveInlineRecentStats.hidden = !showInline;
         if (showInline) {
-          const refWindow = solves.slice(-100);
-          const isBasic222 = ((lastSolve?.puzzle || s.currentPuzzle) === "222");
-          const twoByTwoOpts = { twoByTwoMethod: s.twoByTwoMethod || "cll", layerTargetFaces: s.layerTargetFaces, ...metricOpts };
-          const basicRefMedians = (lastSolve && refWindow.length >= 2)
-            ? (isBasic222
-                ? computeTwoByTwoAverages(refWindow, twoByTwoOpts).median
-                : computeCfopAverages(refWindow, metricOpts).median)
-            : null;
           const basicStepHtml = (lastSolve && lastSolve.moves && lastSolve.moves.length > 0)
-            ? renderLastSolveCfopInline(lastSolve, { basic: true, refMedians: basicRefMedians, twoByTwoMethod: s.twoByTwoMethod || "cll", ...metricOpts })
+            ? renderLastSolveCfopInline(lastSolve, { basic: true, refMedians, twoByTwoMethod: s.twoByTwoMethod || "cll", layerTargetFaces: s.layerTargetFaces, ...metricOpts })
             : "";
           renderSolveStatsBar(solveInlineRecentStats, solves, {
             sessionName: activeSess?.name || "",

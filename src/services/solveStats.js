@@ -122,6 +122,30 @@ export function countMovesForMetric(moves = [], options = {}) {
   return reduced.length;
 }
 
+export function computeMedian(vals = []) {
+  const clean = (Array.isArray(vals) ? vals : [])
+    .filter(v => typeof v === "number" && Number.isFinite(v))
+    .sort((a, b) => a - b);
+  if (clean.length === 0) return null;
+  const mid = Math.floor(clean.length / 2);
+  return clean.length % 2 !== 0
+    ? Math.round(clean[mid])
+    : Math.round((clean[mid - 1] + clean[mid]) / 2);
+}
+
+export function computeTrimmedMean(vals = [], trimRatio = 0.10) {
+  const clean = (Array.isArray(vals) ? vals : [])
+    .filter(v => typeof v === "number" && Number.isFinite(v))
+    .sort((a, b) => a - b);
+  if (clean.length === 0) return null;
+  if (clean.length < 3) {
+    return Math.round(clean.reduce((a, b) => a + b, 0) / clean.length);
+  }
+  const trimCount = Math.max(1, Math.min(Math.floor((clean.length - 1) / 2), Math.round(clean.length * trimRatio)));
+  const sliced = clean.slice(trimCount, clean.length - trimCount);
+  return Math.round(sliced.reduce((a, b) => a + b, 0) / sliced.length);
+}
+
 export function computeMedianFloat(vals = [], decimals = 1) {
   const clean = (Array.isArray(vals) ? vals : [])
     .filter(v => typeof v === "number" && Number.isFinite(v))
@@ -181,9 +205,7 @@ export function computeCaseStats(times = []) {
   const worst = Math.max(...times);
   const sum = times.reduce((acc, t) => acc + t, 0);
   const mean = Math.round(sum / attempts);
-  const sorted = [...times].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  const median = sorted.length % 2 !== 0 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+  const median = computeMedian(times);
   return { attempts, best, worst, mean, median };
 }
 
@@ -241,11 +263,34 @@ export function computeAverageOfN(solves, n) {
   return Math.round(sum / trimmed.length);
 }
 
+function computeTrimmedWindowAvg(times, startIdx, n, trim) {
+  let dnfCount = 0;
+  const windowTimes = new Array(n);
+  for (let k = 0; k < n; k++) {
+    const t = times[startIdx + k];
+    if (t === Infinity) {
+      dnfCount++;
+      if (dnfCount > trim) return -1;
+    }
+    windowTimes[k] = t;
+  }
+  windowTimes.sort((a, b) => a - b);
+  let sum = 0;
+  for (let k = trim; k < n - trim; k++) {
+    const t = windowTimes[k];
+    if (!Number.isFinite(t)) return -1;
+    sum += t;
+  }
+  return Math.round(sum / (n - 2 * trim));
+}
+
 export function getBestAverageOfN(solves, n) {
   if (!solves || solves.length < n) return null;
+  const trim = n < 40 ? 1 : Math.ceil(n * 0.05);
+  const times = solves.map(s => getSolveTime(s));
   let best = null;
-  for (let i = 0; i <= solves.length - n; i++) {
-    const ao = computeAverageOfN(solves.slice(i, i + n), n);
+  for (let i = 0; i <= times.length - n; i++) {
+    const ao = computeTrimmedWindowAvg(times, i, n, trim);
     if (ao !== null && ao !== -1 && Number.isFinite(ao) && (best === null || ao < best)) {
       best = ao;
     }
@@ -266,9 +311,7 @@ export function computeStats(solves = []) {
   const worst = Math.max(...validTimes);
   const sum = validTimes.reduce((acc, t) => acc + t, 0);
   const mean = Math.round(sum / validTimes.length);
-  const sorted = [...validTimes].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  const median = sorted.length % 2 !== 0 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+  const median = computeMedian(validTimes);
 
   return {
     count: solves.length,
@@ -375,16 +418,18 @@ export function exportSolvesToCSV(solves = [], sessionName = "Session") {
 
     const two = s.twoByTwo;
     const layerStep = two?.steps?.find(st => st.phase === "layer" || st.phase === "face");
+    const llCaseObj = two?.cllCase || two?.egCase;
+    const llStep = two?.steps?.find(st => st.phase === "cll" || st.phase === "eg1" || st.phase === "eg2");
     const twoMethod = two?.method || "";
     const twoLayerColor = two?.layerColor || "";
     const twoLayerSec = fmtSec(two?.splits?.layer ?? two?.splits?.face);
     const twoLayerMoves = layerStep?.moveCount ?? "";
-    const twoCllSec = fmtSec(two?.splits?.cll);
-    const twoCllCase = two?.cllCase?.shortName || two?.cllCase?.id || "";
-    const twoCllRecogSec = fmtSec(two?.cllCase?.recogMs);
-    const twoCllSetup = two?.cllCase?.setupMoves || "";
-    const twoCllExecSec = fmtSec(two?.cllCase?.execMs);
-    const twoCllMoves = two?.cllCase?.moveCount ?? "";
+    const twoCllSec = fmtSec(two?.splits?.cll ?? two?.splits?.eg);
+    const twoCllCase = llCaseObj?.shortName || llCaseObj?.id || "";
+    const twoCllRecogSec = fmtSec(llCaseObj?.recogMs ?? llStep?.recogMs);
+    const twoCllSetup = llCaseObj?.setupMoves ?? llStep?.setupMoves ?? "";
+    const twoCllExecSec = fmtSec(llCaseObj?.execMs ?? llStep?.execMs);
+    const twoCllMoves = llCaseObj?.moveCount ?? llStep?.moveCount ?? "";
     const twoAufSec = fmtSec(two?.splits?.auf);
     const twoAufMoves = two?.aufSummary?.caseId || "";
     const analysisStepsStr = formatAnalysisSteps(s);

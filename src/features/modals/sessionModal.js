@@ -1,6 +1,6 @@
 // Multi-session Create/Edit/Switch/Delete controller & modal
 
-import { getSolveTargetsForPuzzle } from '../../data/algRegistry.js';
+import { PUZZLES, getSolveTargetsForPuzzle } from '../../data/algRegistry.js';
 import { isBetaTrack, isTrackEnabled } from '../../state/appStore.js';
 import { getDropdownSessionsForPuzzle } from '../../state/sessionStore.js';
 import { escapeHtml } from '../../services/htmlUtils.js';
@@ -27,7 +27,6 @@ export function createSessionModalController({
   const saveBtn = typeof document !== "undefined" ? document.getElementById("sessionModalSaveBtn") : null;
 
   const solveSessionSelect = typeof document !== "undefined" ? document.getElementById("solveSessionSelect") : null;
-  const solveSessionBadge = typeof document !== "undefined" ? document.getElementById("solveSessionBadge") : null;
   const newSessionBtn = typeof document !== "undefined" ? document.getElementById("newSessionBtn") : null;
   const renameSessionBtn = typeof document !== "undefined" ? document.getElementById("renameSessionBtn") : null;
   const deleteSessionBtn = typeof document !== "undefined" ? document.getElementById("deleteSessionBtn") : null;
@@ -39,12 +38,8 @@ export function createSessionModalController({
     const ordered = getDropdownSessionsForPuzzle(s.sessions, s.currentPuzzle, s.activeSessionId);
     if (solveSessionSelect) {
       solveSessionSelect.innerHTML = ordered.map(sess =>
-        `<option value="${sess.id}" ${sess.id === s.activeSessionId ? "selected" : ""}>${escapeHtml(sess.name)} (${sess.solves ? sess.solves.length : 0})</option>`
+        `<option value="${escapeHtml(sess.id)}" ${sess.id === s.activeSessionId ? "selected" : ""}>${escapeHtml(sess.name)} (${sess.solves ? sess.solves.length : 0})</option>`
       ).join("");
-    }
-    const current = appStore.getActiveSession();
-    if (solveSessionBadge && current) {
-      solveSessionBadge.textContent = `${current.name} (${current.solves ? current.solves.length : 0})`;
     }
   }
 
@@ -90,7 +85,7 @@ export function createSessionModalController({
       if (inspectionCheckbox) inspectionCheckbox.checked = current.inspection ?? defaultInspection;
       if (showInDropdownCheckbox) showInDropdownCheckbox.checked = !current.hiddenFromDropdown;
     } else {
-      const pName = s.currentPuzzle === "222" ? "2x2" : s.currentPuzzle === "333oh" ? "3x3 OH" : s.currentPuzzle === "333" ? "3x3" : s.currentPuzzle === "444" ? "4x4" : "5x5";
+      const pName = PUZZLES[s.currentPuzzle]?.shortName || PUZZLES[s.currentPuzzle]?.name || s.currentPuzzle;
       if (titleEl) titleEl.textContent = `New ${pName} Session`;
       const matching = s.sessions.filter(sess => (sess.puzzle || "222") === s.currentPuzzle);
       if (nameInput) nameInput.value = `${s.currentPuzzle === "222" ? "Session" : `${pName} Session`} ${matching.length + 1}`;
@@ -193,6 +188,7 @@ export function createSessionModalController({
         solves: []
       });
       s.activeSessionId = newId;
+      s.lastSolve = null;
     }
 
     s.solveTarget = target;
@@ -204,6 +200,7 @@ export function createSessionModalController({
     getNavCtrl()?.renderTrackBar?.();
     getNavCtrl()?.renderStage?.();
     getSolvePanel()?.renderSolvePanel?.();
+    getStatsCtrl()?.updateStatsTable?.();
     getNavCtrl()?.regenerateScramble?.();
   }
 

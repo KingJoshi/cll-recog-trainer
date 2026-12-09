@@ -183,8 +183,12 @@ export function clearSyncMeta() {
 }
 
 export function loadSessionToken() {
-  return readSessionStorageJSON(SYNC_TOKEN_SESSION_KEY, null)
-    || readStorageJSON(SYNC_TOKEN_SESSION_KEY, null);
+  const sessTok = readSessionStorageJSON(SYNC_TOKEN_SESSION_KEY, null);
+  const localTok = readStorageJSON(SYNC_TOKEN_SESSION_KEY, null);
+  if (sessTok && localTok) {
+    return Number(localTok.expiresAt || 0) > Number(sessTok.expiresAt || 0) ? localTok : sessTok;
+  }
+  return sessTok || localTok;
 }
 
 export function saveSessionToken(tokenObj) {

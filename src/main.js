@@ -1,7 +1,7 @@
 // Composition Root — wires centralized state, controllers, views, and keyboard routing
 import './styles/index.css';
 
-import { PUZZLES, getTrack, getSolveTargetInfo, onPreferredAlgChange } from './data/algRegistry.js';
+import { PUZZLES, onPreferredAlgChange } from './data/algRegistry.js';
 import { StudyView } from './studyView.js';
 import { PracticeView } from './practiceView.js';
 import { AlgDrillView } from './features/practice/algDrillView.js';
@@ -46,12 +46,6 @@ import { createSettingsModalController } from './features/modals/settingsModal.j
 import { createShortcutsModalController } from './features/modals/shortcutsModal.js';
 import { createOnboardingWizard } from './features/onboarding/onboardingWizard.js';
 import { createNotationTutorialView } from './features/study/notationTutorialView.js';
-
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js').catch(err => {
-    console.warn('Service worker registration failed:', err);
-  });
-}
 
 let studyView;
 let notationView;
@@ -643,8 +637,9 @@ function handleCustomShortcutKeyDown(e) {
   if (!actionId) return false;
 
   if (actionId.startsWith("move:")) {
+    if (s.mode === "notation") return false;
     // Preserve Learn / Recognition Training behavior for uncustomized Free Turn defaults
-    if ((s.mode === "study" || (s.mode === "practice" && !timerActive)) && !(actionId in overrides)) {
+    if ((s.mode === "study" || (s.mode === "practice" && !timerActive && !isSimulateViewMode(s))) && !(actionId in overrides)) {
       return false;
     }
     const move = actionId.slice(5);
@@ -704,8 +699,7 @@ function handleCustomShortcutKeyDown(e) {
       return true;
     case "action:toggleAlwaysWhiteBottom":
       e.preventDefault();
-      s.alwaysWhiteBottom = !s.alwaysWhiteBottom;
-      appStore.saveSettings();
+      appStore.setAlwaysWhiteBottom(!s.alwaysWhiteBottom);
       settingsModal.renderToggles();
       navCtrl.regenerateScramble();
       settingsModal.refreshActiveViews();
@@ -720,14 +714,10 @@ function handleCustomShortcutKeyDown(e) {
     case "action:toggleShowReflection":
       e.preventDefault();
       appStore.setShowReflection(!s.showReflection);
-      cubeStage.applyReflection();
-      settingsModal.renderToggles();
       return true;
     case "action:toggleOhHand":
       e.preventDefault();
       appStore.setOhHand((s.ohHand || "left") === "left" ? "right" : "left");
-      settingsModal.renderToggles();
-      settingsModal.refreshActiveViews();
       return true;
     case "action:toggleDark":
       e.preventDefault();
@@ -870,6 +860,7 @@ function refreshAllViewsAfterHydrate() {
   const puzzleChanged = Boolean(prev.puzzle && prev.puzzle !== s.currentPuzzle);
   const trackChanged = Boolean(prev.trackId && prev.trackId !== s.currentTrackId);
   const modeChanged = Boolean(prev.mode && prev.mode !== s.mode);
+  const subModeChanged = Boolean(prev.trainSubMode && prev.trainSubMode !== s.trainSubMode);
   const targetChanged = Boolean(prev.solveTarget && prev.solveTarget !== s.solveTarget);
 
   clearSvgCache();
@@ -885,9 +876,12 @@ function refreshAllViewsAfterHydrate() {
   navCtrl?.renderPuzzleButtons?.();
 
   if (s.mode !== "study") studyView?.deactivate?.();
-  if (s.mode !== "practice" || isTimerViewMode(s) || isSimulateViewMode(s)) {
+  if (s.mode !== "practice" || isTimerViewMode(s) || isSimulateViewMode(s) || s.trainSubMode === "alg-drill") {
     practiceView?.deactivate?.();
     cubeStage.setTwoSidedCameraLock(false);
+  }
+  if (s.mode !== "practice" || s.trainSubMode !== "alg-drill") {
+    algDrillView?.deactivate?.();
   }
   if (!isSimulateViewMode(s)) simulatorCtrl?.simTeardown?.();
 
@@ -933,17 +927,17 @@ function refreshAllViewsAfterHydrate() {
       navCtrl?.regenerateScramble?.();
     }
   } else if (isSimulateViewMode(s)) {
-    if (modeChanged || puzzleChanged || trackChanged) {
+    if (modeChanged || subModeChanged || puzzleChanged || trackChanged) {
       simulatorCtrl?.simInit?.();
     }
   } else if (s.mode === "practice" && s.trainSubMode === "alg-drill") {
-    if (modeChanged || puzzleChanged || trackChanged) {
+    if (modeChanged || subModeChanged || puzzleChanged || trackChanged) {
       algDrillView?.setTrack?.(s.currentPuzzle, s.currentTrackId);
     } else {
       algDrillView?.render?.();
     }
   } else if (s.mode === "practice") {
-    if (modeChanged || puzzleChanged || trackChanged) {
+    if (modeChanged || subModeChanged || puzzleChanged || trackChanged) {
       practiceView?.setTrack?.(s.currentPuzzle, s.currentTrackId);
     } else {
       practiceView?.render?.();

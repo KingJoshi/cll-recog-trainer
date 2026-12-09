@@ -177,7 +177,10 @@ export function createStatsPanelController({
     const trackStatCount = Object.keys(trackStatBucket).filter(id => (trackStatBucket[id]?.shown || 0) > 0).length;
     const allSolves = sess.solves || [];
     const trackCaseIds = track?.cases ? track.cases.map(c => c.id) : [];
-    const matchingTrackSolves = allSolves.filter(sv => (sv.track && sv.track === s.currentTrackId) || (sv.id && trackCaseIds.includes(sv.id)));
+    const isTargetCaseSolve = (sv) =>
+      (sv.target && sv.target !== "full" && sv.track === s.currentTrackId) ||
+      (sv.id && trackCaseIds.includes(sv.id));
+    const matchingTrackSolves = allSolves.filter(isTargetCaseSolve);
 
     if (titleRecogTrack) titleRecogTrack.textContent = `Recognition Stats (${pName} ${tName})`;
     if (descRecogTrack) descRecogTrack.textContent = trackStatCount > 0 ? `Clears recognition accuracy for ${trackStatCount} practiced case${trackStatCount === 1 ? "" : "s"} in ${pName} ${tName}.` : `No recognition stats recorded yet for ${pName} ${tName}.`;
@@ -225,7 +228,7 @@ export function createStatsPanelController({
       } else if (doCaseTimes) {
         const removed = [];
         const filtered = (sess.solves || []).filter(sv => {
-          const shouldRemove = (sv.track && sv.track === s.currentTrackId) || (sv.id && trackCaseIds.includes(sv.id));
+          const shouldRemove = isTargetCaseSolve(sv);
           if (shouldRemove) removed.push(sv);
           return !shouldRemove;
         });
@@ -243,19 +246,17 @@ export function createStatsPanelController({
       showToast(`Reset: ${doneLabels.join(", ")}.`, "success", 2600);
     };
 
-    const cleanup = () => {
-      closeBtn?.removeEventListener("click", onCloseClick);
-      cancelBtn?.removeEventListener("click", onCloseClick);
-      confirmBtn?.removeEventListener("click", onConfirmClick);
-    };
-
-    closeBtn?.addEventListener("click", onCloseClick);
-    cancelBtn?.addEventListener("click", onCloseClick);
-    confirmBtn?.addEventListener("click", onConfirmClick);
+    if (closeBtn) closeBtn.onclick = onCloseClick;
+    if (cancelBtn) cancelBtn.onclick = onCloseClick;
+    if (confirmBtn) confirmBtn.onclick = onConfirmClick;
 
     modalManager.open(modalEl, {
       initialFocus: confirmBtn,
-      onClose: cleanup
+      onClose: () => {
+        if (closeBtn) closeBtn.onclick = null;
+        if (cancelBtn) cancelBtn.onclick = null;
+        if (confirmBtn) confirmBtn.onclick = null;
+      }
     });
   });
 

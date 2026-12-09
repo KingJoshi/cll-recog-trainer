@@ -206,11 +206,6 @@ export function collectCaseSolves({
   return matches;
 }
 
-function meanOf(nums) {
-  if (!nums.length) return null;
-  return nums.reduce((a, b) => a + b, 0) / nums.length;
-}
-
 function percentile(sortedNums, p) {
   if (!sortedNums.length) return null;
   if (sortedNums.length === 1) return sortedNums[0];
@@ -392,10 +387,13 @@ export function sortCaseSolveEntries(entries = [], sortState = { col: "solveNum"
   const col = sortState?.col || "solveNum";
   const dir = sortState?.dir === "asc" ? "asc" : "desc";
   return [...entries].sort((a, b) => {
-    const vA = Number.isFinite(a[col]) ? a[col] : -1;
-    const vB = Number.isFinite(b[col]) ? b[col] : -1;
-    if (vA < vB) return dir === "asc" ? -1 : 1;
-    if (vA > vB) return dir === "asc" ? 1 : -1;
+    const aOk = typeof a[col] === "number" && Number.isFinite(a[col]);
+    const bOk = typeof b[col] === "number" && Number.isFinite(b[col]);
+    if (!aOk && !bOk) return (b.solveNum ?? 0) - (a.solveNum ?? 0);
+    if (!aOk) return 1;
+    if (!bOk) return -1;
+    if (a[col] < b[col]) return dir === "asc" ? -1 : 1;
+    if (a[col] > b[col]) return dir === "asc" ? 1 : -1;
     return (b.solveNum ?? 0) - (a.solveNum ?? 0);
   });
 }
@@ -412,6 +410,7 @@ export function renderCaseSolvesModalBodyHtml({
     return `<p class="cfop-case-empty">No matching solves recorded for <strong>${escapeHtml(caseLabel || "this case")}</strong> in the current view.</p>`;
   }
 
+  const entryIndexMap = new Map(entries.map((e, i) => [e, i]));
   const sorted = sortCaseSolveEntries(entries, sortState);
   const sortArrow = (col) => sortState?.col === col ? (sortState.dir === "asc" ? " ▲" : " ▼") : "";
 
@@ -489,7 +488,7 @@ export function renderCaseSolvesModalBodyHtml({
       : `<span class="cfop-muted-dash">-</span>`;
     const dateTxt = entry.at ? escapeHtml(formatSolveDate(entry.at)) : "-";
     const numLabel = entry.solveNum != null ? `#${entry.solveNum}` : `#${idx + 1}`;
-    const originalIdx = entries.indexOf(entry);
+    const originalIdx = entryIndexMap.get(entry) ?? idx;
 
     return `
       <tr>
@@ -565,7 +564,7 @@ export function createCaseSolvesModal({
           sortState.dir = sortState.dir === "asc" ? "desc" : "asc";
         } else {
           sortState.col = col;
-          sortState.dir = col === "solveNum" ? "desc" : "desc";
+          sortState.dir = "desc";
         }
         renderBody();
       });

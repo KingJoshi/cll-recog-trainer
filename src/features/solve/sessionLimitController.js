@@ -279,6 +279,8 @@ export function createSessionLimitController({
     }
   }
 
+  let lastBannerRenderKey = "";
+
   function render() {
     const timeText = formatCountdownMs(remainingMs);
     const labelText = formatMinutesLabel(durationMinutes);
@@ -346,6 +348,7 @@ export function createSessionLimitController({
     if (!bannerEl) return;
 
     if (status === "idle") {
+      lastBannerRenderKey = "";
       bannerEl.hidden = true;
       bannerEl.className = "solve-limit-banner";
       bannerEl.innerHTML = "";
@@ -355,6 +358,9 @@ export function createSessionLimitController({
     bannerEl.hidden = false;
 
     if (status === "expired") {
+      const renderKey = `expired|${labelText}|${durationMinutes}|${solvesCompleted}`;
+      if (renderKey === lastBannerRenderKey) return;
+      lastBannerRenderKey = renderKey;
       const solvesCopy = solvesCompleted > 0
         ? `${solvesCompleted} solve${solvesCompleted === 1 ? "" : "s"} completed · Great session!`
         : "Your preset cubing time allowance is complete.";
@@ -376,6 +382,9 @@ export function createSessionLimitController({
     }
 
     if (status === "finishing") {
+      const renderKey = `finishing|${labelText}`;
+      if (renderKey === lastBannerRenderKey) return;
+      lastBannerRenderKey = renderKey;
       bannerEl.className = "solve-limit-banner is-finishing";
       bannerEl.innerHTML = `
         <div class="solve-limit-main">
@@ -394,6 +403,10 @@ export function createSessionLimitController({
     const pctLeft = totalMs > 0 ? Math.max(0, Math.min(100, Math.round((remainingMs / totalMs) * 100))) : 0;
     const isUrgent = remainingMs <= 5_000;
     const isWarning = !isUrgent && remainingMs <= 60_000;
+    const calloutKey = activeCallout ? `${activeCallout.tone || "info"}:${activeCallout.text || ""}` : "";
+    const renderKey = `${status}|${timeText}|${durationMinutes}|${solvesCompleted}|${calloutKey}|${pctLeft}|${isUrgent}|${isWarning}`;
+    if (renderKey === lastBannerRenderKey) return;
+    lastBannerRenderKey = renderKey;
     bannerEl.className = `solve-limit-banner ${isUrgent ? "is-urgent" : (isWarning ? "is-warning" : "")} ${status === "paused" ? "is-paused" : ""}`.trim();
 
     const calloutHtml = activeCallout

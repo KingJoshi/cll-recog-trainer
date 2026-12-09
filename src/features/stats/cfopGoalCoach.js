@@ -38,8 +38,12 @@ export function computeCfopGoalAnalysis(solves = [], goalOrOpts = 12) {
   const validSolves = (solves || []).filter(s => s && s.penalty !== "DNF" && s.penalty !== -1);
   if (validSolves.length === 0) return null;
 
+  const metricOpts = {
+    turnMetric: opts.turnMetric,
+    doubleTurnDelayMs: opts.doubleTurnDelayMs
+  };
   const recentWindow = validSolves.slice(-12);
-  const avg = computeCfopAverages(recentWindow);
+  const avg = computeCfopAverages(recentWindow, metricOpts);
   const med = avg.median || {};
 
   // Ideal sub-X pace covers the full timer solve: Pick-up is included in Cross,
@@ -114,7 +118,7 @@ export function computeCfopGoalAnalysis(solves = [], goalOrOpts = 12) {
     .sort((a, b) => b.deltaMs - a.deltaMs);
   const topBottleneck = scoredPhases[0] || null;
 
-  const caseStats = computeOllPllCaseStats(validSolves, { ollMode, pllMode, llAnalyticsMode });
+  const caseStats = computeOllPllCaseStats(validSolves, { ollMode, pllMode, llAnalyticsMode, ...metricOpts });
   const slowCases = [];
   const collectSlow = (items, trackLabel, phaseTargetMs) => {
     for (const item of (items || [])) {
@@ -150,8 +154,8 @@ export function computeCfopGoalAnalysis(solves = [], goalOrOpts = 12) {
   };
 }
 
-export function renderCfopGoalCoachHtml(displaySolves = [], { goalSec = 12, isOpen = true, llAnalyticsMode = "full", ollMode = null, pllMode = null } = {}) {
-  const analysis = computeCfopGoalAnalysis(displaySolves, { goalSec, llAnalyticsMode, ollMode, pllMode });
+export function renderCfopGoalCoachHtml(displaySolves = [], { goalSec = 12, isOpen = true, llAnalyticsMode = "full", ollMode = null, pllMode = null, turnMetric = undefined, doubleTurnDelayMs = undefined } = {}) {
+  const analysis = computeCfopGoalAnalysis(displaySolves, { goalSec, llAnalyticsMode, ollMode, pllMode, turnMetric, doubleTurnDelayMs });
   if (!analysis || !analysis.phases.some(p => p.actualMs != null)) return "";
 
   const fmtDelta = (deltaMs) => {

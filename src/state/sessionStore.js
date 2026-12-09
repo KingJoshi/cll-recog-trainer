@@ -1,7 +1,7 @@
 // Multi-session store & lossless localStorage -> IndexedDB migration (preserving `cllTrainerSessions` user data)
 
 import { readStorageRaw, writeStorageRaw, readStorageJSON, writeStorageJSON, removeStorageKey } from './storage.js';
-import { isIndexedDbAvailable, idbGet, idbSet } from './indexedDbStore.js';
+import { isIndexedDbAvailable, idbGetResult, idbSet } from './indexedDbStore.js';
 
 export const SESSIONS_STORAGE_KEY = "cllTrainerSessions";
 export const LEGACY_V2_SESSIONS_KEY = "cll_speedcube_sessions_v2";
@@ -223,7 +223,10 @@ export function saveSessionsToIdb(sessions) {
   if (!isIndexedDbAvailable()) {
     return Promise.resolve(saveSessions(sessions));
   }
-  const snapshot = JSON.parse(JSON.stringify(Array.isArray(sessions) ? sessions : []));
+  const list = Array.isArray(sessions) ? sessions : [];
+  const snapshot = typeof structuredClone === "function"
+    ? structuredClone(list)
+    : JSON.parse(JSON.stringify(list));
   const nextWrite = idbWriteChain.then(() => idbSet(SESSIONS_STORAGE_KEY, snapshot), () => idbSet(SESSIONS_STORAGE_KEY, snapshot));
   idbWriteChain = nextWrite.catch(() => false);
   return nextWrite;
@@ -269,7 +272,11 @@ export async function loadAndMigrateSessionsFromIdb() {
     return { migrated: false, sessions: null, backend: "localStorage" };
   }
 
-  const idbRaw = await idbGet(SESSIONS_STORAGE_KEY);
+  const idbRead = await idbGetResult(SESSIONS_STORAGE_KEY);
+  if (!idbRead.ok) {
+    return { migrated: false, sessions: null, backend: "indexeddb", readError: true };
+  }
+  const idbRaw = idbRead.value;
   const idbSessions = Array.isArray(idbRaw) && idbRaw.length > 0 ? idbRaw.map(normalizeSession) : null;
   const { hasAnyKey, sessions: lsSessions } = readLegacyLocalStorageSessions();
 

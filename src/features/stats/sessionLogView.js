@@ -1,6 +1,6 @@
 // Paginated Full Session Solve Log, CFOP Averages, and OLL/PLL Case Performance View
 
-import { getTrack, getSolveTargetLabel, PUZZLES } from '../../data/algRegistry.js';
+import { getSolveTargetLabel, PUZZLES } from '../../data/algRegistry.js';
 import { cllCases } from '../../data/cllData.js';
 import { ollCases } from '../../data/ollData.js';
 import { pllCases } from '../../data/pllData.js';
@@ -24,7 +24,7 @@ import {
   prewarmCllSvgs,
   isCllSvgsPrewarmed
 } from '../../caseVisualizer.js';
-import { getSolveTime, computeMedianDelta } from '../../services/solveStats.js';
+import { getSolveTime, computeMedianDelta, countMovesForMetric, sanitizeTurnMetric, sanitizeDoubleTurnDelayMs } from '../../services/solveStats.js';
 import { getSolveFingerprint } from '../../services/syncMerge.js';
 import { recordTombstone } from '../../services/syncStorage.js';
 import { LOG_PAGE_SIZE_OPTIONS, MAX_DISPLAY_SOLVES } from '../../state/appStore.js';
@@ -63,7 +63,7 @@ function renderTwoByTwoLayerCellHtml(two, sv, { compact = false } = {}) {
   return `
     <div class="cfop-cell-stack">
       <span class="cfop-split-val">${layerMs != null ? formatCfopSplitMs(layerMs) : "-"}</span>
-      ${metaLabel ? `<small class="cfop-sub-meta">${compact && colorName && movesLabel ? `${dotHtml}${escapeHtml(colorName)} &middot; ${escapeHtml(movesLabel)}` : metaLabel}</small>` : ""}
+      ${metaLabel ? `<small class="cfop-sub-meta">${metaLabel}</small>` : ""}
     </div>
   `;
 }
@@ -80,6 +80,21 @@ function renderTwoByTwoCllCellHtml(two, sv, { compact = false } = {}) {
       </div>
     `;
   }
+  if (two?.method === "eg1" || two?.method === "eg2") {
+    const egCase = two?.egCase;
+    const egStep = two?.steps?.find(st => st.phase === "eg1" || st.phase === "eg2");
+    const egMs = sp.eg;
+    const egMoves = egCase?.moveCount ?? egStep?.moveCount;
+    if (egMs != null || egCase) {
+      return `
+        <div class="cfop-cell-stack">
+          <span class="cfop-split-val">${formatCfopSplitMs(egMs)}</span>
+          ${egCase?.shortName ? `<span class="badge badge-pll-case" title="${escapeHtml(egCase.name || egCase.shortName)}">${escapeHtml(egCase.shortName)}</span>` : ""}
+          ${!compact && egMoves != null ? `<small class="cfop-sub-meta">${egMoves}m</small>` : ""}
+        </div>
+      `;
+    }
+  }
   const cllCase = two?.cllCase;
   const cllStep = two?.steps?.find(st => st.phase === "cll");
   const cllMs = sp.cll;
@@ -93,7 +108,7 @@ function renderTwoByTwoCllCellHtml(two, sv, { compact = false } = {}) {
       </div>
     `;
   }
-  if (sv?.target === "cll" && sv?.id) {
+  if ((sv?.target === "cll" || sv?.target === "eg1" || sv?.target === "eg2") && sv?.id) {
     return `<span class="badge badge-pll-case">${escapeHtml(sv.id)}</span>`;
   }
   return "-";
@@ -215,10 +230,30 @@ export function createSessionLogView({
       : indexedWindow;
     const displaySolves = filteredEntries.map(e => e.sv);
 
+    const analysisCache = new Map();
+    const getCfop = (sv) => {
+      if (!sv || !is3x3Puzzle) return null;
+      if (!analysisCache.has(sv)) analysisCache.set(sv, ensureSolveCfop(sv, metricOpts));
+      return analysisCache.get(sv);
+    };
+    const getTwo = (sv) => {
+      if (!sv || !is2x2Puzzle) return null;
+      if (!analysisCache.has(sv)) analysisCache.set(sv, ensureSolveTwoByTwo(sv, twoByTwoOpts));
+      return analysisCache.get(sv);
+    };
+    const computeDisplayTps = (sv) => {
+      if (Array.isArray(sv?.moves) && sv.moves.length > 0) {
+        const mv = countMovesForMetric(sv.moves, metricOpts);
+        const cubeMs = getSolveCubeMs(sv) ?? sv.rawMs ?? sv.ms ?? 0;
+        if (cubeMs > 0) return (mv / (cubeMs / 1000)).toFixed(2);
+      }
+      return sv?.tps || null;
+    };
+
     if (is3x3Puzzle) {
-      displaySolves.forEach(sv => ensureSolveCfop(sv, metricOpts));
+      displaySolves.forEach(sv => getCfop(sv));
     } else if (is2x2Puzzle) {
-      displaySolves.forEach(sv => ensureSolveTwoByTwo(sv, twoByTwoOpts));
+      displaySolves.forEach(sv => getTwo(sv));
     }
 
     const count = displaySolves.length;
@@ -243,7 +278,8 @@ export function createSessionLogView({
 
     const getLogSortValue = (entry, col) => {
       const sv = entry.s;
-      if (col === "num" || col === "at") return entry.num;
+      if (col === "num") return entry.num;
+      if (col === "at") return sv.at || entry.num;
       if (col === "ms") return getSolveTime(sv);
       if (col === "cubeMs") {
         const cm = getSolveCubeMs(sv);
@@ -254,26 +290,22 @@ export function createSessionLogView({
       if (col === "pickupMs") return sv.pickupMs != null ? sv.pickupMs : Infinity;
       if (col === "putdownMs") return sv.putdownMs != null ? sv.putdownMs : Infinity;
       if (is2x2Puzzle) {
-        const two = ensureSolveTwoByTwo(sv, twoByTwoOpts);
+        const two = getTwo(sv);
         const sp2 = two?.splits || {};
         if (col === "layer") {
           const val = two?.method === "ortega" ? (sp2.face ?? sp2.layer) : (sp2.layer ?? sp2.face);
           return val != null ? val : Infinity;
         }
-        if (col === "layerMoves") {
-          const st = two?.steps?.find(st => st.phase === "layer" || st.phase === "face");
-          return st?.moveCount != null ? st.moveCount : Infinity;
-        }
         if (col === "cll") {
           const val = two?.method === "ortega"
             ? ((sp2.oll != null || sp2.pbl != null) ? ((sp2.oll || 0) + (sp2.pbl || 0)) : null)
-            : sp2.cll;
+            : ((two?.method === "eg1" || two?.method === "eg2") ? sp2.eg : sp2.cll);
           return val != null ? val : Infinity;
         }
         if (col === "pauseMs") return two?.pauses?.totalMs != null ? two.pauses.totalMs : Infinity;
         return entry.num;
       }
-      const cfop = is3x3Puzzle ? ensureSolveCfop(sv, metricOpts) : null;
+      const cfop = getCfop(sv);
       const sp = cfop?.splits || {};
       if (col in sp) return sp[col] != null ? sp[col] : Infinity;
       if (col === "pauseMs") return cfop?.pauses?.totalMs != null ? cfop.pauses.totalMs : Infinity;
@@ -447,7 +479,8 @@ export function createSessionLogView({
         isOpen: s.goalCoachOpen,
         llAnalyticsMode: s.llAnalyticsMode || "full",
         ollMode: s.ollMode || s.llAnalyticsMode || "full",
-        pllMode: s.pllMode || s.llAnalyticsMode || "full"
+        pllMode: s.pllMode || s.llAnalyticsMode || "full",
+        ...metricOpts
       });
     }
 
@@ -891,7 +924,7 @@ export function createSessionLogView({
         html += `<tr><td colspan="${showCbCol ? 18 : 17}" class="empty-stats" style="text-align: center; padding: 20px;">No solves match filter "${escapeHtml(sessionLogFilter)}".</td></tr>`;
       } else {
         pageRows.forEach(({ s: sv, num, origIdx }) => {
-          const cfop = ensureSolveCfop(sv, metricOpts);
+          const cfop = getCfop(sv);
           const sp = cfop?.splits || {};
           const ollCase = cfop?.ollCase;
           const pllCase = cfop?.pllCase;
@@ -907,11 +940,12 @@ export function createSessionLogView({
             : "-";
           const hasReplay = Array.isArray(sv.moves) && sv.moves.length > 0;
           const cubeMsVal = getSolveCubeMs(sv);
+          const tpsStr = computeDisplayTps(sv);
           html += `
             <tr class="layer-log-row${rowSelClass(sv, origIdx)}" data-index="${origIdx}" data-num="${num}" title="${showCbCol ? "Click to toggle selection" : "Click for full CFOP breakdown"}">
               ${cbRowTdHtml(sv, num, origIdx)}
               <td>${num}</td>
-              <td class="layer-time-cell"><div class="cfop-cell-stack"><strong>${formatSolveDisplay(sv)}</strong>${sv.tps ? `<small class="cfop-sub-meta">${sv.tps} TPS</small>` : ""}</div></td>
+              <td class="layer-time-cell"><div class="cfop-cell-stack"><strong>${formatSolveDisplay(sv)}</strong>${tpsStr ? `<small class="cfop-sub-meta">${tpsStr} TPS</small>` : ""}</div></td>
               <td><strong>${formatCfopSplitMs(cubeMsVal)}</strong></td>
               <td>${formatCfopSplitMs(sv.inspectionMs)}</td>
               <td>${formatCfopSplitMs(sv.pickupMs)}</td>
@@ -1130,18 +1164,19 @@ export function createSessionLogView({
         html += `<tr><td colspan="${showCbCol ? 12 : 11}" class="empty-stats" style="text-align: center; padding: 20px;">No solves match filter "${escapeHtml(sessionLogFilter)}".</td></tr>`;
       } else {
         pageRows.forEach(({ s: sv, num, origIdx }) => {
-          const two = ensureSolveTwoByTwo(sv, twoByTwoOpts);
+          const two = getTwo(sv);
           const pauses = two?.pauses;
           const pauseCellHtml = pauses
             ? `<span class="${pauses.totalCount > 0 ? "pause-cell-warn" : "pause-cell-clean"}">${pauses.totalCount} <small>(${formatCfopSplitMs(pauses.totalMs)})</small></span>`
             : "-";
           const hasReplay = Array.isArray(sv.moves) && sv.moves.length > 0;
           const cubeMsVal = getSolveCubeMs(sv);
+          const tpsStr = computeDisplayTps(sv);
           html += `
             <tr class="layer-log-row${rowSelClass(sv, origIdx)}" data-index="${origIdx}" data-num="${num}" title="${showCbCol ? "Click to toggle selection" : "Click for full 1st Layer & CLL breakdown"}">
               ${cbRowTdHtml(sv, num, origIdx)}
               <td>${num}</td>
-              <td class="layer-time-cell"><div class="cfop-cell-stack"><strong>${formatSolveDisplay(sv)}</strong>${sv.tps ? `<small class="cfop-sub-meta">${sv.tps} TPS</small>` : ""}</div></td>
+              <td class="layer-time-cell"><div class="cfop-cell-stack"><strong>${formatSolveDisplay(sv)}</strong>${tpsStr ? `<small class="cfop-sub-meta">${tpsStr} TPS</small>` : ""}</div></td>
               <td><strong>${formatCfopSplitMs(cubeMsVal)}</strong></td>
               <td>${formatCfopSplitMs(sv.inspectionMs)}</td>
               <td>${formatCfopSplitMs(sv.pickupMs)}</td>
@@ -1219,6 +1254,7 @@ export function createSessionLogView({
         sortStateByTrack: ollPllBreakdownSort,
         caseTags: s.caseTags || {},
         twoByTwoMethod,
+        layerTargetFaces: s.layerTargetFaces,
         ...metricOpts
       });
     } else if (!isAdvanced) {
@@ -1332,10 +1368,11 @@ export function createSessionLogView({
             : `<span class="badge badge-subtle">${escapeHtml(getSolveTargetLabel(sv.puzzle || s.currentPuzzle, sv.target))}</span>`;
           const hasReplay = Array.isArray(sv.moves) && sv.moves.length > 0;
           const cubeMsVal = getSolveCubeMs(sv);
+          const tpsStr = computeDisplayTps(sv);
           html += `
             <tr class="layer-log-row" data-index="${origIdx}" data-num="${num}" title="Click to view solve details">
               <td>${num}</td>
-              <td class="layer-time-cell"><div class="cfop-cell-stack"><strong>${formatSolveDisplay(sv)}</strong>${sv.tps ? `<small class="cfop-sub-meta">${sv.tps} TPS</small>` : ""}</div></td>
+              <td class="layer-time-cell"><div class="cfop-cell-stack"><strong>${formatSolveDisplay(sv)}</strong>${tpsStr ? `<small class="cfop-sub-meta">${tpsStr} TPS</small>` : ""}</div></td>
               <td><strong>${formatCfopSplitMs(cubeMsVal)}</strong></td>
               <td>${formatCfopSplitMs(sv.inspectionMs)}</td>
               <td>${formatCfopSplitMs(sv.pickupMs)}</td>
@@ -1458,16 +1495,6 @@ export function createSessionLogView({
         const nextPllMode = btn.dataset.pllMode === "2look" ? "2look" : "full";
         if (nextPllMode === (s.pllMode || s.llAnalyticsMode || "full")) return;
         appStore.setPllMode?.(nextPllMode);
-        render(container);
-      });
-    });
-
-    container.querySelectorAll("[data-ll-analytics-mode]").forEach(btn => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const nextLlMode = btn.dataset.llAnalyticsMode === "2look" ? "2look" : "full";
-        if (nextLlMode === (s.llAnalyticsMode || "full")) return;
-        appStore.setLlAnalyticsMode?.(nextLlMode);
         render(container);
       });
     });

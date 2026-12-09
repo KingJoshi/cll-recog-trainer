@@ -1,7 +1,6 @@
 // Study View: Handles Case Grid, 3D Flashcard, and Reference Guide for any active track
 
 import {
-  PUZZLES,
   getTrack,
   getPreferredAlg,
   setPreferredAlg,
@@ -11,6 +10,7 @@ import {
   formatCaseDisplayId,
   getDistinctCaseName
 } from './data/algRegistry.js';
+import { loadScrambleDisplay } from './cube/scrambleDisplayLoader.js';
 import { verifyCustomAlgForCase } from './cube/customAlgVerifier.js';
 import { renderCaseSvg, applyColorsTo3DCube } from './caseVisualizer.js';
 import { PLL_TWO_SIDED_GUIDE, OLL_TWO_SIDED_GUIDE } from './data/twoSidedRecogData.js';
@@ -65,13 +65,8 @@ import {
 } from './features/study/threeByThreeTutorialView.js';
 import { render3BldGuideHtml } from './features/study/bldGuideRenderer.js';
 
-let ScrambleDisplayClass = null;
 async function getScrambleDisplay() {
-  if (!ScrambleDisplayClass && typeof window !== "undefined") {
-    const mod = await import('scramble-display');
-    ScrambleDisplayClass = mod.ScrambleDisplay;
-  }
-  return ScrambleDisplayClass;
+  return loadScrambleDisplay();
 }
 
 export const TWO_LOOK_OLL_STUDY_IDS = new Set([
@@ -321,6 +316,15 @@ export class StudyView {
       try {
         this.activeDisplay3d.player.tempoScale = next;
       } catch {}
+    }
+    if (this._twoSided3d?.cards) {
+      for (const entry of this._twoSided3d.cards.values()) {
+        if (entry?.displayEl?.player) {
+          try {
+            entry.displayEl.player.tempoScale = next;
+          } catch {}
+        }
+      }
     }
     const speedBtn = this.container?.querySelector?.('#studyMiniSpeedBtn');
     if (speedBtn) {
@@ -1166,7 +1170,7 @@ export class StudyView {
       `;
     }
 
-    if (this.currentPuzzle === "555" || (this.currentPuzzle === "555" && this.currentTrackId === "parity")) {
+    if (this.currentPuzzle === "555") {
       return `
         <div class="guide-card-stack">
           <section class="guide-card">
@@ -1785,12 +1789,6 @@ export class StudyView {
       if (!this.isF2lStudyTrack()) {
         this.populateGridVisuals(track, token);
       }
-      const fallbackCase = this.getNavigableCases(track)[0] || this.getTrackBaseCases(track)[0] || track.cases[0];
-      const c = this.getCaseById(track, this.selectedCaseId) || fallbackCase;
-      if (c) {
-        this.populateDetailVisuals(track, c, token);
-      }
-    } else if (this.currentView === 'detail') {
       const fallbackCase = this.getNavigableCases(track)[0] || this.getTrackBaseCases(track)[0] || track.cases[0];
       const c = this.getCaseById(track, this.selectedCaseId) || fallbackCase;
       if (c) {

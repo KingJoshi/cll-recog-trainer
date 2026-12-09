@@ -6,7 +6,7 @@ import { smartCube } from '../../smartCube.js';
 import { ensureSolveCfop } from '../../cfopAnalyzer.js';
 import { ensureSolveTwoByTwo } from '../../twoByTwoAnalyzer.js';
 import { MAX_SOLVES, isTimerViewMode, isExperimentalEnabled, sanitizePostSolveCooldownSec } from '../../state/appStore.js';
-import { playInspectionBeep, playInspectionCallout, cancelInspectionCallout, startMetronome, stopMetronome, playPauseAlert } from '../../services/audioService.js';
+import { playInspectionCallout, cancelInspectionCallout, startMetronome, stopMetronome, playPauseAlert } from '../../services/audioService.js';
 import { formatSolveTime, formatSolveDisplay } from '../../services/htmlUtils.js';
 import { applySolvePenalty, countMovesForMetric, sanitizeTurnMetric, sanitizeDoubleTurnDelayMs } from '../../services/solveStats.js';
 import { getSolveFingerprint } from '../../services/syncMerge.js';
@@ -373,7 +373,7 @@ export function createTimerController({
       ? smartCube.currentHardwareScramble
       : "";
     const scr = smartHwScramble || s.scrambleMoves || s.currentSolveScramble || s.scramble;
-    const isCaseTarget = ["cll", "pll", "oll", "f2l", "ortega", "parity", "timer-drill"].includes(s.solveTarget);
+    const isCaseTarget = ["cll", "pll", "oll", "f2l", "ortega", "eg1", "eg2", "lbl", "coll", "cmll", "wv", "parity", "timer-drill"].includes(s.solveTarget);
     const metricOpts = {
       turnMetric: sanitizeTurnMetric(s.turnMetric),
       doubleTurnDelayMs: sanitizeDoubleTurnDelayMs(s.doubleTurnDelayMs)
@@ -749,6 +749,11 @@ export function createTimerController({
     const last = appStore.state.lastSolve;
     if (!last || !solves.length) return;
     applySolvePenalty(last, targetPenalty, { toggle });
+    const latestInSession = solves[solves.length - 1];
+    if (latestInSession && latestInSession !== last &&
+      ((last.uid && latestInSession.uid === last.uid) || (latestInSession.at === last.at))) {
+      applySolvePenalty(latestInSession, targetPenalty, { toggle });
+    }
     appStore.setSolves(solves);
     getSolvePanel()?.renderSolvePanel?.();
     getStatsCtrl()?.updateStatsTable?.();

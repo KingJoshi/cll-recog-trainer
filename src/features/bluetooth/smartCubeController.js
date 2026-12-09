@@ -9,7 +9,6 @@ import { escapeHtml } from '../../services/htmlUtils.js';
 import { playScrambleCompleteChime, playDisconnectAlertSound } from '../../services/audioService.js';
 import { showToast } from '../../ui/toastService.js';
 import { isTimerViewMode, isExperimentalEnabled } from '../../state/appStore.js';
-import { normalize2x2ScrambleToURF } from '../../services/scrambleService.js';
 import { isInstantTimedDrillMode } from '../solve/timerController.js';
 
 const SCRAMBLE_CORRECTION_DELAY_MS = 180;
@@ -90,8 +89,6 @@ export function createSmartCubeController({
 } = {}) {
   const bluetoothBtn = typeof document !== "undefined" ? document.getElementById("bluetoothBtn") : null;
   const bluetoothHeaderDot = typeof document !== "undefined" ? document.getElementById("bluetoothHeaderDot") : null;
-  const bluetoothHeaderLabel = typeof document !== "undefined" ? document.getElementById("bluetoothHeaderLabel") : null;
-  const bluetoothModal = typeof document !== "undefined" ? document.getElementById("bluetoothModal") : null;
   const settingsModal = typeof document !== "undefined" ? document.getElementById("settingsModal") : null;
   const btDiagModal = typeof document !== "undefined" ? document.getElementById("btDiagModal") : null;
   const btDiagModalCloseBtn = typeof document !== "undefined" ? document.getElementById("btDiagModalCloseBtn") : null;
@@ -102,8 +99,6 @@ export function createSmartCubeController({
   const btSupportedModalDismissBtn = typeof document !== "undefined" ? document.getElementById("btSupportedModalDismissBtn") : null;
   const btOpenSupportedCubesModalBtn = typeof document !== "undefined" ? document.getElementById("btOpenSupportedCubesModalBtn") : null;
   const btOpenSupportedTimersModalBtn = typeof document !== "undefined" ? document.getElementById("btOpenSupportedTimersModalBtn") : null;
-  const bluetoothModalCloseBtn = typeof document !== "undefined" ? document.getElementById("bluetoothModalCloseBtn") : null;
-  const btModalDismissBtn = typeof document !== "undefined" ? document.getElementById("btModalDismissBtn") : null;
   const devicesTabCubes = typeof document !== "undefined" ? document.getElementById("devicesTabCubes") : null;
   const devicesTabTimers = typeof document !== "undefined" ? document.getElementById("devicesTabTimers") : null;
   const devicesTabKeyboard = typeof document !== "undefined" ? document.getElementById("devicesTabKeyboard") : null;
@@ -121,7 +116,6 @@ export function createSmartCubeController({
   const btConnectBtn = typeof document !== "undefined" ? document.getElementById("btConnectBtn") : null;
   const btDisconnectBtn = typeof document !== "undefined" ? document.getElementById("btDisconnectBtn") : null;
   const btResetBtn = typeof document !== "undefined" ? document.getElementById("btResetBtn") : null;
-  const settingsResetBtBtn = typeof document !== "undefined" ? document.getElementById("settingsResetBtBtn") : null;
   const btCustomMacInput = typeof document !== "undefined" ? document.getElementById("btCustomMacInput") : null;
   const btSaveMacBtn = typeof document !== "undefined" ? document.getElementById("btSaveMacBtn") : null;
   const btUnfilteredCheckbox = typeof document !== "undefined" ? document.getElementById("btUnfilteredCheckbox") : null;
@@ -183,10 +177,18 @@ export function createSmartCubeController({
   }
 
   function resetScrambleTracker(scrambleStr, markDone = false) {
+    cancel3DCubeUpdateRaf();
     lastTrackedSourceScramble = scrambleStr || "";
     const is2x2 = appStore.state.currentPuzzle === "222";
     scrambleTracker.reset(resolveTrackerScramble(lastTrackedSourceScramble), { is2x2 });
     if (markDone) scrambleTracker.markComplete();
+  }
+
+  function cancel3DCubeUpdateRaf() {
+    if (pendingSolveCubeUpdateRaf && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(pendingSolveCubeUpdateRaf);
+    }
+    pendingSolveCubeUpdateRaf = null;
   }
 
   function getScrambleTrackerHtml() {
@@ -452,12 +454,6 @@ export function createSmartCubeController({
       ? "connected"
       : ((st.status === "connecting" || timerConnecting) ? "connecting" : "disconnected");
     if (bluetoothHeaderDot) bluetoothHeaderDot.className = `bt-dot ${combinedStatus}`;
-    if (bluetoothHeaderLabel) {
-      if (st.connected && timerConnected) bluetoothHeaderLabel.textContent = "Devices (2)";
-      else if (st.connected) bluetoothHeaderLabel.textContent = st.isVirtual ? "Virtual Cube" : "Smart Cube ✓";
-      else if (timerConnected) bluetoothHeaderLabel.textContent = `${timerName} ✓`;
-      else bluetoothHeaderLabel.textContent = "Devices";
-    }
     if (bluetoothBtn) {
       let devDesc = "Devices: Connect Bluetooth Smart Cubes, GAN Smart Timer, or Keyboard Cube";
       if (hasCubeAlert || hasTimerAlert) devDesc = "Devices: Bluetooth disconnected — click to reconnect";
@@ -542,19 +538,17 @@ export function createSmartCubeController({
     prepareDevicesView(opts);
     if (onOpenDevicesTab) {
       onOpenDevicesTab();
-    } else if (bluetoothModal) {
-      modalManager.open(bluetoothModal);
     }
   }
 
   function closeBluetoothModal() {
-    if (bluetoothModal) modalManager.close(bluetoothModal);
     if (settingsModal && modalManager.isOpen?.(settingsModal)) {
       modalManager.close(settingsModal);
     }
   }
 
   function handleBluetoothReset() {
+    cancel3DCubeUpdateRaf();
     smartCube.hardReset();
     ganTimer.disconnect();
     stackmatTimer.disconnect();
@@ -679,8 +673,6 @@ export function createSmartCubeController({
     closeBluetoothModal();
     onOpenShortcuts?.();
   });
-  bluetoothModalCloseBtn?.addEventListener("click", closeBluetoothModal);
-  btModalDismissBtn?.addEventListener("click", closeBluetoothModal);
   btResetBtn?.addEventListener("click", handleBluetoothReset);
   btErrorDismissBtn?.addEventListener("click", () => { if (btErrorAlert) btErrorAlert.hidden = true; });
 
@@ -791,11 +783,12 @@ export function createSmartCubeController({
     renderSmartScrambleAssistant();
   });
   smartCube.addEventListener("disconnected", (e) => {
+    cancel3DCubeUpdateRaf();
     gyroTracker.reset();
     latestGyroQuat = null;
     const { reason, deviceName, isVirtual } = e.detail || {};
     if (isVirtual) return;
-    if (reason !== "manual" || isTimerViewMode(appStore.state)) {
+    if (reason !== "manual") {
       const alertView = getDisconnectAlertView();
       alertView?.setCubeAlert?.({ deviceName: deviceName || "Smart Cube" });
       playDisconnectAlertSound();
@@ -852,7 +845,7 @@ export function createSmartCubeController({
     const s = appStore.state;
     const timerCtrl = getTimerCtrl();
     if (s.mode === "practice" && s.trainSubMode === "alg-drill") {
-      getAlgDrillView()?.handleSmartMove?.(move, e.detail?.timestamp, Boolean(isSolved));
+      getAlgDrillView()?.handleSmartMove?.(move, e.detail?.timeStamp ?? e.detail?.timestamp, Boolean(isSolved));
       if (cubeCard && !cubeCard.hidden) {
         freeMovesCtrl?.applyFreeMove?.(move);
       }
@@ -927,8 +920,12 @@ export function createSmartCubeController({
       if (solveState === "running") {
         const count = timerCtrl.recordRunningMove(move, isRotation);
         if (count == null) return;
-        request3DCubeUpdate();
-        if (isSolved) timerCtrl.handleSmartCubeSolved();
+        if (isSolved) {
+          cancel3DCubeUpdateRaf();
+          timerCtrl.handleSmartCubeSolved();
+        } else {
+          request3DCubeUpdate();
+        }
         return;
       }
     }

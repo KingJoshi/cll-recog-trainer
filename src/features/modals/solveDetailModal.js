@@ -7,6 +7,7 @@ import { applySolvePenalty, normalizeSolvePenalty, countMovesForMetric, sanitize
 import { getSolveFingerprint } from '../../services/syncMerge.js';
 import { recordTombstone } from '../../services/syncStorage.js';
 import { showToast } from '../../ui/toastService.js';
+import { copyTextWithButtonFeedback } from '../../services/clipboard.js';
 import { renderCfopStepTable } from '../solve/cfopBreakdownRenderer.js';
 
 export function createSolveDetailModal({
@@ -142,7 +143,7 @@ export function createSolveDetailModal({
         }
         if (hasPhases) {
           const timerLabel = solve.timer || "Timer";
-          cells.push(cell("Timer", solve.rawMs, `Time recorded by ${timerLabel}`));
+          cells.push(cell("Timer", solve.rawMs ?? solve.ms, `Time recorded by ${timerLabel}`));
           cells.push(cell("Pick-up", solve.pickupMs, "Timer start → first smart cube turn"));
           cells.push(cell("Cube solve", solve.cubeMs, "First turn → smart cube solved"));
           cells.push(cell("Put-down", solve.putdownMs, "Smart cube solved → timer stopped"));
@@ -171,21 +172,24 @@ export function createSolveDetailModal({
           layerTargetFaces: appStore?.state?.layerTargetFaces,
           ...metricOpts
         });
-        if (analysis && (analysis.steps?.length > 0 || analysis.cllCase)) {
+        if (analysis && (analysis.steps?.length > 0 || analysis.cllCase || analysis.egCase)) {
           cfopField.hidden = false;
           const totalPauses = analysis.pauses
             ? `${analysis.pauses.totalCount} pause(s) (${formatCfopSplitMs(analysis.pauses.totalMs)} total)`
             : "0";
           const layerMs = analysis.splits?.layer ?? analysis.splits?.face;
-          const layerLabel = analysis.method === "ortega" ? "1st Face" : "1st Layer";
+          const isFaceMethod = analysis.method === "ortega" || analysis.method === "eg1" || analysis.method === "eg2";
+          const layerLabel = isFaceMethod ? "1st Face" : "1st Layer";
+          const egLabel = analysis.egCase ? escapeHtml(String(analysis.method || "eg").toUpperCase()) : "";
           cfopContent.innerHTML = `
             <div class="solve-modal-cfop-summary-bar">
               <span><strong>${layerLabel}:</strong> ${escapeHtml(analysis.layerColor || "White")}${layerMs != null ? ` (${formatCfopSplitMs(layerMs)}, ${analysis.steps?.[0]?.moveCount || 0}m)` : ""}</span>
               ${analysis.cllCase ? `<span><strong>CLL:</strong> ${escapeHtml(analysis.cllCase.name)} (${formatCfopSplitMs(analysis.cllCase.ms)})</span>` : ""}
+              ${analysis.egCase ? `<span><strong>${egLabel}:</strong> ${escapeHtml(analysis.egCase.name)} (${formatCfopSplitMs(analysis.egCase.ms)})</span>` : ""}
               ${analysis.splits?.auf != null ? `<span><strong>AUF:</strong> ${formatCfopSplitMs(analysis.splits.auf)}</span>` : ""}
               <span><strong>Total Pauses:</strong> ${totalPauses}</span>
             </div>
-            ${renderCfopStepTable(solve, { detailed: true, twoByTwoMethod: twoMethod, ...metricOpts })}
+            ${renderCfopStepTable(solve, { detailed: true, twoByTwoMethod: twoMethod, layerTargetFaces: appStore?.state?.layerTargetFaces, ...metricOpts })}
           `;
         } else {
           cfopField.hidden = true;
@@ -225,7 +229,14 @@ export function createSolveDetailModal({
         if (movesTapeEl) {
           movesTapeEl.innerHTML = solve.moves.map((m, i) => {
             const safeMove = escapeHtml(m.move);
-            return `<span class="solve-tape-item" title="Move ${i + 1}: ${safeMove} (+${(m.split / 1000).toFixed(2)}s, total ${(m.t / 1000).toFixed(2)}s)">${i + 1}. ${safeMove}</span>`;
+            const hasSplit = typeof m.split === "number" && Number.isFinite(m.split);
+            const hasTotal = typeof m.t === "number" && Number.isFinite(m.t);
+            const tipParts = [
+              `Move ${i + 1}: ${safeMove}`,
+              hasSplit ? `+${(m.split / 1000).toFixed(2)}s` : null,
+              hasTotal ? `total ${(m.t / 1000).toFixed(2)}s` : null
+            ].filter(Boolean);
+            return `<span class="solve-tape-item" title="${tipParts.join(" · ")}">${i + 1}. ${safeMove}</span>`;
           }).join("");
         }
       } else {
@@ -343,16 +354,9 @@ export function createSolveDetailModal({
     showToast("Solve deleted", "info", 1800);
   });
 
-  copyScrambleBtn?.addEventListener("click", async () => {
+  copyScrambleBtn?.addEventListener("click", () => {
     if (!activeSolve?.scramble) return;
-    try {
-      await navigator.clipboard.writeText(activeSolve.scramble);
-      copyScrambleBtn.textContent = "✓ Copied";
-      setTimeout(() => { if (copyScrambleBtn) copyScrambleBtn.textContent = "Copy"; }, 1500);
-    } catch {
-      copyScrambleBtn.textContent = "Copied";
-      setTimeout(() => { if (copyScrambleBtn) copyScrambleBtn.textContent = "Copy"; }, 1500);
-    }
+    void copyTextWithButtonFeedback(activeSolve.scramble, copyScrambleBtn, "Copy");
   });
 
   reattemptBtn?.addEventListener("click", () => {

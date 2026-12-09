@@ -95,7 +95,6 @@ export function createNavController({
   const emptyState = typeof document !== "undefined" ? document.getElementById("empty-state") : null;
   const displayContainer = typeof document !== "undefined" ? document.getElementById("display-container") : null;
   const resetOrientationBtn = typeof document !== "undefined" ? document.getElementById("resetOrientationBtn") : null;
-  const regenerateBtn = typeof document !== "undefined" ? document.getElementById("regenerateBtn") : null;
   const studyViewContainer = typeof document !== "undefined" ? document.getElementById("studyViewContainer") : null;
   const notationViewContainer = typeof document !== "undefined" ? document.getElementById("notationViewContainer") : null;
   const practiceViewContainer = typeof document !== "undefined" ? document.getElementById("practiceViewContainer") : null;
@@ -184,7 +183,9 @@ export function createNavController({
 
   function ensureTimedDrillTargetAndSession() {
     const s = appStore.state;
-    const drills = getSolveTargetsForPuzzle(s.currentPuzzle).filter(item => item.id !== "full");
+    const drills = getSolveTargetsForPuzzle(s.currentPuzzle).filter(
+      item => item.id !== "full" && isTrackEnabled(s, s.currentPuzzle, item.id)
+    );
     if (!drills.length) return false;
     let nextTarget = s.solveTarget;
     if (!nextTarget || nextTarget === "full" || !drills.some(item => item.id === nextTarget)) {
@@ -349,8 +350,6 @@ export function createNavController({
     if (practicing) getPracticeView()?.render?.();
     if (algDrilling) getAlgDrillView()?.render?.();
 
-    if (regenerateBtn) regenerateBtn.hidden = true;
-
     const hasTrackCases = Boolean(getTrack(s.currentPuzzle, s.currentTrackId)?.cases?.length);
     const solveUsesCases = Boolean(getSolveTargetInfo(s.currentPuzzle, s.solveTarget)?.usesCases);
     if (settingsPanel) {
@@ -476,6 +475,13 @@ export function createNavController({
     if (timerCtrl?.getSolveState?.() !== "idle") {
       timerCtrl?.cancelSolve?.();
     }
+    const prevMode = s.mode;
+    const prevSubMode = s.trainSubMode;
+    if (prevMode === "study") getStudyView()?.deactivate?.();
+    if (prevMode === "notation") getNotationView()?.teardown?.();
+    if (prevMode === "practice" && prevSubMode === "alg-drill") getAlgDrillView()?.deactivate?.();
+    if (prevMode === "practice" && !isTimerViewMode(s) && !isSimulateViewMode(s)) getPracticeView()?.deactivate?.();
+    if (isSimulateViewMode(s)) getSimulatorCtrl()?.simTeardown?.();
     cubeStage?.setTwoSidedCameraLock?.(false);
 
     if (s.trainSubMode === "simulate" && next !== "simulate") {
@@ -500,7 +506,9 @@ export function createNavController({
         if (next === "alg-drill") {
           const curTrack = getTrack(s.currentPuzzle, s.currentTrackId);
           if (!curTrack || !curTrack.cases?.length) {
-            const firstCaseTrack = (PUZZLES[s.currentPuzzle]?.tracks || []).find(t => !t.studyOnly && t.cases?.length > 0);
+            const firstCaseTrack = (PUZZLES[s.currentPuzzle]?.tracks || []).find(
+              t => !t.studyOnly && t.cases?.length > 0 && isTrackEnabled(s, s.currentPuzzle, t.id)
+            );
             if (firstCaseTrack) {
               s.currentTrackId = firstCaseTrack.id;
               appStore.loadTrackSelection(s.currentPuzzle, s.currentTrackId);
@@ -560,7 +568,9 @@ export function createNavController({
     if (s.mode !== wantMode || s.trainSubMode !== wantSubMode) {
       ++scrambleGenToken;
       if (s.mode === "study") getStudyView()?.deactivate?.();
+      if (s.mode === "practice" && s.trainSubMode === "alg-drill") getAlgDrillView()?.deactivate?.();
       if (s.mode === "practice" && !isTimerViewMode(s)) getPracticeView()?.deactivate?.();
+      if (s.mode === "notation") getNotationView()?.teardown?.();
       if (isSimulateViewMode(s)) getSimulatorCtrl()?.simTeardown?.();
       cubeStage?.setTwoSidedCameraLock?.(false);
       s.mode = wantMode;
@@ -574,16 +584,25 @@ export function createNavController({
     } else if (res?.action === "created") {
       showToast(`Created session "${res.session.name}" for ${getSolveTargetLabel(s.currentPuzzle, tgt)}`, "info", 2600);
     }
-    if (pData?.tracks?.some(t => t.id === tgt)) {
+    let needsSettingsSave = false;
+    if (pData?.tracks?.some(t => t.id === tgt) && s.currentTrackId !== tgt) {
       s.currentTrackId = tgt;
+      appStore.loadTrackSelection(s.currentPuzzle, tgt);
+      casePickerCtrl?.buildCasePicker?.();
+      casePickerCtrl?.renderSelection?.();
+      needsSettingsSave = true;
+    } else if (pData?.tracks?.some(t => t.id === tgt)) {
       appStore.loadTrackSelection(s.currentPuzzle, tgt);
       casePickerCtrl?.buildCasePicker?.();
       casePickerCtrl?.renderSelection?.();
     }
     if (s.currentPuzzle === "222" && (tgt === "face" || tgt === "layer")) {
       getSolverWidgets()?.setLayerSolutionMode?.(tgt);
+      needsSettingsSave = true;
     }
-    appStore.saveSettings();
+    if (needsSettingsSave) {
+      appStore.saveSettings();
+    }
     getSessionModal()?.populateSessionSelect?.();
     renderTrackBar();
     renderStage();
@@ -603,6 +622,7 @@ export function createNavController({
       showToast("Enable this track in Settings → Experimental to access it.", "warning", 2600);
       return;
     }
+    ++scrambleGenToken;
     s.currentTrackId = trackId;
 
     appStore.loadTrackSelection(s.currentPuzzle, trackId);
@@ -634,7 +654,7 @@ export function createNavController({
 
   function setMode(next, { skipSimInit = false } = {}) {
     const s = appStore.state;
-    if (PUZZLES[s.currentPuzzle]?.solveOnly && next !== "solve") {
+    if (PUZZLES[s.currentPuzzle]?.solveOnly && next !== "solve" && next !== "notation") {
       next = "solve";
     }
     if (PUZZLES[s.currentPuzzle]?.hideSimulate && next === "simulate") {
@@ -708,8 +728,8 @@ export function createNavController({
         s.statsType = "recog";
         if (s.trainSubMode !== "simulate") {
           const curTrack = getTrack(s.currentPuzzle, s.currentTrackId);
-          if (!curTrack || curTrack.studyOnly) {
-            const practiceTracks = (PUZZLES[s.currentPuzzle]?.tracks || []).filter(t => !t.studyOnly);
+          if (!curTrack || curTrack.studyOnly || !isTrackEnabled(s, s.currentPuzzle, curTrack.id)) {
+            const practiceTracks = (PUZZLES[s.currentPuzzle]?.tracks || []).filter(t => !t.studyOnly && isTrackEnabled(s, s.currentPuzzle, t.id));
             const defTrack = practiceTracks.find(t => t.id === PUZZLES[s.currentPuzzle]?.defaultTrack);
             s.currentTrackId = defTrack?.id || practiceTracks[0]?.id || getDefaultTrack(s.currentPuzzle)?.id || s.currentTrackId;
             appStore.loadTrackSelection(s.currentPuzzle, s.currentTrackId);
@@ -718,8 +738,8 @@ export function createNavController({
       }
     } else if (s.mode === "study") {
       const curTrack = getTrack(s.currentPuzzle, s.currentTrackId);
-      if (!curTrack || curTrack.practiceOnly) {
-        const studyTracks = (PUZZLES[s.currentPuzzle]?.tracks || []).filter(t => !t.practiceOnly);
+      if (!curTrack || curTrack.practiceOnly || !isTrackEnabled(s, s.currentPuzzle, curTrack.id)) {
+        const studyTracks = (PUZZLES[s.currentPuzzle]?.tracks || []).filter(t => !t.practiceOnly && isTrackEnabled(s, s.currentPuzzle, t.id));
         const defTrack = studyTracks.find(t => t.id === PUZZLES[s.currentPuzzle]?.defaultTrack);
         s.currentTrackId = defTrack?.id || studyTracks[0]?.id || getDefaultTrack(s.currentPuzzle)?.id || s.currentTrackId;
         appStore.loadTrackSelection(s.currentPuzzle, s.currentTrackId);
@@ -770,6 +790,13 @@ export function createNavController({
     if (timerCtrl?.getSolveState?.() !== "idle") {
       timerCtrl?.cancelSolve?.();
     }
+    const prevMode = s.mode;
+    const prevSubMode = s.trainSubMode;
+    if (prevMode === "study") getStudyView()?.deactivate?.();
+    if (prevMode === "notation") getNotationView()?.teardown?.();
+    if (prevMode === "practice" && prevSubMode === "alg-drill") getAlgDrillView()?.deactivate?.();
+    if (prevMode === "practice" && !isTimerViewMode(s) && !isSimulateViewMode(s)) getPracticeView()?.deactivate?.();
+    if (isSimulateViewMode(s)) getSimulatorCtrl()?.simTeardown?.();
     cubeStage?.setTwoSidedCameraLock?.(false);
 
     s.currentPuzzle = puzzleId;
@@ -859,6 +886,8 @@ export function createNavController({
       getAlgDrillView()?.setTrack?.(s.currentPuzzle, s.currentTrackId);
     } else if (s.mode === "practice") {
       getPracticeView()?.setTrack?.(s.currentPuzzle, s.currentTrackId);
+    } else if (s.mode === "notation") {
+      getNotationView()?.render?.();
     } else {
       regenerateScramble();
     }
@@ -963,15 +992,21 @@ export function createNavController({
     if (s.currentPuzzle === "333" || s.currentPuzzle === "333oh") {
       if (timerActive && ["pll", "oll", "f2l", "coll", "cmll", "wv"].includes(s.solveTarget)) {
         const track = getTrack(s.currentPuzzle, s.solveTarget);
-        const active = track.cases.filter(c => s.selectedCases.has(c.id));
-        const pool = active.length > 0 ? active : track.cases;
-        const c = pool[Math.floor(Math.random() * pool.length)];
-        const labelPrefixMap = { pll: "PLL Case", oll: "OLL Case", f2l: "F2L Case", coll: "COLL Case", cmll: "CMLL Case", wv: "WV Case" };
-        const labelPrefix = labelPrefixMap[s.solveTarget] || "Case";
-        const labelName = s.solveTarget === "pll" ? c.name : c.id;
-        applyCaseSelectionScramble(c, c.setup, `${labelPrefix}: ${labelName} (${c.group})`);
-        getStatsCtrl()?.updateStatsTable?.();
-        return;
+        if (track && track.cases.length > 0) {
+          if (s.currentTrackId !== s.solveTarget) {
+            s.currentTrackId = s.solveTarget;
+            appStore.loadTrackSelection(s.currentPuzzle, s.solveTarget);
+          }
+          const active = track.cases.filter(c => s.selectedCases.has(c.id));
+          const pool = active.length > 0 ? active : track.cases;
+          const c = pool[Math.floor(Math.random() * pool.length)];
+          const labelPrefixMap = { pll: "PLL Case", oll: "OLL Case", f2l: "F2L Case", coll: "COLL Case", cmll: "CMLL Case", wv: "WV Case" };
+          const labelPrefix = labelPrefixMap[s.solveTarget] || "Case";
+          const labelName = s.solveTarget === "pll" ? c.name : c.id;
+          applyCaseSelectionScramble(c, c.setup, `${labelPrefix}: ${labelName} (${c.group})`);
+          getStatsCtrl()?.updateStatsTable?.();
+          return;
+        }
       }
 
       if (!timerActive) {
@@ -997,13 +1032,19 @@ export function createNavController({
       const pLabel = s.currentPuzzle === "444" ? "4x4" : "5x5";
       if ((timerActive && s.solveTarget === "parity") || (!timerActive && hasCases)) {
         const track = getTrack(s.currentPuzzle, "parity");
-        const active = track.cases.filter(c => s.selectedCases.has(c.id));
-        const pool = active.length > 0 ? active : track.cases;
-        const c = pool[Math.floor(Math.random() * pool.length)];
-        const scr = (c.scrambles && c.scrambles.length > 0)
-          ? c.scrambles[Math.floor(Math.random() * c.scrambles.length)]
-          : (c.setup || c.scramble);
-        applyCaseSelectionScramble(c, scr, timerActive ? `${pLabel} Parity Case: ${c.name} (${c.group})` : null);
+        if (track && track.cases.length > 0) {
+          if (timerActive && s.currentTrackId !== "parity") {
+            s.currentTrackId = "parity";
+            appStore.loadTrackSelection(s.currentPuzzle, "parity");
+          }
+          const active = track.cases.filter(c => s.selectedCases.has(c.id));
+          const pool = active.length > 0 ? active : track.cases;
+          const c = pool[Math.floor(Math.random() * pool.length)];
+          const scr = (c.scrambles && c.scrambles.length > 0)
+            ? c.scrambles[Math.floor(Math.random() * c.scrambles.length)]
+            : (c.setup || c.scramble);
+          applyCaseSelectionScramble(c, scr, timerActive ? `${pLabel} Parity Case: ${c.name} (${c.group})` : null);
+        }
       } else {
         requestAsyncWcaScramble(token, expectedPuzzle, timerActive);
       }
@@ -1105,14 +1146,7 @@ export function createNavController({
       s.currentCaseScramble = res.selectedScramble;
       s.scramble = res.scramble;
       cubeStage?.applyScrambleToDisplay?.(s.scramble);
-      if (timerActive) {
-        solvePanel?.updateSolveScrambleDisplay?.(s.scramble);
-        s.scrambleMoves = res.scrambleMoves;
-        updateSolveOrientationLabel(describeTrainingBottomOrientation(s.scramble, s.solveTarget));
-        widgets?.updateLayerSolutions?.(s.scrambleMoves);
-      } else {
-        s.scrambleMoves = res.scrambleMoves;
-      }
+      s.scrambleMoves = res.scrambleMoves;
     } else {
       s.currentCaseId = null;
       s.currentCaseScramble = null;
@@ -1233,22 +1267,6 @@ export function createNavController({
     const sub = btn?.dataset.trainSubmode;
     if (sub) setTrainSubMode(sub);
   });
-
-  if (regenerateBtn) {
-    regenerateBtn.addEventListener("click", () => {
-      const s = appStore.state;
-      if (s.mode === "practice" && !isTimerViewMode(s)) {
-        const pv = getPracticeView();
-        if (pv) {
-          if (pv.sprintRunning) void pv.advanceSprintScramble();
-          else if (["cross", "layer", "face"].includes(s.currentTrackId)) void pv.advanceInspectionScramble();
-          else void pv.advanceCasualScramble();
-          return;
-        }
-      }
-      regenerateScramble();
-    });
-  }
 
   function startAlgDrill({ puzzleId = null, trackId = null, caseIds = [] } = {}) {
     const s = appStore.state;

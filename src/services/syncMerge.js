@@ -93,13 +93,12 @@ export function getSolveFingerprint(solve) {
   if (!solve || typeof solve !== "object") return "";
   if (solve.uid) return String(solve.uid);
   const at = solve.at || 0;
-  const ms = solve.ms ?? "";
-  const rawMs = solve.rawMs ?? "";
+  const baseMs = (solve.rawMs != null && Number.isFinite(solve.rawMs)) ? solve.rawMs : (solve.ms ?? "");
   const scramble = solve.scramble || "";
   const puzzle = solve.puzzle || "";
   const target = solve.target || "";
   const id = solve.id || "";
-  return `${at}|${ms}|${rawMs}|${scramble}|${puzzle}|${target}|${id}`;
+  return `${at}|${baseMs}|${scramble}|${puzzle}|${target}|${id}`;
 }
 
 export function canonicalStringify(value) {
@@ -307,10 +306,6 @@ function mergeSettings(local, remote) {
       if (lt === 0 && rt === 0) {
         if (field === "onboardingCompleted") {
           mergedSettings[field] = Boolean(lVal || rVal);
-        } else if (rUpdated > lUpdated && !local?.hasLocalSettings) {
-          mergedSettings[field] = deepClone(rVal);
-        } else if (rUpdated > lUpdated && remote?.hasLocalSettings !== false && local?.hasLocalSettings === false) {
-          mergedSettings[field] = deepClone(rVal);
         } else if (rUpdated > lUpdated) {
           mergedSettings[field] = deepClone(rVal);
         } else {

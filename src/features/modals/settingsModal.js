@@ -321,12 +321,6 @@ export function createSettingsModalController({
 
   function renderToggles() {
     const s = appStore.state;
-    if (typeof document !== "undefined") {
-      document.getElementById("toggleDarkMode")?.setAttribute("aria-pressed", String(s.darkMode));
-      document.getElementById("toggleAlwaysWhiteBottom")?.setAttribute("aria-pressed", String(s.alwaysWhiteBottom));
-      document.getElementById("toggleAllowAUF")?.setAttribute("aria-pressed", String(s.allowAUF));
-      document.getElementById("toggleShowReflection")?.setAttribute("aria-pressed", String(s.showReflection));
-    }
     if (settingsShowTooltips) settingsShowTooltips.checked = Boolean(s.showTooltips);
     const statsMode = s.statsDisplayMode || (s.showStatsPanel === false ? "none" : (s.advancedMode ? "advanced" : "basic"));
     if (settingsStatsModeNoneBtn) {
@@ -1145,32 +1139,6 @@ export function createSettingsModalController({
       cubeStage?.setDarkMode?.(true);
       renderToggles();
     });
-
-    document.querySelectorAll(".switch").forEach(btn => {
-      btn.addEventListener("click", () => {
-        const key = btn.dataset.toggle;
-        if (key === "darkMode") {
-          cubeStage?.setDarkMode?.(!appStore.state.darkMode);
-          return;
-        }
-        if (key === "alwaysWhiteBottom") {
-          const nextWhite = !appStore.state.alwaysWhiteBottom;
-          appStore.state.alwaysWhiteBottom = nextWhite;
-          appStore.setTrainingBottomFaces?.(nextWhite ? ["white"] : ALL_BOTTOM_FACES);
-        }
-        else if (key === "allowAUF") appStore.state.allowAUF = !appStore.state.allowAUF;
-        else if (key === "showReflection") {
-          appStore.state.showReflection = !appStore.state.showReflection;
-          cubeStage?.applyReflection?.();
-        }
-        renderToggles();
-        appStore.saveSettings();
-        if (key !== "showReflection") {
-          getNavCtrl()?.regenerateScramble?.();
-          refreshActiveViews();
-        }
-      });
-    });
   }
 
   resetColorsBtn?.addEventListener("click", () => {
@@ -1559,14 +1527,15 @@ export function createSettingsModalController({
         lastUsedAt: now,
         solves: []
       });
+      const switchedPuzzle = pid !== s.currentPuzzle;
       closeSessionEditor();
-      if (pid !== s.currentPuzzle) {
+      if (switchedPuzzle) {
         getNavCtrl()?.setPuzzle?.(pid);
       }
       s.activeSessionId = newId;
       s.solveTarget = target;
       s.lastSolve = null;
-      syncAfterSessionChange({ switchedPuzzle: pid !== s.currentPuzzle });
+      syncAfterSessionChange({ switchedPuzzle });
       showToast(`Created session "${name}".`, "success", 2000);
     }
   };
@@ -1621,7 +1590,7 @@ export function createSettingsModalController({
     const noun = deletable.length === 1 ? "session" : "sessions";
     const scopeLabel = sessionFilterValue === "all"
       ? "across all puzzles"
-      : `for ${PUZZLES[sessionFilterValue]?.label || sessionFilterValue}`;
+      : `for ${PUZZLES[sessionFilterValue]?.shortName || PUZZLES[sessionFilterValue]?.name || sessionFilterValue}`;
     const ok = await modalManager.confirmDialog({
       title: `Delete ${deletable.length} Empty ${deletable.length === 1 ? "Session" : "Sessions"}`,
       message: `Permanently delete ${deletable.length} empty ${noun} (0 solves) ${scopeLabel}? At least one session is kept per puzzle.`,
