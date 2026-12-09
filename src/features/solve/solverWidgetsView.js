@@ -1,7 +1,6 @@
 // 2x2 1st-Layer / Face Solver & 3x3 Cross / Cross+1 / EO Solver Widgets
 
-import { findLayerSolutions, findFaceSolutions } from '../../layerSolver.js';
-import { findCrossSolutions } from '../../crossSolver.js';
+import { findCrossSolutionsAsync, findLayerSolutionsAsync, findFaceSolutionsAsync } from '../../workers/solverWorkerClient.js';
 import { caseById, isTimerViewMode, isSimulateViewMode } from '../../state/appStore.js';
 import { escapeHtml, capitalize } from '../../services/htmlUtils.js';
 import { copyTextWithButtonFeedback } from '../../services/clipboard.js';
@@ -262,8 +261,8 @@ export function createSolverWidgetsView({
       if (currentLayerScramble !== scrambleStr || currentLayerFacesKey !== facesKey) return;
       try {
         const sols = layerSolutionMode === "face"
-          ? await findFaceSolutions(scrambleStr, faces, 4)
-          : await findLayerSolutions(scrambleStr, faces, 5);
+          ? await findFaceSolutionsAsync(scrambleStr, faces, 4)
+          : await findLayerSolutionsAsync(scrambleStr, faces, 5);
         if (currentLayerScramble !== scrambleStr || currentLayerFacesKey !== facesKey) return;
         renderLayerSolutions(sols, false);
       } catch (err) {
@@ -451,7 +450,7 @@ export function createSolverWidgetsView({
     setTimeout(async () => {
       if (currentCrossScramble !== scrambleStr || currentCrossFacesKey !== facesKey) return;
       try {
-        const result = await findCrossSolutions(scrambleStr, faces, 8);
+        const result = await findCrossSolutionsAsync(scrambleStr, faces, 8);
         if (currentCrossScramble !== scrambleStr || currentCrossFacesKey !== facesKey) return;
         renderCrossSolutions(result);
       } catch (err) {

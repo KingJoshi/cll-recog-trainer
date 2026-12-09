@@ -4,8 +4,7 @@
 import { getTrack, getPreferredAlg, getCustomAlgsForCase } from './data/algRegistry.js';
 import { getEffectiveAlgsForCase } from './cube/algMirror.js';
 import { computeExpectedPostAuf, isAufQuizTrackSupported } from './cube/customAlgVerifier.js';
-import { findLayerSolutions, findFaceSolutions } from './layerSolver.js';
-import { findCrossSolutions } from './crossSolver.js';
+import { findCrossSolutionsAsync, findLayerSolutionsAsync, findFaceSolutionsAsync } from './workers/solverWorkerClient.js';
 import { ICON_POPUP_SIM } from './ui/transportIcons.js';
 import { BldMemoTrainer } from './features/practice/bldMemoTrainer.js';
 import { renderBottomLayerPickerHtml, bindBottomLayerPickerEvents } from './ui/bottomLayerPicker.js';
@@ -1367,7 +1366,7 @@ export class PracticeView {
     if (this.currentPuzzle === "333" || this.currentPuzzle === "333oh") {
       try {
         const faces = this.getCrossTargetFaces();
-        const res = await findCrossSolutions(this.inspectionScramble, faces, 6);
+        const res = await findCrossSolutionsAsync(this.inspectionScramble, faces, 6);
         if (gen !== this._gen) return;
         const list = Array.isArray(res) ? res : (res?.solutions || []);
         this.inspectionSolutions = list.map(s => ({
@@ -1387,8 +1386,8 @@ export class PracticeView {
         const faces = this.getLayerTargetFaces();
         const isFaceMode = this.currentTrackId === "face";
         const sols = isFaceMode
-          ? await findFaceSolutions(this.inspectionScramble, faces, 4)
-          : await findLayerSolutions(this.inspectionScramble, faces, 5);
+          ? await findFaceSolutionsAsync(this.inspectionScramble, faces, 4)
+          : await findLayerSolutionsAsync(this.inspectionScramble, faces, 5);
         if (gen !== this._gen) return;
         this.inspectionSolutions = (sols || []).map(s => ({
           face: s.face || 'white',

@@ -274,10 +274,11 @@ export class StackmatBitDecoder {
 }
 
 export class StackmatTimerManager extends EventTarget {
-  constructor({ navigatorObj = null, audioContextFactory = null } = {}) {
+  constructor({ navigatorObj = null, audioContextFactory = null, audioWorkletNodeFactory = null } = {}) {
     super();
     this._navigator = navigatorObj;
     this._audioContextFactory = audioContextFactory;
+    this._audioWorkletNodeFactory = audioWorkletNodeFactory;
     this.status = "disconnected"; // "disconnected" | "connecting" | "connected"
     this.deviceId = "";
     this.deviceName = "Stackmat G5";
@@ -289,6 +290,7 @@ export class StackmatTimerManager extends EventTarget {
     this._stream = null;
     this._audioCtx = null;
     this._sourceNode = null;
+    this._workletNode = null;
     this._procNode = null;
     this._gainNode = null;
     this._manualDisconnecting = false;
@@ -424,23 +426,102 @@ export class StackmatTimerManager extends EventTarget {
         this._lastPacketAt = 0;
 
         const source = audioCtx.createMediaStreamSource(stream);
-        const proc = audioCtx.createScriptProcessor(1024, 1, 1);
         const gain = audioCtx.createGain();
         gain.gain.value = 0;
-        proc.onaudioprocess = (ev) => {
-          if (this.status !== "connected" && this.status !== "connecting") return;
-          const chan = ev.inputBuffer?.getChannelData?.(0);
-          if (chan) {
-            const ts = typeof performance !== "undefined" ? performance.now() : Date.now();
-            this.processPcmSamples(chan, ts);
+
+        let usedWorklet = false;
+        const WorkletCtor = this._audioWorkletNodeFactory || (typeof AudioWorkletNode !== "undefined" ? AudioWorkletNode : null);
+        if (
+          typeof WorkletCtor === "function" &&
+          audioCtx.audioWorklet &&
+          typeof audioCtx.audioWorklet.addModule === "function" &&
+          typeof Blob === "function" &&
+          typeof URL?.createObjectURL === "function"
+        ) {
+          let blobUrl = "";
+          try {
+            const workletCode = `
+class StackmatCaptureProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this._buf = new Float32Array(1024);
+    this._offset = 0;
+  }
+  process(inputs) {
+    const ch = inputs && inputs[0] && inputs[0][0];
+    if (ch && ch.length > 0) {
+      let i = 0;
+      while (i < ch.length) {
+        const take = Math.min(ch.length - i, this._buf.length - this._offset);
+        this._buf.set(ch.subarray(i, i + take), this._offset);
+        this._offset += take;
+        i += take;
+        if (this._offset >= this._buf.length) {
+          const out = this._buf;
+          this.port.postMessage(out, [out.buffer]);
+          this._buf = new Float32Array(1024);
+          this._offset = 0;
+        }
+      }
+    }
+    return true;
+  }
+}
+registerProcessor('stackmat-capture-processor', StackmatCaptureProcessor);
+`;
+            const blob = new Blob([workletCode], { type: "application/javascript" });
+            blobUrl = URL.createObjectURL(blob);
+            await audioCtx.audioWorklet.addModule(blobUrl);
+            if (connectGen !== this._connectGen || this.status !== "connecting") {
+              this._cleanupAudio();
+              return this.getStatus();
+            }
+            const workletNode = new WorkletCtor(audioCtx, "stackmat-capture-processor", {
+              numberOfInputs: 1,
+              numberOfOutputs: 1,
+              outputChannelCount: [1]
+            });
+            if (workletNode?.port) {
+              workletNode.port.onmessage = (ev) => {
+                if (this.status !== "connected" && this.status !== "connecting") return;
+                const samples = ev?.data;
+                if (samples && samples.length > 0) {
+                  const ts = typeof performance !== "undefined" ? performance.now() : Date.now();
+                  this.processPcmSamples(samples, ts);
+                }
+              };
+            }
+            source.connect(workletNode);
+            workletNode.connect(gain);
+            gain.connect(audioCtx.destination);
+            this._workletNode = workletNode;
+            usedWorklet = true;
+          } catch {
+            // Fall back to ScriptProcessorNode if AudioWorklet registration/instantiation fails
+          } finally {
+            if (blobUrl && typeof URL?.revokeObjectURL === "function") {
+              try { URL.revokeObjectURL(blobUrl); } catch {}
+            }
           }
-        };
-        source.connect(proc);
-        proc.connect(gain);
-        gain.connect(audioCtx.destination);
+        }
+
+        if (!usedWorklet) {
+          const proc = audioCtx.createScriptProcessor(1024, 1, 1);
+          proc.onaudioprocess = (ev) => {
+            if (this.status !== "connected" && this.status !== "connecting") return;
+            const chan = ev.inputBuffer?.getChannelData?.(0);
+            if (chan) {
+              const ts = typeof performance !== "undefined" ? performance.now() : Date.now();
+              this.processPcmSamples(chan, ts);
+            }
+          };
+          source.connect(proc);
+          proc.connect(gain);
+          gain.connect(audioCtx.destination);
+          this._procNode = proc;
+        }
 
         this._sourceNode = source;
-        this._procNode = proc;
         this._gainNode = gain;
         this.status = "connected";
         this._emitStatusChange();
@@ -512,7 +593,14 @@ export class StackmatTimerManager extends EventTarget {
 
   _cleanupAudio() {
     try { this._procNode && (this._procNode.onaudioprocess = null); } catch {}
+    try {
+      if (this._workletNode?.port) {
+        this._workletNode.port.onmessage = null;
+        this._workletNode.port.close?.();
+      }
+    } catch {}
     try { this._sourceNode?.disconnect?.(); } catch {}
+    try { this._workletNode?.disconnect?.(); } catch {}
     try { this._procNode?.disconnect?.(); } catch {}
     try { this._gainNode?.disconnect?.(); } catch {}
     try {
@@ -525,6 +613,7 @@ export class StackmatTimerManager extends EventTarget {
       }
     } catch {}
     this._sourceNode = null;
+    this._workletNode = null;
     this._procNode = null;
     this._gainNode = null;
     this._stream = null;
