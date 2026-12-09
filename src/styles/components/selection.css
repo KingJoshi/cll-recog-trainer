@@ -150,4 +150,67 @@
     margin: 0 2px;
     flex: none;
   }
+
+  /* ------------------------------------------------------------------------
+     View Filter Bars & Action Bars (Intent Separation)
+     ------------------------------------------------------------------------ */
+  .ui-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .ui-filter-bar-label {
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .ui-action-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .ui-action-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .ui-action-group-danger {
+    margin-left: auto;
+  }
+
+  .ui-action-group-label {
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .ui-action-divider {
+    width: 1px;
+    height: 18px;
+    background: var(--border);
+    flex: none;
+  }
 }

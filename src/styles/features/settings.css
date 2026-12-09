@@ -126,10 +126,12 @@
 }
 
 .settings-events-actions {
-    display: inline-flex;
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-    flex-shrink: 0;
+    max-width: 100%;
+    min-width: 0;
 }
 
 .settings-events-groups {
@@ -211,6 +213,7 @@
     border: 1px solid var(--border);
     border-radius: var(--radius);
     padding: 14px 16px;
+    min-width: 0;
 }
 
 .settings-section-head {
@@ -703,13 +706,23 @@
     min-width: 195px;
   }
 
+  .settings-sessions-action-bar {
+    margin-bottom: 10px;
+  }
+
   .settings-sessions-toolbar {
+    margin-bottom: 10px;
+  }
+
+  .settings-sessions-visibility-bar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    margin-bottom: 10px;
+    gap: 8px 12px;
+    padding: 2px 2px 8px;
+    max-width: 100%;
+    min-width: 0;
   }
 
   .settings-sessions-filters {

@@ -509,3 +509,41 @@ test('planRestructureSessionsByTarget & restructureSessionsByTarget clean mixed,
   assert.strictEqual(createRes.createdSessions[0].solves.length, 1);
   assert.strictEqual(createRes.createdSessions[0].target, 'face');
 });
+
+test('UI style guide, button cascade, and Sessions controls distinguish view filters from data/visibility/destructive actions', () => {
+  const guide = fs.readFileSync(new URL('../docs/UI_STYLE_GUIDE.md', import.meta.url), 'utf8');
+  assert.match(guide, /View Filters/i);
+  assert.match(guide, /Data Actions/i);
+  assert.match(guide, /Bulk State \/ Visibility Utilities/i);
+  assert.match(guide, /Destructive Actions/i);
+
+  const buttonsCss = fs.readFileSync(new URL('../src/styles/components/buttons.css', import.meta.url), 'utf8');
+  const xsIdx = buttonsCss.indexOf('.btn-xs {');
+  const primaryIdx = buttonsCss.indexOf('.btn-primary {');
+  const secondaryIdx = buttonsCss.indexOf('.btn-secondary {');
+  const subtleIdx = buttonsCss.indexOf('.btn-subtle {');
+  const dangerIdx = buttonsCss.indexOf('.btn-danger {');
+  assert.ok(xsIdx > -1 && primaryIdx > -1 && secondaryIdx > -1 && subtleIdx > -1 && dangerIdx > -1);
+  assert.ok(xsIdx < primaryIdx, '.btn-xs must precede .btn-primary so semantic colors win');
+  assert.ok(xsIdx < secondaryIdx, '.btn-xs must precede .btn-secondary');
+  assert.ok(xsIdx < subtleIdx, '.btn-xs must precede .btn-subtle');
+  assert.ok(xsIdx < dangerIdx, '.btn-xs must precede .btn-danger');
+
+  const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const start = html.indexOf('data-settings-panel="sessions"');
+  const end = html.indexOf('data-settings-panel="events"');
+  assert.ok(start > -1 && end > start);
+  const sessionsHtml = html.slice(start, end);
+
+  assert.ok(sessionsHtml.includes('class="ui-action-bar settings-sessions-action-bar"'));
+  assert.ok(sessionsHtml.includes('id="settingsNewSessionBtn" class="btn btn-xs btn-primary"'));
+  assert.ok(sessionsHtml.includes('id="settingsSessionsMergeBtn" class="btn btn-xs btn-secondary"'));
+  assert.ok(sessionsHtml.includes('id="settingsSessionsRestructureBtn" class="btn btn-xs btn-secondary"'));
+  assert.ok(sessionsHtml.includes('ui-action-group-danger'));
+  assert.ok(sessionsHtml.includes('id="settingsSessionsDeleteEmptyBtn" class="btn btn-xs btn-danger"'));
+  assert.ok(sessionsHtml.includes('class="ui-filter-bar settings-sessions-toolbar"'));
+  assert.ok(sessionsHtml.includes('class="settings-sessions-visibility-bar"'));
+  assert.ok(sessionsHtml.includes('>Dropdown:</span>'));
+  assert.ok(sessionsHtml.includes('id="settingsSessionsShowAllBtn" class="btn btn-xs btn-subtle"'));
+  assert.ok(sessionsHtml.includes('id="settingsSessionsHideEmptyBtn" class="btn btn-xs btn-subtle"'));
+});

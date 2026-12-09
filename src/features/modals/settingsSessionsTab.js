@@ -490,8 +490,20 @@ export function createSettingsSessionsTab({
       return true;
     });
     const shownCount = matching.filter(x => !x.hiddenFromDropdown || x.id === s.activeSessionId).length;
+    const hiddenCount = matching.filter(x => x.hiddenFromDropdown).length;
+    const hideableEmptyCount = matching.filter(x =>
+      x.id !== s.activeSessionId
+      && (!Array.isArray(x.solves) || x.solves.length === 0)
+      && !x.hiddenFromDropdown
+    ).length;
     if (settingsSessionsCountHint) {
       settingsSessionsCountHint.textContent = `${matching.length} session${matching.length === 1 ? "" : "s"} · ${shownCount} shown in dropdown`;
+    }
+    if (settingsSessionsShowAllBtn) {
+      settingsSessionsShowAllBtn.disabled = hiddenCount === 0;
+    }
+    if (settingsSessionsHideEmptyBtn) {
+      settingsSessionsHideEmptyBtn.disabled = hideableEmptyCount === 0;
     }
     if (settingsSessionsDeleteEmptyBtn) {
       const deletableEmpty = collectDeletableEmptySessions(s.sessions, {
@@ -676,7 +688,10 @@ export function createSettingsSessionsTab({
         changed++;
       }
     }
-    if (changed > 0) syncAfterSessionChange();
+    if (changed > 0) {
+      syncAfterSessionChange();
+      showToast(`Included ${changed} session${changed === 1 ? "" : "s"} in the Solve dropdown.`, "info", 2400);
+    }
   });
 
   settingsSessionsHideEmptyBtn?.addEventListener("click", () => {
@@ -693,7 +708,10 @@ export function createSettingsSessionsTab({
         changed++;
       }
     }
-    if (changed > 0) syncAfterSessionChange();
+    if (changed > 0) {
+      syncAfterSessionChange();
+      showToast(`Hidden ${changed} empty session${changed === 1 ? "" : "s"} from the Solve dropdown (sessions kept).`, "info", 2600);
+    }
   });
 
   settingsSessionsDeleteEmptyBtn?.addEventListener("click", async () => {

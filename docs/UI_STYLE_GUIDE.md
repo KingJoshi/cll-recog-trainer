@@ -1,6 +1,6 @@
-# Cubing.cc Selection Control Style Guide
+# Cubing.cc UI Control & Action Style Guide
 
-To make every interactive choice in Cubing.cc self-explanatory at a glance, all selection UIs follow **two distinct visual grammars**:
+To make every interactive choice in Cubing.cc self-explanatory at a glance, all selection and command UIs follow consistent visual grammars separating **what changes your view** from **what mutates your data**.
 
 ## 1. Single-Select (Mutually Exclusive) &rarr; Connected Segmented Control
 
@@ -26,6 +26,34 @@ Use **spaced checkbox chips** whenever any subset (or 1+) of options can be togg
 - **Classes:** `.solve-toggle-label`
 - **Use:** Independent feature or preference switches (`input[type="checkbox"]` + label) in Settings panes and modal options.
 
+## 4. View Filters vs. Actions (Intent Taxonomy)
+
+Never blend view filters, bulk preference shortcuts, data-restructuring commands, and destructive deletions in one flat, identically styled row. Controls must clearly communicate **whether they only filter the current view or mutate stored data**.
+
+### 4.1 View Filters (Change View Only &mdash; Zero Data Mutation)
+- **Purpose:** Narrow or sort what is visible right now (`Puzzle:`, `Target:`, `Filter:`, search inputs) without altering stored sessions, solves, or settings.
+- **Grammar & Container:** Use `<select>` dropdowns, `.ui-seg-group`, `.ui-chip-group`, or search inputs inside a dedicated `.ui-filter-bar` tray alongside the matching count hint.
+- **Rule:** Never place data-mutating action buttons inside a filter bar, and never give a data or preference mutation a bare filter label (such as `Show All`) right next to view filters without naming its target.
+
+### 4.2 Data Actions &mdash; Create &amp; Restructure (Constructive / Mutating)
+- **Primary CTA (`.btn.btn-primary`):** Solid `--primary` fill with white text for the main creation or commit action (e.g., `+ New Session`, `Save Session`). At most **one** primary CTA per section/toolbar.
+- **Secondary Data Workflows (`.btn.btn-secondary`):** Crisp `--surface` background, `--text` foreground, and solid `--border` for non-destructive data operations or multi-step reorganization tools (`Merge…`, `Split Mixed…`). Suffix with `…` whenever the button opens an inline panel, preview, or confirmation dialog.
+
+### 4.3 Bulk State / Visibility Utilities (Reversible Batch Preference Toggles)
+- **Purpose:** Batch-toggle a reversible boolean flag or visibility preference across items without creating or deleting records (e.g. `Dropdown: Show All / Hide Empty` toggling `hiddenFromDropdown`, `Core 5 Only / Show All 14` toggling header events, `Check All / Remove All` toggling experimental flags).
+- **Grammar & Container:** Group inside `.ui-action-group` with an explicit `.ui-action-group-label` (such as `Dropdown:`) naming what state is affected, styled with `.btn.btn-subtle` (quiet transparent/dashed appearance).
+- **Rule:** Physically separate visibility/state utilities from both `.ui-filter-bar` view filters and `.btn-danger` destructive buttons. Pair them with explicit `title` tooltips and clear toast feedback confirming what preference changed and that underlying data was kept.
+
+### 4.4 Destructive Actions (Permanent Deletion / Reset)
+- **Purpose:** Permanently delete sessions, solves, or reset state (`Delete All Empty`, row `&times;` delete buttons, `Reset…`, `Clear`).
+- **Grammar & Placement:** Style with `.btn.btn-danger` (distinct `--danger` text, soft red tint background, and red-tinted border; `.btn-danger-fill` inside final confirmation dialogs). Visually isolate inside `.ui-action-group-danger` (right-aligned or separated by `.ui-action-divider`) and **always** gate behind a confirmation dialog.
+
+## 5. Toolbar Grouping, Wrapping &amp; Button Cascade Rules
+
+- **Containment &amp; Wrapping:** Every action bar and toolbar (`.ui-action-bar`, `.ui-action-group`, `.ui-filter-bar`, `.settings-events-actions`) must wrap cleanly (`flex-wrap: wrap; max-width: 100%; min-width: 0;`) and must never clip outside cards or trigger horizontal scrollbars.
+- **CSS Specificity / Order:** In `src/styles/components/buttons.css`, size modifiers (`.btn-small`, `.btn-xs`) **must precede** semantic variants (`.btn-primary`, `.btn-secondary`, `.btn-outline`, `.btn-subtle`, `.btn-danger`, `.btn-danger-fill`) so combining `.btn.btn-xs` with `.btn-primary` or `.btn-danger` preserves variant colors.
+- **Disabled State Affordance:** Keep semantic variant colors visible at reduced opacity (`.btn:disabled, .btn-xs:disabled { opacity: 0.48; cursor: not-allowed; }`) and avoid `pointer-events: none` so `title` tooltips explaining *why* a control is disabled remain readable on hover.
+
 ---
 
 ## Inventory Across Cubing.cc
@@ -38,6 +66,10 @@ Use **spaced checkbox chips** whenever any subset (or 1+) of options can be togg
 | Active Cases `Filter:` (`All \| Pending \| Learning \| Review \| Mastered`) | Single-select | Connected segmented tray (`.ui-seg-group`) |
 | Bottom Layer colors (`W / Y / G / B / R / O`) | Multi-select | Checkbox color chips (`.ui-chip-check`) + `W/Y` / `All` shortcuts |
 | 2x2 Layer &amp; 3x3 Cross solver target colors (`.face-chip`) | Multi-select | Checkbox color chips (`::before` check box + color dot) + presets |
-| Visible Header Events (`settings-event-chip`) | Multi-select | Labeled checkbox chip grid |
-| Experimental features list (`settings-exp-item`) | Multi-select | Native checkbox cards + Check All / Remove All |
+| Visible Header Events (`settings-event-chip`) | Multi-select | Labeled checkbox chip grid + `.btn-subtle` presets (`Core 5 Only`, `Show All 14`) |
+| Experimental features list (`settings-exp-item`) | Multi-select | Native checkbox cards + `.btn-subtle` batch toggles (`Check All`, `Remove All`) |
+| Settings &rarr; Sessions View Filters (`Puzzle:`, `Target:`) | View-only filter | Dedicated `.ui-filter-bar` tray + count hint (no data actions inside) |
+| Settings &rarr; Sessions Data Actions (`+ New Session`, `Merge…`, `Split Mixed…`) | Create / restructure | `.ui-action-bar` with `.btn-primary` CTA + `.btn-secondary` modal/panel triggers |
+| Settings &rarr; Sessions `Dropdown:` (`Show All`, `Hide Empty`) | Bulk visibility utility | Labeled `.ui-action-group` above list using `.btn-subtle` |
+| Settings &rarr; Sessions `Delete All Empty` / Row Delete | Destructive action | Isolated `.ui-action-group-danger` with `.btn-danger` + confirmation dialog |
 | Stats Mode, Visibility, OLL/PLL Look mode, 2x2 Method, F2L Tier, Playback Speed, OH Hand / Style | Single-select | Connected segmented controls |

@@ -1005,23 +1005,25 @@
         <!-- Tab: Sessions Management -->
         <div class="settings-tab-panel" data-settings-panel="sessions" role="tabpanel" hidden>
           <div class="settings-section">
-            <div class="settings-section-head settings-events-head">
-              <div>
-                <h4 class="settings-section-title">🗂️ Sessions &amp; Dropdown Visibility</h4>
-                <span class="settings-section-desc">Ordered most recently used first. Choose which sessions appear in your dropdown, or create, rename, and edit session options.</span>
-              </div>
-              <div class="settings-events-actions">
+            <div class="settings-section-head">
+              <h4 class="settings-section-title">🗂️ Sessions &amp; Dropdown Visibility</h4>
+              <span class="settings-section-desc">Ordered most recently used first. Choose which sessions appear in your dropdown, or create, rename, and edit session options.</span>
+            </div>
+
+            <div class="ui-action-bar settings-sessions-action-bar">
+              <div class="ui-action-group" role="group" aria-label="Session data actions">
                 <button type="button" id="settingsNewSessionBtn" class="btn btn-xs btn-primary">+ New Session</button>
-                <button type="button" id="settingsSessionsMergeBtn" class="btn btn-xs">Merge…</button>
-                <button type="button" id="settingsSessionsRestructureBtn" class="btn btn-xs">Split Mixed…</button>
-                <button type="button" id="settingsSessionsShowAllBtn" class="btn btn-xs">Show All</button>
-                <button type="button" id="settingsSessionsHideEmptyBtn" class="btn btn-xs">Hide Empty</button>
-                <button type="button" id="settingsSessionsDeleteEmptyBtn" class="btn btn-xs btn-danger">Delete All Empty</button>
+                <button type="button" id="settingsSessionsMergeBtn" class="btn btn-xs btn-secondary" title="Combine solves from multiple sessions of the same puzzle and target">Merge…</button>
+                <button type="button" id="settingsSessionsRestructureBtn" class="btn btn-xs btn-secondary" title="Separate mixed or mismatched sessions into dedicated single-target sessions">Split Mixed…</button>
+              </div>
+              <div class="ui-action-group ui-action-group-danger" role="group" aria-label="Destructive session actions">
+                <button type="button" id="settingsSessionsDeleteEmptyBtn" class="btn btn-xs btn-danger" title="Permanently delete empty sessions (0 solves) matching the current filter">Delete All Empty</button>
               </div>
             </div>
 
-            <div class="settings-sessions-toolbar">
+            <div class="ui-filter-bar settings-sessions-toolbar" role="region" aria-label="Filter displayed sessions">
               <div class="settings-sessions-filters">
+                <span class="ui-filter-bar-label">Filter</span>
                 <label class="settings-sessions-filter-label" for="settingsSessionsPuzzleFilter">
                   <span>Puzzle:</span>
                   <select id="settingsSessionsPuzzleFilter" class="sim-select" aria-label="Filter sessions by puzzle"></select>
@@ -1031,7 +1033,6 @@
                   <select id="settingsSessionsTargetFilter" class="sim-select" aria-label="Filter sessions by target"></select>
                 </label>
               </div>
-              <span id="settingsSessionsCountHint" class="settings-section-desc"></span>
             </div>
 
             <div id="settingsSessionEditor" class="settings-session-editor" hidden>
@@ -1135,6 +1136,15 @@
               </div>
             </div>
 
+            <div class="settings-sessions-visibility-bar">
+              <div class="ui-action-group" role="group" aria-label="Bulk Solve dropdown visibility">
+                <span class="ui-action-group-label">Dropdown:</span>
+                <button type="button" id="settingsSessionsShowAllBtn" class="btn btn-xs btn-subtle" title="Include all matching sessions in the Solve session dropdown (does not change list filters)">Show All</button>
+                <button type="button" id="settingsSessionsHideEmptyBtn" class="btn btn-xs btn-subtle" title="Remove empty sessions from the Solve session dropdown without deleting them">Hide Empty</button>
+              </div>
+              <span id="settingsSessionsCountHint" class="settings-section-desc"></span>
+            </div>
+
             <div id="settingsSessionsList" class="settings-sessions-list"></div>
           </div>
         </div>
@@ -1148,8 +1158,8 @@
                 <span class="settings-section-desc">Choose individually which puzzles appear in the top switcher bar</span>
               </div>
               <div class="settings-events-actions">
-                <button type="button" id="settingsEventsCoreBtn" class="btn btn-xs">Core 5 Only</button>
-                <button type="button" id="settingsEventsAllBtn" class="btn btn-xs">Show All 14</button>
+                <button type="button" id="settingsEventsCoreBtn" class="btn btn-xs btn-subtle">Core 5 Only</button>
+                <button type="button" id="settingsEventsAllBtn" class="btn btn-xs btn-subtle">Show All 14</button>
               </div>
             </div>
             <div id="settingsEventsBetaNotice" class="settings-beta-notice" hidden>
@@ -1670,8 +1680,8 @@
                 <span class="settings-section-desc">Turn individual experimental or partially tested features on or off. Enabled items show a superscript marker in menus and navigation.</span>
               </div>
               <div class="settings-events-actions">
-                <button type="button" id="settingsExpCheckAllBtn" class="btn btn-xs">Check All</button>
-                <button type="button" id="settingsExpRemoveAllBtn" class="btn btn-xs">Remove All</button>
+                <button type="button" id="settingsExpCheckAllBtn" class="btn btn-xs btn-subtle">Check All</button>
+                <button type="button" id="settingsExpRemoveAllBtn" class="btn btn-xs btn-subtle">Remove All</button>
               </div>
             </div>
             <div id="settingsExperimentalList" class="settings-exp-list">

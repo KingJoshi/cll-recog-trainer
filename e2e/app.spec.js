@@ -148,7 +148,8 @@ test.describe("Cubing.cc production E2E verification", () => {
     await expect(page.locator('#settingsModal [data-settings-panel="colors"]')).toBeVisible();
 
     await page.click('#settingsModal [data-settings-tab="sessions"]');
-    await expect(page.locator('#settingsModal [data-settings-panel="sessions"]')).toBeVisible();
+    const sessionsPanel = page.locator('#settingsModal [data-settings-panel="sessions"]');
+    await expect(sessionsPanel).toBeVisible();
     const targetFilter = page.locator("#settingsSessionsTargetFilter");
     await expect(targetFilter).toBeVisible();
     await expect(targetFilter).toHaveValue("all");
@@ -156,6 +157,53 @@ test.describe("Cubing.cc production E2E verification", () => {
     await expect(targetFilter).toHaveValue("full");
     await targetFilter.selectOption("all");
     await expect(page.locator("#settingsSessionsRestructureBtn")).toBeVisible();
+
+    // Verify zero horizontal overflow and distinct action tiers inside Sessions panel
+    const sessionsOverflow = await page.evaluate(() => {
+      const content = document.querySelector("#settingsModal .settings-content");
+      const section = document.querySelector('#settingsModal [data-settings-panel="sessions"] .settings-section');
+      if (!content || !section) return null;
+      const sectionBox = section.getBoundingClientRect();
+      const ids = [
+        "settingsNewSessionBtn",
+        "settingsSessionsMergeBtn",
+        "settingsSessionsRestructureBtn",
+        "settingsSessionsShowAllBtn",
+        "settingsSessionsHideEmptyBtn",
+        "settingsSessionsDeleteEmptyBtn"
+      ];
+      const clipped = [];
+      for (const id of ids) {
+        const el = document.getElementById(id);
+        if (!el) {
+          clipped.push({ id, missing: true });
+          continue;
+        }
+        const rect = el.getBoundingClientRect();
+        if (rect.right > sectionBox.right + 1 || rect.left < sectionBox.left - 1) {
+          clipped.push({ id, left: rect.left, right: rect.right, sectionLeft: sectionBox.left, sectionRight: sectionBox.right });
+        }
+      }
+      const newStyle = getComputedStyle(document.getElementById("settingsNewSessionBtn"));
+      const showAllStyle = getComputedStyle(document.getElementById("settingsSessionsShowAllBtn"));
+      const delStyle = getComputedStyle(document.getElementById("settingsSessionsDeleteEmptyBtn"));
+      return {
+        contentOverflow: content.scrollWidth - content.clientWidth,
+        sectionOverflow: section.scrollWidth - section.clientWidth,
+        clipped,
+        newBg: newStyle.backgroundColor,
+        showAllBg: showAllStyle.backgroundColor,
+        showAllColor: showAllStyle.color,
+        delColor: delStyle.color
+      };
+    });
+    expect(sessionsOverflow).not.toBeNull();
+    expect(sessionsOverflow.contentOverflow).toBeLessThanOrEqual(1);
+    expect(sessionsOverflow.sectionOverflow).toBeLessThanOrEqual(1);
+    expect(sessionsOverflow.clipped).toEqual([]);
+    expect(sessionsOverflow.newBg).not.toBe("rgba(0, 0, 0, 0)");
+    expect(sessionsOverflow.newBg).not.toBe(sessionsOverflow.showAllBg);
+    expect(sessionsOverflow.delColor).not.toBe(sessionsOverflow.showAllColor);
 
     await page.click('#settingsModal [data-settings-tab="sync"]');
     await expect(page.locator('#settingsModal [data-settings-panel="sync"]')).toBeVisible();
