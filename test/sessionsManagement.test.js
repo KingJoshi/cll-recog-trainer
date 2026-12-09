@@ -69,8 +69,8 @@ test('getSessionLastUsedAt and getDropdownSessionsForPuzzle sort MRU first and r
   );
   assert.deepStrictEqual(
     ordered.map(s => s.id),
-    ['s-switched', 's-recent-solve', 's-old'],
-    'Must exclude non-active hidden sessions and order most recently used first'
+    ['s-recent-solve', 's-old', 's-switched'],
+    'Must exclude non-active hidden sessions and order by most recent solve first, placing empty sessions after solved ones'
   );
 
   // Active hidden session remains visible in the dropdown
@@ -81,6 +81,14 @@ test('getSessionLastUsedAt and getDropdownSessionsForPuzzle sort MRU first and r
   );
   assert.strictEqual(withActiveHidden[0].id, 's-hidden');
   assert.strictEqual(withActiveHidden.length, 3);
+
+  // Empty sessions tie-break by lastUsedAt when neither has solves
+  const sEmptyOlder = { id: 'e-old', puzzle: '222', lastUsedAt: 1000, solves: [] };
+  const sEmptyNewer = { id: 'e-new', puzzle: '222', lastUsedAt: 5000, solves: [] };
+  assert.deepStrictEqual(
+    getDropdownSessionsForPuzzle([sEmptyOlder, sEmptyNewer], '222', 'e-old').map(s => s.id),
+    ['e-new', 'e-old']
+  );
 
   // Fallback to all matching if every matching session is hidden and none is active
   const allHidden = [
@@ -141,8 +149,9 @@ test('renderSessionsManagerListHtml and index.html expose Sessions tab controls 
 
   const listHtml = renderSessionsManagerListHtml({
     sessions: [
-      { id: 'a', puzzle: '222', name: 'Older Session', target: 'cll', updatedAt: 1000, lastUsedAt: 1000, solves: [{ ms: 2100, at: 1000 }] },
-      { id: 'b', puzzle: '222', name: 'Newest Hidden Session', target: 'full', hiddenFromDropdown: true, updatedAt: 5000, lastUsedAt: 5000, solves: [] },
+      { id: 'a', puzzle: '222', name: 'Older Solve Session', target: 'cll', updatedAt: 1000, lastUsedAt: 1000, solves: [{ ms: 2100, at: 1000 }] },
+      { id: 'b', puzzle: '222', name: 'Newest Hidden Session', target: 'full', hiddenFromDropdown: true, updatedAt: 9500, lastUsedAt: 9500, solves: [{ ms: 1800, at: 5000 }] },
+      { id: 'd', puzzle: '222', name: 'Empty Edited Session', target: 'full', updatedAt: 99999, lastUsedAt: 99999, solves: [] },
       { id: 'c', puzzle: '333', name: '3x3 Only', target: 'pll', updatedAt: 9000, lastUsedAt: 9000, solves: [] }
     ],
     activeSessionId: 'a',
@@ -150,7 +159,8 @@ test('renderSessionsManagerListHtml and index.html expose Sessions tab controls 
   });
 
   assert.ok(!listHtml.includes('3x3 Only'), 'Filtered 2x2 list must omit 3x3 session');
-  assert.ok(listHtml.indexOf('Newest Hidden Session') < listHtml.indexOf('Older Session'), 'MRU session must render first');
+  assert.ok(listHtml.indexOf('Newest Hidden Session') < listHtml.indexOf('Older Solve Session'), 'Session with most recent solve must render first');
+  assert.ok(listHtml.indexOf('Older Solve Session') < listHtml.indexOf('Empty Edited Session'), 'Empty session must render after solved sessions even with newer updatedAt');
   assert.ok(listHtml.includes('data-session-visible-id="a"'));
   assert.ok(listHtml.includes('data-session-edit-id="b"'));
   assert.ok(listHtml.includes('data-session-delete-id="b"'));

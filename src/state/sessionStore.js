@@ -578,7 +578,27 @@ export function getSessionLastSolveAt(sess) {
 }
 
 /**
- * Return puzzle sessions filtered by dropdown visibility and ordered Most Recently Used first.
+ * Order sessions by most recent solve timestamp (`sv.at`) first, tie-breaking equal/empty
+ * sessions by lastUsedAt/updatedAt, active session, and original order.
+ */
+export function sortSessionsByLastSolve(sessions = [], activeSessionId = "") {
+  const pool = (Array.isArray(sessions) ? sessions : []).filter(Boolean);
+  const origIdx = new Map(pool.map((sess, i) => [sess, i]));
+  const lastSolveMap = new Map(pool.map(sess => [sess, getSessionLastSolveAt(sess)]));
+  const lastUsedMap = new Map(pool.map(sess => [sess, getSessionLastUsedAt(sess)]));
+  return [...pool].sort((a, b) => {
+    const solveDiff = (lastSolveMap.get(b) || 0) - (lastSolveMap.get(a) || 0);
+    if (solveDiff !== 0) return solveDiff;
+    const usedDiff = (lastUsedMap.get(b) || 0) - (lastUsedMap.get(a) || 0);
+    if (usedDiff !== 0) return usedDiff;
+    if (a.id === activeSessionId && b.id !== activeSessionId) return -1;
+    if (b.id === activeSessionId && a.id !== activeSessionId) return 1;
+    return (origIdx.get(a) ?? 0) - (origIdx.get(b) ?? 0);
+  });
+}
+
+/**
+ * Return puzzle sessions filtered by dropdown visibility and ordered by most recent solve first.
  * Always keeps the active session visible (and falls back to all matching if none remain).
  */
 export function getDropdownSessionsForPuzzle(sessions = [], puzzle = "222", activeSessionId = "") {
@@ -589,15 +609,7 @@ export function getDropdownSessionsForPuzzle(sessions = [], puzzle = "222", acti
     sess => !sess.hiddenFromDropdown || sess.id === activeSessionId
   );
   const pool = visible.length > 0 ? visible : matching;
-  const origIdx = new Map(pool.map((sess, i) => [sess, i]));
-  const lastUsedMap = new Map(pool.map(sess => [sess, getSessionLastUsedAt(sess)]));
-  return [...pool].sort((a, b) => {
-    const diff = (lastUsedMap.get(b) || 0) - (lastUsedMap.get(a) || 0);
-    if (diff !== 0) return diff;
-    if (a.id === activeSessionId && b.id !== activeSessionId) return -1;
-    if (b.id === activeSessionId && a.id !== activeSessionId) return 1;
-    return (origIdx.get(a) ?? 0) - (origIdx.get(b) ?? 0);
-  });
+  return sortSessionsByLastSolve(pool, activeSessionId);
 }
 
 /**

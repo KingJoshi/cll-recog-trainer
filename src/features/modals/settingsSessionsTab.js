@@ -6,10 +6,10 @@ import {
   collectDeletableEmptySessions,
   getDropdownSessionsForPuzzle,
   getSessionLastSolveAt,
-  getSessionLastUsedAt,
   mergeMultipleSessions,
   planSessionSplitByTarget,
-  planRestructureSessionsByTarget
+  planRestructureSessionsByTarget,
+  sortSessionsByLastSolve
 } from '../../state/sessionStore.js';
 import { recordTombstone } from '../../services/syncStorage.js';
 import { escapeHtml, formatSolveDate } from '../../services/htmlUtils.js';
@@ -33,15 +33,7 @@ export function renderSessionsManagerListHtml({
     return `<div class="settings-custom-events-empty">No sessions match this filter yet. Click <strong>+ New Session</strong> or adjust the Puzzle/Target filter.</div>`;
   }
 
-  const origIdx = new Map(filtered.map((s, i) => [s, i]));
-  const lastUsedMap = new Map(filtered.map(s => [s, getSessionLastUsedAt(s)]));
-  const ordered = [...filtered].sort((a, b) => {
-    const diff = (lastUsedMap.get(b) || 0) - (lastUsedMap.get(a) || 0);
-    if (diff !== 0) return diff;
-    if (a.id === activeSessionId && b.id !== activeSessionId) return -1;
-    if (b.id === activeSessionId && a.id !== activeSessionId) return 1;
-    return (origIdx.get(a) ?? 0) - (origIdx.get(b) ?? 0);
-  });
+  const ordered = sortSessionsByLastSolve(filtered, activeSessionId);
 
   return ordered.map(sess => {
     const pid = sess.puzzle || "222";
@@ -305,13 +297,7 @@ export function createSettingsSessionsTab({
   function getOrderedSessionsForPuzzle(puzzleId) {
     const s = appStore.state;
     const matching = (s.sessions || []).filter(x => x && (x.puzzle || "222") === puzzleId);
-    return [...matching].sort((a, b) => {
-      const diff = getSessionLastUsedAt(b) - getSessionLastUsedAt(a);
-      if (diff !== 0) return diff;
-      if (a.id === s.activeSessionId && b.id !== s.activeSessionId) return -1;
-      if (b.id === s.activeSessionId && a.id !== s.activeSessionId) return 1;
-      return 0;
-    });
+    return sortSessionsByLastSolve(matching, s.activeSessionId);
   }
 
   function updateMergeSummary() {
