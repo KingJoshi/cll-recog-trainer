@@ -565,6 +565,19 @@ export function getSessionLastUsedAt(sess) {
 }
 
 /**
+ * Most recent solve timestamp (`sv.at`) in a session, ignoring session metadata updates.
+ */
+export function getSessionLastSolveAt(sess) {
+  if (!sess || typeof sess !== "object" || !Array.isArray(sess.solves)) return 0;
+  let maxTs = 0;
+  for (const sv of sess.solves) {
+    const t = Number(sv?.at || 0);
+    if (Number.isFinite(t) && t > maxTs) maxTs = t;
+  }
+  return maxTs;
+}
+
+/**
  * Return puzzle sessions filtered by dropdown visibility and ordered Most Recently Used first.
  * Always keeps the active session visible (and falls back to all matching if none remain).
  */

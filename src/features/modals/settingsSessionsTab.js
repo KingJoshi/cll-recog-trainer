@@ -5,6 +5,7 @@ import { isTrackEnabled, isPuzzleEnabled } from '../../state/appStore.js';
 import {
   collectDeletableEmptySessions,
   getDropdownSessionsForPuzzle,
+  getSessionLastSolveAt,
   getSessionLastUsedAt,
   mergeMultipleSessions,
   planSessionSplitByTarget,
@@ -49,8 +50,8 @@ export function renderSessionsManagerListHtml({
     const solveCount = Array.isArray(sess.solves) ? sess.solves.length : 0;
     const isActive = sess.id === activeSessionId;
     const isVisible = !sess.hiddenFromDropdown;
-    const lastUsedTs = getSessionLastUsedAt(sess);
-    const lastUsedStr = lastUsedTs > 0 ? formatSolveDate(lastUsedTs) : "Unused";
+    const lastSolveTs = getSessionLastSolveAt(sess);
+    const lastSolveStr = lastSolveTs > 0 ? formatSolveDate(lastSolveTs) : "No solves";
     const samePuzzleCount = all.filter(x => x && (x.puzzle || "222") === pid).length;
     const splitPlan = planSessionSplitByTarget(all, sess.id);
     const isMixed = splitPlan.canSplit;
@@ -72,7 +73,7 @@ export function renderSessionsManagerListHtml({
             <span class="settings-custom-event-badge">${escapeHtml(puzzleName)}</span>
             <span class="settings-custom-event-badge">${escapeHtml(targetName)}</span>
             <span class="settings-custom-event-badge">${solveCount} solve${solveCount === 1 ? "" : "s"}</span>
-            <span class="settings-session-opts-meta">${sess.showCube !== false ? "3D" : "No 3D"} &middot; ${sess.inspection !== false ? "Insp" : "No Insp"} &middot; ${escapeHtml(lastUsedStr)}</span>
+            <span class="settings-session-opts-meta">${sess.showCube !== false ? "3D" : "No 3D"} &middot; ${sess.inspection !== false ? "Insp" : "No Insp"} &middot; ${escapeHtml(lastSolveStr)}</span>
           </div>
         </div>
         <div class="settings-session-actions">

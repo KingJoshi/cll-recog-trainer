@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import {
   collectDeletableEmptySessions,
+  getSessionLastSolveAt,
   getSessionLastUsedAt,
   getDropdownSessionsForPuzzle,
   getSessionsForPuzzle,
@@ -15,6 +16,7 @@ import {
   planSessionSplitByTarget
 } from '../src/state/sessionStore.js';
 import { mergeSyncPayloads } from '../src/services/syncMerge.js';
+import { formatSolveDate } from '../src/services/htmlUtils.js';
 import { renderSessionsManagerListHtml } from '../src/features/modals/settingsModal.js';
 
 test('getSessionLastUsedAt and getDropdownSessionsForPuzzle sort MRU first and respect hiddenFromDropdown', () => {
@@ -786,4 +788,45 @@ test('retarget-only fix (needsRetargetOnly) persists target across sync against 
   assert.strictEqual(fixedSess.target, 'face');
   assert.strictEqual(fixedSess.splitAt, 4000);
   assert.strictEqual(planSessionSplitByTarget(mergedRes.merged.sessions, 's-retarget').canSplit, false);
+});
+
+test('getSessionLastSolveAt and renderSessionsManagerListHtml show most recent solve datetime instead of session updatedAt', () => {
+  const olderSolveTs = Date.UTC(2026, 0, 5, 10, 0, 0);
+  const newestSolveTs = Date.UTC(2026, 2, 10, 12, 30, 0);
+  const metadataEditTs = Date.UTC(2026, 11, 9, 23, 54, 41);
+
+  const sessWithSolves = {
+    id: 's-dated',
+    puzzle: '222',
+    name: 'Gan251UI',
+    target: 'full',
+    updatedAt: metadataEditTs,
+    lastUsedAt: metadataEditTs,
+    solves: [
+      { uid: '1', ms: 2500, at: olderSolveTs },
+      { uid: '2', ms: 1900, at: newestSolveTs }
+    ]
+  };
+  const emptySess = {
+    id: 's-empty',
+    puzzle: '222',
+    name: 'Empty Edited',
+    target: 'full',
+    updatedAt: metadataEditTs,
+    lastUsedAt: metadataEditTs,
+    solves: []
+  };
+
+  assert.strictEqual(getSessionLastSolveAt(sessWithSolves), newestSolveTs);
+  assert.strictEqual(getSessionLastSolveAt(emptySess), 0);
+
+  const html = renderSessionsManagerListHtml({
+    sessions: [sessWithSolves, emptySess],
+    activeSessionId: 's-dated',
+    puzzleFilter: '222'
+  });
+
+  assert.ok(html.includes(formatSolveDate(newestSolveTs)), 'Row must show newest solve datetime');
+  assert.ok(!html.includes(formatSolveDate(metadataEditTs)), 'Row must NOT show newer updatedAt/lastUsedAt timestamp');
+  assert.ok(html.includes('No solves'), 'Empty session must show No solves');
 });
