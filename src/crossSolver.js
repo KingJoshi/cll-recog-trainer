@@ -81,10 +81,13 @@ async function initSolver() {
         }
       }
 
+      const decoded = new Int32Array(8);
       while (qHead < qTail) {
         const curr = queue[qHead++];
         const d = table[curr];
-        const [s0, s1, s2, s3, o0, o1, o2, o3] = decodeIndex(curr);
+        decodeIndexInto(curr, decoded);
+        const s0 = decoded[0], s1 = decoded[1], s2 = decoded[2], s3 = decoded[3];
+        const o0 = decoded[4], o1 = decoded[5], o2 = decoded[6], o3 = decoded[7];
 
         for (let i = 0; i < moveList.length; i++) {
           const mv = moveList[i];
@@ -125,30 +128,42 @@ function getIndex(s0, s1, s2, s3, o0, o1, o2, o3) {
   return (s0 * 990 + p1 * 90 + p2 * 9 + p3) * 16 + ((o0 << 3) | (o1 << 2) | (o2 << 1) | o3);
 }
 
-function decodeIndex(idx) {
+function decodeIndexInto(idx, out) {
   const ori = idx & 15;
   let perm = idx >> 4;
   const p3 = perm % 9;
-  perm = Math.floor(perm / 9);
+  perm = (perm - p3) / 9;
   const p2 = perm % 10;
-  perm = Math.floor(perm / 10);
+  perm = (perm - p2) / 10;
   const p1 = perm % 11;
-  const s0 = Math.floor(perm / 11);
+  const s0 = (perm - p1) / 11;
 
   const s1 = p1 >= s0 ? p1 + 1 : p1;
   let s2 = p2;
-  const u0 = Math.min(s0, s1);
-  const u1 = Math.max(s0, s1);
+  const u0 = s0 < s1 ? s0 : s1;
+  const u1 = s0 < s1 ? s1 : s0;
   if (s2 >= u0) s2++;
   if (s2 >= u1) s2++;
 
+  // Branchless 3-element sorting network for (s0, s1, s2) without array allocation
+  let a = u0;
+  let b = u1;
+  let c = s2;
+  if (c < b) { const t = b; b = c; c = t; }
+  if (b < a) { const t = a; a = b; b = t; }
   let s3 = p3;
-  const v = [s0, s1, s2].sort((a,b)=>a-b);
-  if (s3 >= v[0]) s3++;
-  if (s3 >= v[1]) s3++;
-  if (s3 >= v[2]) s3++;
+  if (s3 >= a) s3++;
+  if (s3 >= b) s3++;
+  if (s3 >= c) s3++;
 
-  return [s0, s1, s2, s3, (ori >> 3) & 1, (ori >> 2) & 1, (ori >> 1) & 1, ori & 1];
+  out[0] = s0;
+  out[1] = s1;
+  out[2] = s2;
+  out[3] = s3;
+  out[4] = (ori >> 3) & 1;
+  out[5] = (ori >> 2) & 1;
+  out[6] = (ori >> 1) & 1;
+  out[7] = ori & 1;
 }
 
 // Search optimal paths in IDA*

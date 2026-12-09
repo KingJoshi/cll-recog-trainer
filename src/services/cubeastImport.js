@@ -236,8 +236,10 @@ export function parseCubeastExport(text, { defaultPuzzle = "333", filename = "" 
     } else if (oneTurnPlus2 || inspPlus2) {
       penalty = "+2";
       if (timerTimeVal !== null && timeVal !== null && timeVal >= timerTimeVal + 2000) {
-        rawMs = Math.max(0, Math.round(timerTimeVal));
         ms = Math.max(0, Math.round(timeVal));
+        rawMs = (oneTurnPlus2 && inspPlus2)
+          ? Math.max(0, ms - 2000)
+          : Math.max(0, Math.round(timerTimeVal));
       } else {
         rawMs = Math.max(0, Math.round(timeVal ?? timerTimeVal ?? solvingTimeVal ?? 0));
         ms = rawMs + 2000;

@@ -50,26 +50,58 @@ async function getSolverContext() {
             for (const m of moveNames) {
                 moveTrans[m] = kp.algToTransformation(new Alg(m));
             }
+            const yRots = {
+                y: kp.algToTransformation(new Alg('y')),
+                y2: kp.algToTransformation(new Alg('y2')),
+                "y'": kp.algToTransformation(new Alg("y'"))
+            };
 
+            const baseSolved = def.applyAlg(new Alg('z2 y2'));
+            const solvedTops = ['', 'U', 'U2', "U'"].map(u => (u ? baseSolved.applyAlg(new Alg(u)) : baseSolved));
+            const cllLookup = new Map();
             const caseAlgs = [];
+
             for (const c of cllCases) {
                 const solAlg = c.algs?.[0]?.alg || c.solutionAlg;
                 if (!solAlg) continue;
                 const shortGroup = c.group ? c.group.replace(/-Group$/, '') : c.id[0];
                 for (const auf of ['', 'U', 'U2', "U'"]) {
                     const algStr = auf ? auf + ' ' + solAlg : solAlg;
+                    const parsedAlg = new Alg(algStr);
+                    const trans = kp.algToTransformation(parsedAlg);
                     caseAlgs.push({
                         id: c.id,
                         group: shortGroup,
-                        trans: kp.algToTransformation(new Alg(algStr))
+                        trans
                     });
+                    const invTrans = kp.algToTransformation(parsedAlg.invert());
+                    for (const solvedPat of solvedTops) {
+                        const prePat = solvedPat.applyTransformation(invTrans);
+                        const cd = prePat.patternData['CORNERS'];
+                        const key = `${cd.pieces[0]},${cd.pieces[1]},${cd.pieces[2]},${cd.pieces[3]}|${cd.orientation[0]},${cd.orientation[1]},${cd.orientation[2]},${cd.orientation[3]}`;
+                        if (!cllLookup.has(key)) {
+                            cllLookup.set(key, c.id);
+                        }
+                    }
                 }
             }
 
-            return { kp, def, moveNames, moveTrans, orientations: ORIENTATIONS_24, caseAlgs };
-        })();
+            return { kp, def, moveNames, moveTrans, yRots, orientations: ORIENTATIONS_24, caseAlgs, cllLookup };
+        })().catch(err => {
+            solverContextPromise = null;
+            throw err;
+        });
     }
     return solverContextPromise;
+}
+
+function pack2x2CornersKey(pat) {
+    const d = pat.patternData['CORNERS'];
+    const p = d.pieces;
+    const o = d.orientation;
+    const pPack = ((p[0] | (p[1] << 3) | (p[2] << 6) | (p[3] << 9) | (p[4] << 12) | (p[5] << 15) | (p[6] << 18) | (p[7] << 21)) >>> 0);
+    const oPack = ((o[0] | (o[1] << 2) | (o[2] << 4) | (o[3] << 6) | (o[4] << 8) | (o[5] << 10) | (o[6] << 12) | (o[7] << 14)) >>> 0);
+    return `${pPack}:${oPack}`;
 }
 
 // Solver context initializes lazily on first solver call.
@@ -119,16 +151,21 @@ function identifyCaseUniversal(pattern, ctx, layer) {
         const data = pattern.patternData['CORNERS'];
         const bottomKey = data.pieces.slice(4).join(',');
         const fixY = UNROTATE[bottomKey];
-        const aligned = fixY ? pattern.applyAlg(new Alg(fixY)) : pattern;
+        const aligned = fixY ? pattern.applyTransformation(ctx.yRots[fixY]) : pattern;
 
-        const topOri = aligned.patternData['CORNERS'].orientation.slice(0, 4);
-        if (topOri.every(x => x === 0)) {
-            const topP = aligned.patternData['CORNERS'].pieces.slice(0, 4).join(',');
+        const topOri = aligned.patternData['CORNERS'].orientation;
+        const topPieces = aligned.patternData['CORNERS'].pieces;
+        if (topOri[0] === 0 && topOri[1] === 0 && topOri[2] === 0 && topOri[3] === 0) {
+            const topP = `${topPieces[0]},${topPieces[1]},${topPieces[2]},${topPieces[3]}`;
             if (topP === '7,4,5,6' || topP === '4,5,6,7' || topP === '5,6,7,4' || topP === '6,7,4,5') {
                 return 'Solved';
             }
             return 'PBL';
         }
+
+        const fastKey = `${topPieces[0]},${topPieces[1]},${topPieces[2]},${topPieces[3]}|${topOri[0]},${topOri[1]},${topOri[2]},${topOri[3]}`;
+        const fastMatch = ctx.cllLookup?.get(fastKey);
+        if (fastMatch) return fastMatch;
 
         for (const item of ctx.caseAlgs) {
             const testP = aligned.applyTransformation(item.trans);
@@ -182,13 +219,17 @@ function identifyCaseUniversal(pattern, ctx, layer) {
         }
     }
 
-    if (canonOri.slice(0, 4).every(x => x === 0)) {
-        const topP = canonPieces.slice(0, 4).join(',');
+    if (canonOri[0] === 0 && canonOri[1] === 0 && canonOri[2] === 0 && canonOri[3] === 0) {
+        const topP = `${canonPieces[0]},${canonPieces[1]},${canonPieces[2]},${canonPieces[3]}`;
         if (topP === '7,4,5,6' || topP === '4,5,6,7' || topP === '5,6,7,4' || topP === '6,7,4,5') {
             return 'Solved';
         }
         return 'PBL';
     }
+
+    const canonKey = `${canonPieces[0]},${canonPieces[1]},${canonPieces[2]},${canonPieces[3]}|${canonOri[0]},${canonOri[1]},${canonOri[2]},${canonOri[3]}`;
+    const canonMatch = ctx.cllLookup?.get(canonKey);
+    if (canonMatch) return canonMatch;
 
     for (const item of ctx.caseAlgs) {
         const perm = item.trans.transformationData['CORNERS'].permutation;
@@ -380,6 +421,8 @@ async function search2x2BottomSolutions(scramble, targetFaces = ['white'], maxDe
                 });
             }
 
+            const visitedDepth = new Map();
+            visitedDepth.set(pack2x2CornersKey(orientedPattern), 0);
             let queue = [{ pattern: orientedPattern, moves: [] }];
             for (let depth = 1; depth <= curMax; depth++) {
                 const nextQueue = [];
@@ -388,6 +431,11 @@ async function search2x2BottomSolutions(scramble, targetFaces = ['white'], maxDe
                     for (const m of ctx.moveNames) {
                         if (m[0] === lastFace) continue;
                         const nextPattern = item.pattern.applyTransformation(ctx.moveTrans[m]);
+                        const stateKey = pack2x2CornersKey(nextPattern);
+                        const seenDepth = visitedDepth.get(stateKey);
+                        if (seenDepth !== undefined && seenDepth < depth) continue;
+                        if (seenDepth === undefined) visitedDepth.set(stateKey, depth);
+
                         const nextMoves = [...item.moves, m];
                         const goal = checkSolvedGoal(nextPattern);
                         if (goal) {

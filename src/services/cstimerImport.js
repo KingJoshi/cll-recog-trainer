@@ -344,7 +344,8 @@ function parseCsTimerJson(obj, { defaultPuzzle = "333", includeEmpty = false } =
       const scramble = typeof entry[1] === "string" ? entry[1].trim() : "";
       const comment = typeof entry[2] === "string" ? entry[2].trim() : "";
       const rawTs = Number(entry[3]);
-      const at = Number.isFinite(rawTs) && rawTs > 0
+      const hasValidTs = Number.isFinite(rawTs) && rawTs > 0;
+      const at = hasValidTs
         ? (rawTs < 1e12 ? Math.round(rawTs * 1000) : Math.round(rawTs))
         : baseFallbackAt + i * 1000;
 
@@ -352,7 +353,8 @@ function parseCsTimerJson(obj, { defaultPuzzle = "333", includeEmpty = false } =
       const moveCount = moves ? moves.length : 0;
       const tps = moves && rawMs > 0 ? Number((moveCount / (rawMs / 1000)).toFixed(2)) : null;
 
-      const uid = `cst-${sKey}-${at}-${rawMs}-${quickHash(scramble || String(i))}`;
+      const uidKey = hasValidTs ? at : `idx${i}`;
+      const uid = `cst-${sKey}-${uidKey}-${rawMs}-${quickHash(scramble || String(i))}`;
       const solve = {
         uid,
         puzzle,
@@ -450,11 +452,16 @@ function parseCsTimerCsv(text, { defaultPuzzle = "333", filename = "" } = {}) {
 
   const solves = rawRows.map(({ parsedTime, scramble, comment, dateRaw, idx }) => {
     let at = baseFallbackAt + idx * 1000;
+    let hasValidDate = false;
     if (dateRaw) {
       const parsedDate = Date.parse(dateRaw.replace(" ", "T"));
-      if (Number.isFinite(parsedDate) && parsedDate > 0) at = parsedDate;
+      if (Number.isFinite(parsedDate) && parsedDate > 0) {
+        at = parsedDate;
+        hasValidDate = true;
+      }
     }
-    const uid = `cst-csv-${at}-${parsedTime.rawMs}-${quickHash(scramble || String(idx))}`;
+    const uidKey = hasValidDate ? at : `idx${idx}`;
+    const uid = `cst-csv-${uidKey}-${parsedTime.rawMs}-${quickHash(scramble || String(idx))}`;
     const solve = {
       uid,
       puzzle,

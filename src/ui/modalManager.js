@@ -8,6 +8,43 @@ export function createModalManager({
 } = {}) {
   const stack = [];
   let scrollLockCount = 0;
+  let dialogSeq = 0;
+  let inertedBgElements = [];
+
+  function syncBackgroundInert() {
+    if (!doc) return;
+    if (stack.length > 0) {
+      if (inertedBgElements.length === 0 && typeof doc.querySelectorAll === "function") {
+        const candidates = doc.querySelectorAll("body > header, body > main, body > .app, body > #app");
+        for (const el of candidates) {
+          if (!el || el.inert) continue;
+          const containsOpen = stack.some(entry => entry.el === el || el.contains?.(entry.el));
+          if (!containsOpen) {
+            el.inert = true;
+            inertedBgElements.push(el);
+          }
+        }
+      }
+    } else if (inertedBgElements.length > 0) {
+      for (const el of inertedBgElements) {
+        try { el.inert = false; } catch {}
+      }
+      inertedBgElements = [];
+    }
+  }
+
+  function isFocusableVisible(node) {
+    if (!node || node.hidden || node.disabled) return false;
+    if (typeof node.closest === "function" && node.closest("[hidden]")) return false;
+    if (typeof getComputedStyle === "function") {
+      try {
+        const style = getComputedStyle(node);
+        if (style && (style.display === "none" || style.visibility === "hidden")) return false;
+        return true;
+      } catch {}
+    }
+    return node.offsetParent !== null || node.offsetParent === undefined;
+  }
 
   function syncScrollLock(delta) {
     scrollLockCount = Math.max(0, scrollLockCount + delta);
@@ -44,6 +81,7 @@ export function createModalManager({
     }
 
     stack.push({ el, previousFocus, onClose, closeOnBackdrop, lockScroll, onBackdropClick });
+    syncBackgroundInert();
     if (lockScroll) syncScrollLock(1);
 
     // Move focus inside dialog cleanly
@@ -71,6 +109,7 @@ export function createModalManager({
       el.removeEventListener("click", entry.onBackdropClick);
     }
     el.hidden = true;
+    syncBackgroundInert();
     if (entry.lockScroll) syncScrollLock(-1);
     if (typeof entry.onClose === "function") {
       try { entry.onClose(); } catch {}
@@ -99,14 +138,21 @@ export function createModalManager({
 
     if (e.key === "Tab" && typeof top.el.querySelectorAll === "function") {
       const focusables = Array.from(top.el.querySelectorAll(FOCUSABLE_SELECTOR))
-        .filter(node => node.offsetParent !== null || node === doc?.activeElement);
-      if (focusables.length === 0) return true;
+        .filter(node => isFocusableVisible(node) || node === doc?.activeElement);
+      if (focusables.length === 0) {
+        e.preventDefault?.();
+        return true;
+      }
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
-      if (e.shiftKey && doc?.activeElement === first) {
+      const activeIdx = focusables.indexOf(doc?.activeElement);
+      if (activeIdx === -1) {
+        e.preventDefault?.();
+        (e.shiftKey ? last : first).focus?.();
+      } else if (e.shiftKey && activeIdx === 0) {
         e.preventDefault?.();
         last.focus?.();
-      } else if (!e.shiftKey && doc?.activeElement === last) {
+      } else if (!e.shiftKey && activeIdx === focusables.length - 1) {
         e.preventDefault?.();
         first.focus?.();
       }
@@ -125,11 +171,12 @@ export function createModalManager({
   } = {}) {
     if (!doc || !body) return Promise.resolve(false);
     return new Promise((resolve) => {
+      const titleId = `appConfirmTitle-${++dialogSeq}`;
       const overlay = doc.createElement("div");
       overlay.className = "solve-modal-overlay app-dialog-overlay";
       overlay.setAttribute("role", "dialog");
       overlay.setAttribute("aria-modal", "true");
-      overlay.setAttribute("aria-labelledby", "appConfirmTitle");
+      overlay.setAttribute("aria-labelledby", titleId);
       overlay.hidden = true;
 
       const card = doc.createElement("div");
@@ -138,7 +185,7 @@ export function createModalManager({
       const head = doc.createElement("div");
       head.className = "solve-modal-header";
       const h2 = doc.createElement("h2");
-      h2.id = "appConfirmTitle";
+      h2.id = titleId;
       h2.className = "solve-modal-title";
       h2.textContent = title;
       const closeX = doc.createElement("button");
@@ -208,11 +255,12 @@ export function createModalManager({
   } = {}) {
     if (!doc || !body) return Promise.resolve(null);
     return new Promise((resolve) => {
+      const titleId = `appPromptTitle-${++dialogSeq}`;
       const overlay = doc.createElement("div");
       overlay.className = "solve-modal-overlay app-dialog-overlay";
       overlay.setAttribute("role", "dialog");
       overlay.setAttribute("aria-modal", "true");
-      overlay.setAttribute("aria-labelledby", "appPromptTitle");
+      overlay.setAttribute("aria-labelledby", titleId);
       overlay.hidden = true;
 
       const card = doc.createElement("div");
@@ -221,7 +269,7 @@ export function createModalManager({
       const head = doc.createElement("div");
       head.className = "solve-modal-header";
       const h2 = doc.createElement("h2");
-      h2.id = "appPromptTitle";
+      h2.id = titleId;
       h2.className = "solve-modal-title";
       h2.textContent = title;
       const closeX = doc.createElement("button");
