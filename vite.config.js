@@ -47,6 +47,12 @@ export default defineConfig({
           ) {
             return 'cubing-core'
           }
+          if (id.includes('/node_modules/cubing/') && id.includes('/bluetooth')) {
+            return 'cubing-bluetooth'
+          }
+          if (id.includes('/node_modules/smartcube-web-bluetooth/')) {
+            return 'smartcube-bluetooth'
+          }
         }
       }
     }
@@ -75,7 +81,6 @@ export default defineConfig({
     },
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.ico', 'apple-touch-icon.png'],
       manifest: {
         name: 'Cubing.cc',
         short_name: 'Cubing.cc',
@@ -100,7 +105,37 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
-        navigateFallbackDenylist: [/^\/privacy/, /^\/terms/]
+        globIgnores: [
+          '**/twips*.js',
+          '**/three*.js',
+          '**/*-dynamic-*.js',
+          '**/inside-*.js',
+          '**/cubing-bluetooth-*.js',
+          '**/smartcube-bluetooth-*.js',
+          '**/studyView-*.js',
+          '**/practiceView-*.js',
+          '**/algDrillView-*.js',
+          '**/notationTutorialView-*.js',
+          '**/onboardingWizard-*.js',
+          '**/bldGuideRenderer-*.js',
+          '**/inlineCubePlayer-*.js',
+          '**/cstimerImport-*.js',
+          '**/cubeastImport-*.js'
+        ],
+        navigateFallbackDenylist: [/^\/privacy/, /^\/terms/],
+        runtimeCaching: [
+          {
+            urlPattern: /\/assets\/.*\.js$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'cubing-lazy-js',
+              expiration: {
+                maxEntries: 64,
+                maxAgeSeconds: 60 * 60 * 24 * 30
+              }
+            }
+          }
+        ]
       }
     })
   ]

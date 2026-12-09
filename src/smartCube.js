@@ -1,8 +1,7 @@
 // Smart Cube Manager - Web Bluetooth connection, live tracking, and puzzle state verification
-import { connectSmartPuzzle, KeyboardPuzzle } from 'cubing/bluetooth';
 import { Alg } from 'cubing/alg';
 import { getSolvedOrientations } from './cube/cubeUtils.js';
-import { loadSmartCubeBluetooth, getConnectSmartCubeFn } from './cube/bleLoader.js';
+import { loadSmartCubeBluetooth, getConnectSmartCubeFn, loadCubingBluetooth } from './cube/bleLoader.js';
 import { toHardwareScramble } from './scrambleTracker.js';
 
 const nowMs = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
@@ -548,6 +547,11 @@ export class SmartCubeManager extends EventTarget {
 
       // Check if user specifically requested cubing/bluetooth legacy engine
       if (engine === "cubing") {
+        const cubingBt = await loadCubingBluetooth();
+        const connectSmartPuzzle = cubingBt?.connectSmartPuzzle;
+        if (typeof connectSmartPuzzle !== "function") {
+          throw new Error("Cubing Bluetooth library failed to load. Please try again.");
+        }
         const puzzle = await connectSmartPuzzle(libraryOptions);
         if (connectGen !== this._connectGen || this.status !== "connecting") {
           try { puzzle?.disconnect?.(); } catch {}
@@ -709,11 +713,15 @@ export class SmartCubeManager extends EventTarget {
       const normPuzzle = puzzleId === "222" ? "2x2x2" : "3x3x3";
       
       let puzzle = null;
-      if (target && typeof KeyboardPuzzle === "function") {
-        try {
-          puzzle = new KeyboardPuzzle(target, normPuzzle);
-        } catch (e) {
-          console.warn("KeyboardPuzzle init fallback:", e);
+      if (target) {
+        const cubingBt = await loadCubingBluetooth();
+        const KeyboardPuzzle = cubingBt?.KeyboardPuzzle;
+        if (typeof KeyboardPuzzle === "function") {
+          try {
+            puzzle = new KeyboardPuzzle(target, normPuzzle);
+          } catch (e) {
+            console.warn("KeyboardPuzzle init fallback:", e);
+          }
         }
       }
 

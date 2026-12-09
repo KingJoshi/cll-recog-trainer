@@ -2,9 +2,7 @@
 import './styles/index.css';
 
 import { PUZZLES, onPreferredAlgChange } from './data/algRegistry.js';
-import { StudyView } from './studyView.js';
-import { PracticeView } from './practiceView.js';
-import { AlgDrillView } from './features/practice/algDrillView.js';
+import { createLazyViewProxy } from './ui/lazyViewProxy.js';
 import { solveReplayViewer } from './replayView.js';
 import { clearSvgCache, applyColorsTo3DCube } from './caseVisualizer.js';
 import { smartCube } from './smartCube.js';
@@ -44,8 +42,6 @@ import { createSolveDetailModal } from './features/modals/solveDetailModal.js';
 import { createQuickSimModal } from './features/modals/quickSimModal.js';
 import { createSettingsModalController } from './features/modals/settingsModal.js';
 import { createShortcutsModalController } from './features/modals/shortcutsModal.js';
-import { createOnboardingWizard } from './features/onboarding/onboardingWizard.js';
-import { createNotationTutorialView } from './features/study/notationTutorialView.js';
 
 let studyView;
 let notationView;
@@ -360,15 +356,22 @@ settingsModal = createSettingsModalController({
   }
 });
 
-onboardingWizard = createOnboardingWizard({
-  appStore,
-  modalManager,
-  navCtrl,
-  casePickerCtrl,
-  getStudyView: () => studyView,
-  getPracticeView: () => practiceView,
-  getSolvePanelView: () => solvePanelView,
-  getStatsCtrl: () => statsCtrl
+onboardingWizard = createLazyViewProxy({
+  load: async () => {
+    const { createOnboardingWizard } = await import('./features/onboarding/onboardingWizard.js');
+    return createOnboardingWizard({
+      appStore,
+      modalManager,
+      navCtrl,
+      casePickerCtrl,
+      getStudyView: () => studyView,
+      getPracticeView: () => practiceView,
+      getSolvePanelView: () => solvePanelView,
+      getStatsCtrl: () => statsCtrl
+    });
+  },
+  passiveMethods: ["close"],
+  syncMethodFallbacks: { shouldAutoOpen: () => false }
 });
 
 tooltipCtrl = createTooltipController({
@@ -394,108 +397,135 @@ document.getElementById("aboutModalBtn")?.addEventListener("click", () => {
 document.getElementById("aboutModalCloseBtn")?.addEventListener("click", () => aboutModal && modalManager.close(aboutModal));
 document.getElementById("aboutModalDismissBtn")?.addEventListener("click", () => aboutModal && modalManager.close(aboutModal));
 
-studyView = new StudyView({
-  container: document.getElementById("studyViewContainer"),
-  getSelectedCaseIds: () => appStore.state.selectedCases,
-  getAlwaysWhiteBottom: () => appStore.state.alwaysWhiteBottom,
-  getShowReflection: () => appStore.state.showReflection,
-  getOhHand: () => appStore.state.ohHand || "left",
-  onSetOhHand: (hand) => appStore.setOhHand(hand),
-  getOhTableAbuse: () => appStore.state.ohTableAbuse !== false,
-  onSetOhTableAbuse: (enabled) => appStore.setOhTableAbuse(enabled),
-  getOhSettingsEnabled: () => appStore.isExperimentalEnabled("ohSettings"),
-  getOllMode: () => appStore.state.ollMode || appStore.state.llAnalyticsMode || "full",
-  onSetOllMode: (mode) => appStore.setOllMode(mode),
-  getPllMode: () => appStore.state.pllMode || appStore.state.llAnalyticsMode || "full",
-  onSetPllMode: (mode) => appStore.setPllMode(mode),
-  getF2lMode: () => appStore.state.f2lMode || "basic",
-  onSetF2lMode: (mode) => appStore.setF2lMode(mode),
-  getSimSpeed: () => appStore.state.simSpeed ?? 1,
-  onSetSimSpeed: (spd) => appStore.setSimSpeed(spd),
-  getAlgCustomLabel,
-  onEditLabel: openAlgCustomLabelEditor,
-  onQuickSimSolutions: openQuickSim,
-  onSimulateCase: (caseObj, algObj) => simulatorCtrl.loadStudyCase(caseObj, algObj),
-  onPracticeCase: (caseObj) => {
-    const next = new Set(appStore.state.selectedCases);
-    next.add(caseObj.id);
-    casePickerCtrl.applySelection(next);
-    navCtrl.setMode("practice");
-  }
+studyView = createLazyViewProxy({
+  load: async () => {
+    const { StudyView } = await import('./studyView.js');
+    return new StudyView({
+      container: document.getElementById("studyViewContainer"),
+      getSelectedCaseIds: () => appStore.state.selectedCases,
+      getAlwaysWhiteBottom: () => appStore.state.alwaysWhiteBottom,
+      getShowReflection: () => appStore.state.showReflection,
+      getOhHand: () => appStore.state.ohHand || "left",
+      onSetOhHand: (hand) => appStore.setOhHand(hand),
+      getOhTableAbuse: () => appStore.state.ohTableAbuse !== false,
+      onSetOhTableAbuse: (enabled) => appStore.setOhTableAbuse(enabled),
+      getOhSettingsEnabled: () => appStore.isExperimentalEnabled("ohSettings"),
+      getOllMode: () => appStore.state.ollMode || appStore.state.llAnalyticsMode || "full",
+      onSetOllMode: (mode) => appStore.setOllMode(mode),
+      getPllMode: () => appStore.state.pllMode || appStore.state.llAnalyticsMode || "full",
+      onSetPllMode: (mode) => appStore.setPllMode(mode),
+      getF2lMode: () => appStore.state.f2lMode || "basic",
+      onSetF2lMode: (mode) => appStore.setF2lMode(mode),
+      getSimSpeed: () => appStore.state.simSpeed ?? 1,
+      onSetSimSpeed: (spd) => appStore.setSimSpeed(spd),
+      getAlgCustomLabel,
+      onEditLabel: openAlgCustomLabelEditor,
+      onQuickSimSolutions: openQuickSim,
+      onSimulateCase: (caseObj, algObj) => simulatorCtrl.loadStudyCase(caseObj, algObj),
+      onPracticeCase: (caseObj) => {
+        const next = new Set(appStore.state.selectedCases);
+        next.add(caseObj.id);
+        casePickerCtrl.applySelection(next);
+        navCtrl.setMode("practice");
+      }
+    });
+  },
+  passiveMethods: ["deactivate", "applyReflection", "syncPlaybackSpeed"],
+  syncFallbacks: { activeDisplay3d: null }
 });
 
-notationView = createNotationTutorialView({
-  container: document.getElementById("notationViewContainer"),
-  getSimSpeed: () => appStore.state.simSpeed ?? 1,
-  getShowReflection: () => appStore.state.showReflection,
-  onQuickSimSolutions: openQuickSim,
-  onSimulateCase: (caseObj, algObj) => simulatorCtrl.loadStudyCase(caseObj, algObj),
-  onOpenWizard: () => onboardingWizard?.open?.()
+notationView = createLazyViewProxy({
+  load: async () => {
+    const { createNotationTutorialView } = await import('./features/study/notationTutorialView.js');
+    return createNotationTutorialView({
+      container: document.getElementById("notationViewContainer"),
+      getSimSpeed: () => appStore.state.simSpeed ?? 1,
+      getShowReflection: () => appStore.state.showReflection,
+      onQuickSimSolutions: openQuickSim,
+      onSimulateCase: (caseObj, algObj) => simulatorCtrl.loadStudyCase(caseObj, algObj),
+      onOpenWizard: () => onboardingWizard?.open?.()
+    });
+  },
+  passiveMethods: ["teardown", "syncSpeed"]
 });
 
-practiceView = new PracticeView({
-  container: document.getElementById("practiceViewContainer"),
-  onGenerateScramble: (trackId) => navCtrl.generatePracticeScramble(trackId),
-  onApplyScrambleToDisplay: (scramble) => {
-    appStore.state.scrambleMoves = scramble || "";
-    appStore.state.scramble = scramble || "";
-    cubeStage.applyScrambleToDisplay(scramble || "");
+practiceView = createLazyViewProxy({
+  load: async () => {
+    const { PracticeView } = await import('./practiceView.js');
+    return new PracticeView({
+      container: document.getElementById("practiceViewContainer"),
+      onGenerateScramble: (trackId) => navCtrl.generatePracticeScramble(trackId),
+      onApplyScrambleToDisplay: (scramble) => {
+        appStore.state.scrambleMoves = scramble || "";
+        appStore.state.scramble = scramble || "";
+        cubeStage.applyScrambleToDisplay(scramble || "");
+      },
+      onRecordRecognition: (caseId, isCorrect) => {
+        const s = appStore.state;
+        appStore.recordCaseStat(s.currentPuzzle, s.currentTrackId, caseId, isCorrect);
+        statsCtrl.updateStatsTable();
+      },
+      onFlashCube: flashCube,
+      onTwoSidedModeChange: (enabled) => cubeStage.setTwoSidedCameraLock(enabled),
+      onQuickSimSolutions: openQuickSim,
+      getCrossTargetFaces: () => appStore.state.crossTargetFaces,
+      getLayerTargetFaces: () => appStore.state.layerTargetFaces,
+      onSetLayerTargetFaces: (faces) => solverWidgets.setTargetFaces(faces),
+      getTrainingBottomFaces: () => appStore.state.trainingBottomFaces,
+      onSetTrainingBottomFaces: (faces) => appStore.setTrainingBottomFaces(faces),
+      getOhHand: () => appStore.state.ohHand || "left",
+      onSetOhHand: (hand) => appStore.setOhHand(hand),
+      getOhTableAbuse: () => appStore.state.ohTableAbuse !== false,
+      onSetOhTableAbuse: (enabled) => appStore.setOhTableAbuse(enabled),
+      getOhSettingsEnabled: () => appStore.isExperimentalEnabled("ohSettings")
+    });
   },
-  onRecordRecognition: (caseId, isCorrect) => {
-    const s = appStore.state;
-    appStore.recordCaseStat(s.currentPuzzle, s.currentTrackId, caseId, isCorrect);
-    statsCtrl.updateStatsTable();
-  },
-  onFlashCube: flashCube,
-  onTwoSidedModeChange: (enabled) => cubeStage.setTwoSidedCameraLock(enabled),
-  onQuickSimSolutions: openQuickSim,
-  getCrossTargetFaces: () => appStore.state.crossTargetFaces,
-  getLayerTargetFaces: () => appStore.state.layerTargetFaces,
-  onSetLayerTargetFaces: (faces) => solverWidgets.setTargetFaces(faces),
-  getTrainingBottomFaces: () => appStore.state.trainingBottomFaces,
-  onSetTrainingBottomFaces: (faces) => appStore.setTrainingBottomFaces(faces),
-  getOhHand: () => appStore.state.ohHand || "left",
-  onSetOhHand: (hand) => appStore.setOhHand(hand),
-  getOhTableAbuse: () => appStore.state.ohTableAbuse !== false,
-  onSetOhTableAbuse: (enabled) => appStore.setOhTableAbuse(enabled),
-  getOhSettingsEnabled: () => appStore.isExperimentalEnabled("ohSettings")
+  passiveMethods: ["deactivate", "refreshBottomOrientation"],
+  syncFallbacks: { sprintRunning: false, solutionRevealed: false },
+  syncMethodFallbacks: { onKeyDown: () => false, isInspectionTrack: () => false }
 });
 
-algDrillView = new AlgDrillView({
-  container: document.getElementById("algDrillContainer"),
-  appStore,
-  onApplyScrambleToDisplay: (scramble) => {
-    appStore.state.scrambleMoves = scramble || "";
-    appStore.state.scramble = scramble || "";
-    cubeStage.applyScrambleToDisplay(scramble || "");
+algDrillView = createLazyViewProxy({
+  load: async () => {
+    const { AlgDrillView } = await import('./features/practice/algDrillView.js');
+    return new AlgDrillView({
+      container: document.getElementById("algDrillContainer"),
+      appStore,
+      onApplyScrambleToDisplay: (scramble) => {
+        appStore.state.scrambleMoves = scramble || "";
+        appStore.state.scramble = scramble || "";
+        cubeStage.applyScrambleToDisplay(scramble || "");
+      },
+      onOpenCasePicker: () => {
+        const panel = document.getElementById("settingsPanel");
+        const wasCollapsed = Boolean(appStore.state.settingsCollapsed);
+        if (wasCollapsed) {
+          appStore.state.settingsCollapsed = false;
+          casePickerCtrl.syncSettingsPanel();
+          appStore.saveSettings();
+        } else {
+          casePickerCtrl.syncSettingsPanel();
+        }
+        if (panel) {
+          panel.scrollIntoView?.({ behavior: "smooth", block: "start" });
+          panel.classList.remove("panel-attention-pulse");
+          void panel.offsetWidth;
+          panel.classList.add("panel-attention-pulse");
+          clearTimeout(panel._pulseTimer);
+          panel._pulseTimer = setTimeout(() => panel.classList.remove("panel-attention-pulse"), 1200);
+          const focusTarget = panel.querySelector(".case-chip, #settingsToggle");
+          focusTarget?.focus?.({ preventScroll: true });
+        }
+      },
+      onOpenBluetoothModal: () => smartCubeCtrl?.openBluetoothModal?.(),
+      onSelectionChange: () => {
+        casePickerCtrl.renderSelection();
+      },
+      onQuickSimSolutions: openQuickSim,
+      isCubeConnected: () => Boolean(smartCube.getStatus().connected)
+    });
   },
-  onOpenCasePicker: () => {
-    const panel = document.getElementById("settingsPanel");
-    const wasCollapsed = Boolean(appStore.state.settingsCollapsed);
-    if (wasCollapsed) {
-      appStore.state.settingsCollapsed = false;
-      casePickerCtrl.syncSettingsPanel();
-      appStore.saveSettings();
-    } else {
-      casePickerCtrl.syncSettingsPanel();
-    }
-    if (panel) {
-      panel.scrollIntoView?.({ behavior: "smooth", block: "start" });
-      panel.classList.remove("panel-attention-pulse");
-      void panel.offsetWidth;
-      panel.classList.add("panel-attention-pulse");
-      clearTimeout(panel._pulseTimer);
-      panel._pulseTimer = setTimeout(() => panel.classList.remove("panel-attention-pulse"), 1200);
-      const focusTarget = panel.querySelector(".case-chip, #settingsToggle");
-      focusTarget?.focus?.({ preventScroll: true });
-    }
-  },
-  onOpenBluetoothModal: () => smartCubeCtrl?.openBluetoothModal?.(),
-  onSelectionChange: () => {
-    casePickerCtrl.renderSelection();
-  },
-  onQuickSimSolutions: openQuickSim,
-  isCubeConnected: () => Boolean(smartCube.getStatus().connected)
+  passiveMethods: ["deactivate", "refreshOrientation", "syncPoolFromSelection"]
 });
 
 appStore.subscribe((evt, detail) => {

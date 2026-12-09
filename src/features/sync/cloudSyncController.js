@@ -6,16 +6,6 @@ import {
   parseBackupJson,
   importAndMergeBackup
 } from '../../services/syncStorage.js';
-import {
-  isCsTimerExport,
-  parseCsTimerExport,
-  importCsTimerSessions
-} from '../../services/cstimerImport.js';
-import {
-  isCubeastExport,
-  parseCubeastExport,
-  importCubeastSessions
-} from '../../services/cubeastImport.js';
 import { isExperimentalEnabled } from '../../state/appStore.js';
 
 function formatRelativeTime(ts) {
@@ -436,7 +426,8 @@ export function createCloudSyncController({
     }
   }
 
-  function handleImportCsTimerFile(file) {
+  async function handleImportCsTimerFile(file) {
+    const { parseCsTimerExport, importCsTimerSessions } = await import('../../services/cstimerImport.js');
     return handleExternalImportFile(file, {
       featureId: "cstimerImport",
       label: "csTimer",
@@ -445,7 +436,8 @@ export function createCloudSyncController({
     });
   }
 
-  function handleImportCubeastFile(file) {
+  async function handleImportCubeastFile(file) {
+    const { parseCubeastExport, importCubeastSessions } = await import('../../services/cubeastImport.js');
     return handleExternalImportFile(file, {
       featureId: "cubeastImport",
       label: "Cubeast",
@@ -458,6 +450,10 @@ export function createCloudSyncController({
     if (!file || !appStore) return;
     try {
       const text = await file.text();
+      const [{ isCsTimerExport }, { isCubeastExport }] = await Promise.all([
+        import('../../services/cstimerImport.js'),
+        import('../../services/cubeastImport.js')
+      ]);
       if (isCsTimerExport(text)) {
         if (isExperimentalEnabled(appStore.state, "cstimerImport")) {
           await handleImportCsTimerFile({ name: file.name, text: async () => text });

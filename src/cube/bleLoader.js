@@ -43,3 +43,18 @@ export async function getConnectGanTimerFn() {
   const mod = await loadSmartCubeBluetooth();
   return mod?.connectGanTimer || mod?.default?.connectGanTimer || null;
 }
+
+let cachedCubingBtPromise = null;
+
+export async function loadCubingBluetooth() {
+  if (cachedCubingBtPromise) return cachedCubingBtPromise;
+  cachedCubingBtPromise = (async () => {
+    try {
+      return await import("cubing/bluetooth");
+    } catch {
+      cachedCubingBtPromise = null;
+      return null;
+    }
+  })();
+  return cachedCubingBtPromise;
+}

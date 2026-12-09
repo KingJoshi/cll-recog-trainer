@@ -243,11 +243,6 @@
 }
 
 /* Bluetooth Modal */
-.bluetooth-modal-card {
-    max-width: 720px;
-    width: min(720px, 95vw);
-}
-
 .bt-status-card {
     display: flex;
     align-items: center;
@@ -763,15 +758,6 @@
     font-size: var(--font-sm);
 }
 
-.bt-saved-cube-proto {
-    font-size: var(--font-2xs);
-    font-weight: 600;
-    padding: 1px 6px;
-    border-radius: 999px;
-    background: rgba(37, 99, 235, 0.12);
-    color: var(--primary, #2563eb);
-}
-
 .bt-saved-cube-meta {
     display: flex;
     align-items: center;
@@ -991,7 +977,6 @@
     margin: 0;
   }
 
-  .help-modal-card,
   .about-modal-card {
     max-width: 620px;
   }

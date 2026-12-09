@@ -253,14 +253,6 @@
     text-align: right;
 }
 
-.solve-list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 0 14px 12px;
-    min-height: 12px;
-}
-
 button.solve-chip,
 .solve-chip {
     display: inline-flex;
@@ -289,10 +281,6 @@ button.solve-chip:hover,
 button.solve-chip:active,
 .solve-chip:active {
     transform: scale(0.98);
-}
-
-.solve-chip .solve-chip-time {
-    font-weight: 700;
 }
 
 .solve-chip .solve-chip-id {
@@ -844,16 +832,6 @@ button.solve-chip:active,
     font-weight: 500;
 }
 
-.solve-target-select {
-    padding: 3px 8px;
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--text);
-    border: 1px solid var(--border);
-    font-size: 0.8rem;
-    cursor: pointer;
-}
-
 .solve-toggle-label {
     display: inline-flex;
     align-items: center;
@@ -1184,11 +1162,6 @@ button.solve-chip:active,
         display: flex;
         align-items: center;
         gap: 6px;
-    }
-
-    .solve-target-select {
-        flex: 1 1 auto;
-        min-width: 0;
     }
 
     .solve-scramble-btns {
