@@ -217,19 +217,64 @@ export function mergeSessionLists(primarySessions = [], secondarySessions = []) 
   return result;
 }
 
-let idbWriteChain = Promise.resolve(true);
+let activeIdbWrite = null;
+let pendingIdbSnapshot = null;
+let pendingIdbResolvers = [];
+
+function flushPendingIdbWrite() {
+  if (activeIdbWrite || !pendingIdbSnapshot) return;
+  const snapshot = pendingIdbSnapshot;
+  const resolvers = pendingIdbResolvers;
+  pendingIdbSnapshot = null;
+  pendingIdbResolvers = [];
+
+  activeIdbWrite = idbSet(SESSIONS_STORAGE_KEY, snapshot)
+    .then(
+      ok => Boolean(ok),
+      () => false
+    )
+    .then(ok => {
+      for (const resolve of resolvers) {
+        resolve(ok);
+      }
+      activeIdbWrite = null;
+      if (pendingIdbSnapshot) {
+        flushPendingIdbWrite();
+      }
+      return ok;
+    });
+}
 
 export function saveSessionsToIdb(sessions) {
   if (!isIndexedDbAvailable()) {
     return Promise.resolve(saveSessions(sessions));
   }
   const list = Array.isArray(sessions) ? sessions : [];
-  const snapshot = typeof structuredClone === "function"
+  pendingIdbSnapshot = typeof structuredClone === "function"
     ? structuredClone(list)
     : JSON.parse(JSON.stringify(list));
-  const nextWrite = idbWriteChain.then(() => idbSet(SESSIONS_STORAGE_KEY, snapshot), () => idbSet(SESSIONS_STORAGE_KEY, snapshot));
-  idbWriteChain = nextWrite.catch(() => false);
-  return nextWrite;
+  return new Promise(resolve => {
+    pendingIdbResolvers.push(resolve);
+    flushPendingIdbWrite();
+  });
+}
+
+/**
+ * Read sessions directly from IndexedDB without localStorage migration side effects.
+ */
+export async function loadSessionsFromIdbOnly() {
+  if (!isIndexedDbAvailable()) {
+    return { ok: true, sessions: loadSessions() };
+  }
+  const idbRes = await idbGetResult(SESSIONS_STORAGE_KEY);
+  if (!idbRes.ok) {
+    return { ok: false, sessions: null };
+  }
+  const idbRaw = idbRes.value;
+  return {
+    ok: true,
+    sessions: Array.isArray(idbRaw) && idbRaw.length > 0 ? idbRaw.map(normalizeSession) : null
+  };
 }
 
 function readLegacyLocalStorageSessions() {
@@ -347,8 +392,9 @@ export function getDropdownSessionsForPuzzle(sessions = [], puzzle = "222", acti
   );
   const pool = visible.length > 0 ? visible : matching;
   const origIdx = new Map(pool.map((sess, i) => [sess, i]));
+  const lastUsedMap = new Map(pool.map(sess => [sess, getSessionLastUsedAt(sess)]));
   return [...pool].sort((a, b) => {
-    const diff = getSessionLastUsedAt(b) - getSessionLastUsedAt(a);
+    const diff = (lastUsedMap.get(b) || 0) - (lastUsedMap.get(a) || 0);
     if (diff !== 0) return diff;
     if (a.id === activeSessionId && b.id !== activeSessionId) return -1;
     if (b.id === activeSessionId && a.id !== activeSessionId) return 1;
@@ -490,8 +536,9 @@ function makeUniqueSessionName(sessions = [], baseName = "Session") {
 
 function rankBestMatchingSession(matching = []) {
   if (matching.length <= 1) return matching[0] || null;
+  const lastUsedMap = new Map(matching.map(sess => [sess, getSessionLastUsedAt(sess)]));
   const ranked = [...matching].sort((a, b) => {
-    const diff = getSessionLastUsedAt(b) - getSessionLastUsedAt(a);
+    const diff = (lastUsedMap.get(b) || 0) - (lastUsedMap.get(a) || 0);
     if (diff !== 0) return diff;
     const aSolves = Array.isArray(a.solves) ? a.solves.length : 0;
     const bSolves = Array.isArray(b.solves) ? b.solves.length : 0;

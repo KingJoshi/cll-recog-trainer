@@ -641,15 +641,43 @@ export class GoogleDriveSyncService {
         this.onDataHydrated?.(summary, merged, reason);
       }
       if (remoteChanged) {
-        try {
-          const updated = await this._updateDriveFile(fileId, merged, accessToken);
-          fileId = updated?.id || fileId;
-        } catch (err) {
-          if (err instanceof HttpStatusError && err.status === 404) {
-            const created = await this._createDriveFile(merged, accessToken);
-            fileId = created?.id || "";
-          } else {
-            throw err;
+        // Optimistic concurrency check: verify remote file modifiedTime hasn't changed while merging
+        if (fileId && remoteFile?.modifiedTime) {
+          const latestFile = await this._findDriveSyncFile(accessToken);
+          if (isStaleSession()) return { aborted: true };
+          if (
+            latestFile &&
+            latestFile.id === fileId &&
+            latestFile.modifiedTime &&
+            latestFile.modifiedTime !== remoteFile.modifiedTime
+          ) {
+            const freshRemote = await this._downloadDriveFile(fileId, accessToken);
+            if (isStaleSession()) return { aborted: true };
+            if (freshRemote && typeof freshRemote === "object") {
+              const freshLocal = exportLocalSyncPayload(this.appStore);
+              const remerge = mergeSyncPayloads(freshLocal, freshRemote, baseSnapshot, this.nowFn());
+              merged = remerge.merged;
+              summary = remerge.summary;
+              localChanged = localChanged || remerge.localChanged;
+              remoteChanged = remerge.remoteChanged;
+              if (remerge.localChanged) {
+                applyMergedSyncPayload(this.appStore, merged);
+                this.onDataHydrated?.(summary, merged, reason);
+              }
+            }
+          }
+        }
+        if (remoteChanged) {
+          try {
+            const updated = await this._updateDriveFile(fileId, merged, accessToken);
+            fileId = updated?.id || fileId;
+          } catch (err) {
+            if (err instanceof HttpStatusError && err.status === 404) {
+              const created = await this._createDriveFile(merged, accessToken);
+              fileId = created?.id || "";
+            } else {
+              throw err;
+            }
           }
         }
       }

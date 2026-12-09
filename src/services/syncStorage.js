@@ -12,7 +12,7 @@ import {
 } from '../state/storage.js';
 import { STORAGE_KEYS } from '../state/appStore.js';
 import { getAllPreferredAlgs, replaceAllPreferredAlgs } from '../data/algRegistry.js';
-import { SYNC_SCHEMA_VERSION, canonicalStringify, mergeSyncPayloads } from './syncMerge.js';
+import { SYNC_SCHEMA_VERSION, TOMBSTONE_MAX_AGE_MS, canonicalStringify, mergeSyncPayloads } from './syncMerge.js';
 
 export const SYNC_META_KEY = "cll_gdrive_meta";
 export const SYNC_CLIENT_ID_KEY = "cll_gdrive_client_id";
@@ -25,7 +25,11 @@ const SAVED_CUBES_KEY = "cll_saved_smart_cubes";
 const DELETED_CUBES_KEY = "cll_deleted_smart_cubes";
 
 function clone(v) {
-  return v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+  if (v === undefined) return undefined;
+  if (typeof structuredClone === "function") {
+    try { return structuredClone(v); } catch {}
+  }
+  return JSON.parse(JSON.stringify(v));
 }
 
 function emptyTimestamps() {
@@ -86,8 +90,39 @@ export function loadSyncTombstones() {
   };
 }
 
+export function pruneTombstones(tomb, nowMs = Date.now(), maxEntriesPerKind = 2500) {
+  const base = emptyTombstones();
+  if (!tomb || typeof tomb !== "object") return base;
+  const cutoff = nowMs - TOMBSTONE_MAX_AGE_MS;
+
+  for (const kind of Object.keys(base)) {
+    const src = tomb[kind];
+    if (!src || typeof src !== "object") continue;
+    const valid = [];
+    for (const [k, v] of Object.entries(src)) {
+      const ts = Number(v || 0);
+      if (ts > 0 && ts >= cutoff) {
+        valid.push([k, ts]);
+      }
+    }
+    if (valid.length > maxEntriesPerKind) {
+      valid.sort((a, b) => b[1] - a[1]);
+      valid.length = maxEntriesPerKind;
+    }
+    for (const [k, ts] of valid) {
+      base[kind][k] = ts;
+    }
+  }
+  return base;
+}
+
 export function saveSyncTombstones(tomb) {
-  writeStorageJSON(SYNC_TOMBSTONES_KEY, tomb || emptyTombstones());
+  const nowMs = Date.now();
+  const pruned = pruneTombstones(tomb, nowMs, 2500);
+  if (!writeStorageJSON(SYNC_TOMBSTONES_KEY, pruned)) {
+    // Emergency quota fallback: keep only the newest 500 tombstones per kind
+    writeStorageJSON(SYNC_TOMBSTONES_KEY, pruneTombstones(pruned, nowMs, 500));
+  }
 }
 
 export function recordFieldTimestamps(section, keys, tsMs = Date.now()) {
@@ -344,7 +379,8 @@ export function parseBackupJson(text) {
 export function importAndMergeBackup(appStore, backupPayload, { now = Date.now() } = {}) {
   const local = exportLocalSyncPayload(appStore);
   const { merged, summary, localChanged } = mergeSyncPayloads(local, backupPayload, null, now, {
-    statsMergeMode: "max"
+    statsMergeMode: "max",
+    ignoreLocalTombstones: true
   });
   if (localChanged) {
     applyMergedSyncPayload(appStore, merged);

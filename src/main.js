@@ -571,6 +571,8 @@ appStore.subscribe((evt, detail) => {
     settingsModal?.renderToggles?.();
   } else if (evt === "storageError") {
     showToast("Browser storage is full or blocked — settings may not be saved. Export a backup and free space (Settings → Sync).", "error", 6000);
+  } else if (evt === "hydrate" && detail?.source === "cross-tab") {
+    refreshAllViewsAfterHydrate();
   } else if (evt === "betaFeatures") {
     const s = appStore.state;
     settingsModal?.renderToggles?.();
@@ -995,6 +997,8 @@ const pwaInstallCtrl = createPwaInstallController({
   onToast: (msg, type, ms) => showToast(msg, type, ms)
 });
 pwaInstallCtrl.init();
+
+appStore.initCrossTabSync();
 
 (async () => {
   try {

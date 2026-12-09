@@ -101,6 +101,38 @@ export function getSolveFingerprint(solve) {
   return `${at}|${baseMs}|${scramble}|${puzzle}|${target}|${id}`;
 }
 
+export function canonicalEqual(a, b) {
+  if (typeof a === "number" && typeof b === "number") {
+    const na = Number.isFinite(a) ? a : null;
+    const nb = Number.isFinite(b) ? b : null;
+    return na === nb;
+  }
+  if (a === b) return true;
+  if (a === null || a === undefined || b === null || b === undefined) return false;
+  if (typeof a !== "object" || typeof b !== "object") return false;
+  const isArrA = Array.isArray(a);
+  if (isArrA !== Array.isArray(b)) return false;
+  if (isArrA) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      const va = a[i];
+      const vb = b[i];
+      if (va === undefined && vb === undefined) continue;
+      if (!canonicalEqual(va, vb)) return false;
+    }
+    return true;
+  }
+  const keysA = Object.keys(a).filter(k => a[k] !== undefined);
+  const keysB = Object.keys(b).filter(k => b[k] !== undefined);
+  if (keysA.length !== keysB.length) return false;
+  for (let i = 0; i < keysA.length; i++) {
+    const k = keysA[i];
+    if (!Object.prototype.hasOwnProperty.call(b, k) || b[k] === undefined) return false;
+    if (!canonicalEqual(a[k], b[k])) return false;
+  }
+  return true;
+}
+
 export function canonicalStringify(value) {
   if (value === null || value === undefined) return String(value);
   if (typeof value !== "object") return JSON.stringify(value);
@@ -998,8 +1030,9 @@ function pickMostRecentMergedSession(sessions = [], puzzle = "222") {
   if (list.length === 0) return null;
   const byPuzzle = puzzle ? list.filter(s => (s.puzzle || "222") === puzzle) : [];
   const pool = byPuzzle.length > 0 ? byPuzzle : list;
+  const lastUsedMap = new Map(pool.map(s => [s, getMergedSessionLastUsedAt(s)]));
   return [...pool].sort((a, b) => {
-    const diff = getMergedSessionLastUsedAt(b) - getMergedSessionLastUsedAt(a);
+    const diff = (lastUsedMap.get(b) || 0) - (lastUsedMap.get(a) || 0);
     if (diff !== 0) return diff;
     return (b.solves?.length || 0) - (a.solves?.length || 0);
   })[0];
@@ -1039,7 +1072,33 @@ export function mergeSyncPayloads(local, remote, base = null, now = Date.now(), 
     };
   }
 
+  const ignoreLocalTombstones = Boolean(options?.ignoreLocalTombstones);
+  const activeMergeTombstones = ignoreLocalTombstones
+    ? mergeTombstones({}, remote?.tombstones, now)
+    : mergeTombstones(local?.tombstones, remote?.tombstones, now);
   const mergedTombstones = mergeTombstones(local?.tombstones, remote?.tombstones, now);
+
+  if (ignoreLocalTombstones && remote && typeof remote === "object") {
+    for (const s of (Array.isArray(remote.sessions) ? remote.sessions : [])) {
+      if (s?.id) delete mergedTombstones.sessions[s.id];
+      for (const sv of (Array.isArray(s?.solves) ? s.solves : [])) {
+        const fp = getSolveFingerprint(sv);
+        if (fp) delete mergedTombstones.solves[fp];
+      }
+    }
+    for (const k of Object.keys(remote.caseTags || {})) delete mergedTombstones.caseTags[k];
+    for (const k of Object.keys(remote.customCllLabels || {})) delete mergedTombstones.customCllLabels[k];
+    for (const k of Object.keys(remote.preferredAlgs || {})) delete mergedTombstones.preferredAlgs[k];
+    for (const [caseId, entry] of Object.entries(remote.pblSettings || {})) {
+      if (entry?.selectedAlgId) delete mergedTombstones.pblSettings[`${caseId}.selectedAlgId`];
+      for (const algId of Object.keys(entry?.customLabels || {})) {
+        delete mergedTombstones.pblSettings[`${caseId}.customLabels.${algId}`];
+      }
+    }
+    for (const c of (Array.isArray(remote.savedSmartCubes) ? remote.savedSmartCubes : [])) {
+      if (c?.name) delete mergedTombstones.deletedSmartCubes[c.name];
+    }
+  }
 
   const {
     settings: mergedSettings,
@@ -1047,7 +1106,7 @@ export function mergeSyncPayloads(local, remote, base = null, now = Date.now(), 
     selectedByTrackTs: mergedSelectedByTrackTs
   } = mergeSettings(local, remote);
 
-  const mergedSessions = mergeSessions(local?.sessions, remote?.sessions, mergedTombstones);
+  const mergedSessions = mergeSessions(local?.sessions, remote?.sessions, activeMergeTombstones);
 
   // Ensure activeSessionId resolves to an existing session in mergedSessions
   const validSessionIds = new Set(mergedSessions.map(s => s.id));
@@ -1079,7 +1138,7 @@ export function mergeSyncPayloads(local, remote, base = null, now = Date.now(), 
     remote?.caseTags,
     local?.timestamps?.caseTags,
     remote?.timestamps?.caseTags,
-    mergedTombstones.caseTags,
+    activeMergeTombstones.caseTags,
     (lv, rv) => ((CASE_TAG_RANK[rv] || 0) > (CASE_TAG_RANK[lv] || 0) ? rv : lv),
     lUpdated,
     rUpdated
@@ -1090,7 +1149,7 @@ export function mergeSyncPayloads(local, remote, base = null, now = Date.now(), 
     remote?.customCllLabels,
     local?.timestamps?.customCllLabels,
     remote?.timestamps?.customCllLabels,
-    mergedTombstones.customCllLabels,
+    activeMergeTombstones.customCllLabels,
     null,
     lUpdated,
     rUpdated
@@ -1101,7 +1160,7 @@ export function mergeSyncPayloads(local, remote, base = null, now = Date.now(), 
     remote?.preferredAlgs,
     local?.timestamps?.preferredAlgs,
     remote?.timestamps?.preferredAlgs,
-    mergedTombstones.preferredAlgs,
+    activeMergeTombstones.preferredAlgs,
     null,
     lUpdated,
     rUpdated
@@ -1112,7 +1171,7 @@ export function mergeSyncPayloads(local, remote, base = null, now = Date.now(), 
     remote?.pblSettings,
     local?.timestamps?.pblSettings,
     remote?.timestamps?.pblSettings,
-    mergedTombstones.pblSettings
+    activeMergeTombstones.pblSettings
   );
 
   const cubeMerge = mergeSavedCubes(
@@ -1120,7 +1179,7 @@ export function mergeSyncPayloads(local, remote, base = null, now = Date.now(), 
     remote?.savedSmartCubes,
     local?.deletedSmartCubes,
     remote?.deletedSmartCubes,
-    mergedTombstones.deletedSmartCubes
+    activeMergeTombstones.deletedSmartCubes
   );
 
   const merged = {
@@ -1148,12 +1207,9 @@ export function mergeSyncPayloads(local, remote, base = null, now = Date.now(), 
     }
   };
 
-  const mergedComp = canonicalStringify(extractComparablePayload(merged));
-  const localComp = canonicalStringify(extractComparablePayload(local));
-  const remoteComp = canonicalStringify(extractComparablePayload(remote));
-
-  const localChanged = mergedComp !== localComp;
-  const remoteChanged = !remote || mergedComp !== remoteComp;
+  const mergedComp = extractComparablePayload(merged);
+  const localChanged = !canonicalEqual(mergedComp, extractComparablePayload(local));
+  const remoteChanged = !remote || !canonicalEqual(mergedComp, extractComparablePayload(remote));
 
   if (!localChanged && !remoteChanged) {
     merged.updatedAt = Math.max(lUpdated, rUpdated);

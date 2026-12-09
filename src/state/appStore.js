@@ -38,6 +38,7 @@ import {
   loadSessions,
   saveSessions,
   saveSessionsToIdb,
+  loadSessionsFromIdbOnly,
   loadAndMigrateSessionsFromIdb,
   mergeSessionLists,
   getActiveSessionId,
@@ -338,9 +339,13 @@ export class AppStore {
     this.listeners = new Set();
     this._isHydrating = false;
     this._idbHydrated = !isIndexedDbAvailable();
+    this._idbReadError = false;
     this._idbHydratePromise = null;
     this._sessionsModifiedBeforeIdbHydrate = false;
     this._storageBackend = isIndexedDbAvailable() ? "indexeddb" : "localStorage";
+    this._tabId = "tab_" + Math.random().toString(36).slice(2) + "_" + Date.now();
+    this._crossTabChannel = null;
+    this._onCrossTabStorage = null;
 
     const cookiePrefs = readCookieJSON(STORAGE_KEYS.UI_COOKIE, {}) || {};
     const rawSettings = readStorageJSON(STORAGE_KEYS.SETTINGS, null);
@@ -701,19 +706,122 @@ export class AppStore {
       if (!this._idbHydrated) {
         this._sessionsModifiedBeforeIdbHydrate = true;
         setActiveSessionId(this.state.activeSessionId);
+        if (this._idbReadError) {
+          saveSessions(this.state.sessions);
+          void this.hydrateFromIndexedDb();
+        }
         if (!silent) this._emitPersist("sessions");
         return;
       }
+      const shouldBroadcast = !this._isHydrating;
       void saveSessionsToIdb(this.state.sessions).then(ok => {
         if (!ok) {
           this.notify("storageError", { section: "sessions" });
+        } else if (shouldBroadcast) {
+          this._broadcastSessionsUpdated();
         }
       });
     } else {
       saveSessions(this.state.sessions);
+      if (!this._isHydrating) {
+        this._broadcastSessionsUpdated();
+      }
     }
     setActiveSessionId(this.state.activeSessionId);
     if (!silent) this._emitPersist("sessions");
+  }
+
+  _broadcastSessionsUpdated() {
+    const payload = {
+      type: "sessions_updated",
+      tabId: this._tabId,
+      activeSessionId: this.state.activeSessionId,
+      ts: Date.now()
+    };
+    if (this._crossTabChannel) {
+      try {
+        this._crossTabChannel.postMessage(payload);
+        return;
+      } catch {}
+    }
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage?.setItem("cll_cross_tab_ping", JSON.stringify(payload));
+      } catch {}
+    }
+  }
+
+  initCrossTabSync() {
+    if (this._crossTabChannel || this._onCrossTabStorage) return;
+    if (typeof BroadcastChannel === "function") {
+      try {
+        const ch = new BroadcastChannel("cubing_cc_cross_tab");
+        ch.onmessage = (e) => {
+          const msg = e?.data;
+          if (msg?.type === "sessions_updated" && msg.tabId && msg.tabId !== this._tabId) {
+            void this.reloadSessionsFromExternalTab(msg.activeSessionId || "");
+          }
+        };
+        this._crossTabChannel = ch;
+        return;
+      } catch {}
+    }
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      this._onCrossTabStorage = (e) => {
+        if (e?.key !== "cll_cross_tab_ping" || !e.newValue) return;
+        try {
+          const msg = JSON.parse(e.newValue);
+          if (msg?.type === "sessions_updated" && msg.tabId && msg.tabId !== this._tabId) {
+            void this.reloadSessionsFromExternalTab(msg.activeSessionId || "");
+          }
+        } catch {}
+      };
+      window.addEventListener("storage", this._onCrossTabStorage);
+    }
+  }
+
+  destroyCrossTabSync() {
+    if (this._crossTabChannel) {
+      try { this._crossTabChannel.close(); } catch {}
+      this._crossTabChannel = null;
+    }
+    if (this._onCrossTabStorage && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+      window.removeEventListener("storage", this._onCrossTabStorage);
+    }
+    this._onCrossTabStorage = null;
+  }
+
+  async reloadSessionsFromExternalTab(incomingActiveId = "") {
+    if (this._isHydrating) return false;
+    const res = isIndexedDbAvailable()
+      ? await loadSessionsFromIdbOnly()
+      : { ok: true, sessions: loadSessions() };
+    if (!res.ok || !Array.isArray(res.sessions) || res.sessions.length === 0) {
+      return false;
+    }
+
+    this._isHydrating = true;
+    try {
+      const s = this.state;
+      s.sessions = res.sessions;
+      const keepCurrent = res.sessions.find(sess => sess && sess.id === s.activeSessionId) || null;
+      const incomingMatch = incomingActiveId
+        ? res.sessions.find(sess => sess && sess.id === incomingActiveId) || null
+        : null;
+      const activeSession = keepCurrent
+        || ((incomingMatch && (incomingMatch.puzzle || "222") === s.currentPuzzle) ? incomingMatch : null)
+        || pickMostRecentSession(res.sessions, { puzzle: s.currentPuzzle, target: s.solveTarget })
+        || res.sessions[0];
+      s.activeSessionId = activeSession.id;
+      setActiveSessionId(activeSession.id);
+      s.lastSolve = activeSession.solves?.length ? activeSession.solves[activeSession.solves.length - 1] : null;
+      s.sessionLogPage = 1;
+      this.syncEffectiveSolveOptions();
+    } finally {
+      this._isHydrating = false;
+    }
+    this.notify("hydrate", { source: "cross-tab" });
+    return true;
   }
 
   selectOrCreateSessionForTarget(targetId) {
@@ -1814,8 +1922,11 @@ export class AppStore {
     const runHydrate = async () => {
       const res = await loadAndMigrateSessionsFromIdb();
       if (res.readError) {
+        this._idbReadError = true;
+        this.notify("storageError", { section: "sessions", reason: "idb_read_error" });
         return { hydrated: false, migrated: false, readError: true };
       }
+      this._idbReadError = false;
       this._idbHydrated = true;
       void requestPersistentStorage();
 
