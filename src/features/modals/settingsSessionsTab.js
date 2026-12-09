@@ -544,6 +544,7 @@ export function createSettingsSessionsTab({
     getNavCtrl()?.renderTrackBar?.();
     getNavCtrl()?.renderStage?.();
     getSolvePanel()?.renderSolvePanel?.();
+    getStatsCtrl()?.renderStatsToggle?.();
     getStatsCtrl()?.updateStatsTable?.();
     getNavCtrl()?.regenerateScramble?.();
     renderSessionsManager();
@@ -624,6 +625,7 @@ export function createSettingsSessionsTab({
         }
         s.activeSessionId = targetSess.id;
         s.solveTarget = nextTarget;
+        getNavCtrl()?.syncModeForTarget?.(s.solveTarget, { sessionName: name });
       } else if (nextPid !== prevPuzzle) {
         switchedPuzzle = true;
       }
@@ -652,6 +654,7 @@ export function createSettingsSessionsTab({
       s.activeSessionId = newId;
       s.solveTarget = target;
       s.lastSolve = null;
+      getNavCtrl()?.syncModeForTarget?.(s.solveTarget, { sessionName: name });
       syncAfterSessionChange({ switchedPuzzle });
       showToast(`Created session "${name}".`, "success", 2000);
     }

@@ -314,4 +314,68 @@ test.describe("Cubing.cc production E2E verification", () => {
 
     expect(errors, `Unexpected browser errors:\n${errors.join("\n")}`).toEqual([]);
   });
+
+  test("selecting a 1st Layer session from Solve mode switches to Timed Drills and saves solves to that session", async ({ page }) => {
+    const errors = trackRuntimeErrors(page);
+    await page.goto("/");
+    await expect(page.locator("#solveSurface")).toBeVisible();
+
+    // Switch to 2x2 so 1st Layer Practice target is available
+    await page.click('.puzzle-btn[data-puzzle="222"]');
+    await expect(page.locator('.puzzle-btn[data-puzzle="222"]')).toHaveAttribute("aria-pressed", "true");
+
+    const fullSessionId = await page.locator("#solveSessionSelect").inputValue();
+    expect(fullSessionId.length).toBeGreaterThan(0);
+
+    // Open Settings -> Sessions and create a dedicated "1st Layer Practice" session
+    await page.click("#settingsBtn");
+    await page.click('#settingsModal [data-settings-tab="sessions"]');
+    await expect(page.locator('#settingsModal [data-settings-panel="sessions"]')).toBeVisible();
+    await page.click("#settingsNewSessionBtn");
+    await page.fill("#settingsSessionNameInput", "1st Layer Practice");
+    await page.selectOption("#settingsSessionTargetSelect", "layer");
+    await page.click("#settingsSessionSaveBtn");
+    await page.click("#settingsDoneBtn");
+    await expect(page.locator("#settingsModal")).toBeHidden();
+
+    // Must switch to Train -> Timed Drills -> 1st Layer automatically
+    await expect(page.locator('#trainSubmodeBar [data-train-submode="timed-drill"]')).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator('#trackBar [data-solve-target="layer"]')).toHaveAttribute("aria-pressed", "true");
+    const layerSessionId = await page.locator("#solveSessionSelect").inputValue();
+    expect(layerSessionId).not.toBe(fullSessionId);
+
+    // Switch back to Full Solve session via dropdown -> enters Solve mode
+    await page.selectOption("#solveSessionSelect", fullSessionId);
+    await expect(page.locator('.mode-btn[data-mode="solve"]')).toHaveAttribute("aria-pressed", "true");
+
+    // Re-select 1st Layer Practice from Solve mode -> must enter Timed Drills -> 1st Layer (NOT stay in Full Solve)
+    await page.selectOption("#solveSessionSelect", layerSessionId);
+    await expect(page.locator('#trainSubmodeBar [data-train-submode="timed-drill"]')).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator('#trackBar [data-solve-target="layer"]')).toHaveAttribute("aria-pressed", "true");
+
+    // Record a Spacebar solve without inspection
+    const inspBtn = page.locator("#quickToggleInspectionBtn");
+    if ((await inspBtn.getAttribute("aria-pressed")) === "true") {
+      await inspBtn.click();
+      await expect(inspBtn).toHaveAttribute("aria-pressed", "false");
+    }
+    await page.keyboard.press("Space");
+    await expect(page.locator("#solveOverlay")).toBeVisible();
+    await page.waitForTimeout(160);
+    await page.keyboard.press("Space");
+
+    // Solve MUST land in "1st Layer Practice" and remain in 1st Layer mode
+    await expect(page.locator("#solveSessionSelect")).toHaveValue(layerSessionId);
+    await expect(page.locator(`#solveSessionSelect option[value="${layerSessionId}"]`)).toHaveText(/1st Layer Practice \(1\)/);
+    await expect(page.locator('#trackBar [data-solve-target="layer"]')).toHaveAttribute("aria-pressed", "true");
+
+    // Reload and verify state stays in Timed Drills -> 1st Layer with "1st Layer Practice (1)"
+    await page.reload();
+    await expect(page.locator('#trainSubmodeBar [data-train-submode="timed-drill"]')).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator('#trackBar [data-solve-target="layer"]')).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("#solveSessionSelect")).toHaveValue(layerSessionId);
+    await expect(page.locator(`#solveSessionSelect option[value="${layerSessionId}"]`)).toHaveText(/1st Layer Practice \(1\)/);
+
+    expect(errors, `Unexpected browser errors:\n${errors.join("\n")}`).toEqual([]);
+  });
 });

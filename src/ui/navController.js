@@ -513,16 +513,8 @@ export function createNavController({
     return true;
   }
 
-  function setSolveTarget(tgt) {
+  function transitionModeAndTarget(tgt) {
     const s = appStore.state;
-    const pData = PUZZLES[s.currentPuzzle];
-    if (!tgt || !getSolveTargetInfo(s.currentPuzzle, tgt)) return false;
-    if (!isTrackEnabled(s, s.currentPuzzle, tgt)) {
-      showToast("Enable this track in Settings → Experimental to access it.", "warning", 2600);
-      return false;
-    }
-    if ((pData?.solveOnly || pData?.hideSimulate) && tgt !== "full") return false;
-
     const timerCtrl = getTimerCtrl();
     if (timerCtrl?.getSolveState?.() !== "idle") {
       timerCtrl?.cancelSolve?.();
@@ -530,7 +522,8 @@ export function createNavController({
 
     const wantMode = tgt === "full" ? "solve" : "practice";
     const wantSubMode = tgt === "full" ? s.trainSubMode : "timed-drill";
-    if (s.mode !== wantMode || s.trainSubMode !== wantSubMode) {
+    const modeChanged = s.mode !== wantMode || (wantMode === "practice" && s.trainSubMode !== wantSubMode);
+    if (modeChanged) {
       scrambleOrchestrator.invalidateScrambleGeneration();
       if (s.mode === "study") getStudyView()?.deactivate?.();
       if (s.mode === "practice" && s.trainSubMode === "alg-drill") getAlgDrillView()?.deactivate?.();
@@ -542,12 +535,16 @@ export function createNavController({
       s.trainSubMode = wantSubMode;
       s.statsType = "log";
     }
+    return modeChanged;
+  }
 
-    const res = appStore.selectOrCreateSessionForTarget(tgt);
-    if (res?.action === "switched") {
-      showToast(`Switched to session "${res.session.name}"`, "info", 2200);
-    } else if (res?.action === "created") {
-      showToast(`Created session "${res.session.name}" for ${getSolveTargetLabel(s.currentPuzzle, tgt)}`, "info", 2600);
+  function applyTargetUiAndTrack(tgt) {
+    const s = appStore.state;
+    const pData = PUZZLES[s.currentPuzzle];
+    s.solveTarget = tgt;
+    if (tgt === "full") {
+      s.currentCaseId = null;
+      s.currentCaseScramble = null;
     }
     let needsSettingsSave = false;
     if (pData?.tracks?.some(t => t.id === tgt) && s.currentTrackId !== tgt) {
@@ -565,7 +562,62 @@ export function createNavController({
       getSolverWidgets()?.setLayerSolutionMode?.(tgt);
       needsSettingsSave = true;
     }
-    if (needsSettingsSave) {
+    return needsSettingsSave;
+  }
+
+  function syncModeForTarget(rawTarget = "full", { sessionName = "" } = {}) {
+    const s = appStore.state;
+    const pData = PUZZLES[s.currentPuzzle];
+    let tgt = rawTarget || "full";
+    if (pData?.solveOnly || pData?.hideSimulate) tgt = "full";
+    if (!getSolveTargetInfo(s.currentPuzzle, tgt)) tgt = "full";
+    if (tgt !== "full" && !isTrackEnabled(s, s.currentPuzzle, tgt)) {
+      showToast("Enable this track in Settings → Experimental to drill it.", "warning", 2600);
+      return false;
+    }
+
+    const modeChanged = transitionModeAndTarget(tgt);
+    applyTargetUiAndTrack(tgt);
+    if (modeChanged) {
+      if (s.mode === "practice") {
+        appStore.notify("trainSubMode", { trainSubMode: s.trainSubMode });
+      }
+      const suffix = sessionName ? ` for "${sessionName}"` : "";
+      if (tgt === "full") {
+        showToast(`Switched to Solve mode${suffix}`, "info", 2400);
+      } else {
+        showToast(`Switched to Timed Drills (${getSolveTargetLabel(s.currentPuzzle, tgt)})${suffix}`, "info", 2600);
+      }
+      getStatsCtrl()?.renderStatsToggle?.();
+      getSmartCubeCtrl()?.updateBluetoothUI?.();
+    }
+    appStore.saveSettings();
+    return true;
+  }
+
+  function setSolveTarget(tgt) {
+    const s = appStore.state;
+    const pData = PUZZLES[s.currentPuzzle];
+    if (!tgt || !getSolveTargetInfo(s.currentPuzzle, tgt)) return false;
+    if (!isTrackEnabled(s, s.currentPuzzle, tgt)) {
+      showToast("Enable this track in Settings → Experimental to access it.", "warning", 2600);
+      return false;
+    }
+    if ((pData?.solveOnly || pData?.hideSimulate) && tgt !== "full") return false;
+
+    const modeChanged = transitionModeAndTarget(tgt);
+
+    const res = appStore.selectOrCreateSessionForTarget(tgt);
+    if (res?.action === "switched") {
+      showToast(`Switched to session "${res.session.name}"`, "info", 2200);
+    } else if (res?.action === "created") {
+      showToast(`Created session "${res.session.name}" for ${getSolveTargetLabel(s.currentPuzzle, tgt)}`, "info", 2600);
+    }
+    const needsSettingsSave = applyTargetUiAndTrack(tgt);
+    if (modeChanged || needsSettingsSave) {
+      if (modeChanged && s.mode === "practice") {
+        appStore.notify("trainSubMode", { trainSubMode: s.trainSubMode });
+      }
       appStore.saveSettings();
     }
     getSessionModal()?.populateSessionSelect?.();
@@ -947,6 +999,7 @@ export function createNavController({
     renderPuzzleButtons,
     renderTrackBar,
     renderStage,
+    syncModeForTarget,
     setSolveTarget,
     setTrack,
     setMode,

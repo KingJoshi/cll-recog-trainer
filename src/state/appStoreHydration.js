@@ -466,9 +466,15 @@ export async function hydrateStoreFromIndexedDb(store) {
 
         s.sessions = nextSessions;
         const exactMatch = nextSessions.find(sess => sess && sess.id === desiredActiveId) || null;
-        const activeSession = (exactMatch && (exactMatch.puzzle || "222") === s.currentPuzzle)
+        const desiredTarget = s.mode === "solve" ? "full" : s.solveTarget;
+        const exactMatchValid = Boolean(
+          exactMatch &&
+          (exactMatch.puzzle || "222") === s.currentPuzzle &&
+          (s.mode !== "solve" || (exactMatch.target || "full") === "full")
+        );
+        const activeSession = exactMatchValid
           ? exactMatch
-          : (pickMostRecentSession(nextSessions, { puzzle: s.currentPuzzle, target: s.solveTarget }) || nextSessions[0]);
+          : (pickMostRecentSession(nextSessions, { puzzle: s.currentPuzzle, target: desiredTarget }) || nextSessions[0]);
         s.activeSessionId = activeSession.id;
         setActiveSessionId(activeSession.id);
         if (s.mode === "solve") {

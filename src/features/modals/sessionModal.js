@@ -132,10 +132,12 @@ export function createSessionModalController({
 
     appStore.saveSessions();
     appStore.saveSettings();
+    getNavCtrl()?.syncModeForTarget?.(s.solveTarget, { sessionName: sess?.name || "" });
     populateSessionSelect();
     getNavCtrl()?.renderTrackBar?.();
     getNavCtrl()?.renderStage?.();
     getSolvePanel()?.renderSolvePanel?.();
+    getStatsCtrl()?.renderStatsToggle?.();
     getStatsCtrl()?.updateStatsTable?.();
     getNavCtrl()?.regenerateScramble?.();
   }
@@ -214,15 +216,19 @@ export function createSessionModalController({
       s.lastSolve = null;
     }
 
-    s.solveTarget = target;
+    const effectiveTarget = appStore.getActiveSession()?.target || "full";
+    const activeName = appStore.getActiveSession()?.name || name;
+    s.solveTarget = effectiveTarget;
     appStore.syncEffectiveSolveOptions?.();
     appStore.saveSessions();
     appStore.saveSettings();
     close();
+    getNavCtrl()?.syncModeForTarget?.(effectiveTarget, { sessionName: activeName });
     populateSessionSelect();
     getNavCtrl()?.renderTrackBar?.();
     getNavCtrl()?.renderStage?.();
     getSolvePanel()?.renderSolvePanel?.();
+    getStatsCtrl()?.renderStatsToggle?.();
     getStatsCtrl()?.updateStatsTable?.();
     getNavCtrl()?.regenerateScramble?.();
   }

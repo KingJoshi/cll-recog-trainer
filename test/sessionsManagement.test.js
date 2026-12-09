@@ -840,3 +840,17 @@ test('getSessionLastSolveAt and renderSessionsManagerListHtml show most recent s
   assert.ok(!html.includes(formatSolveDate(metadataEditTs)), 'Row must NOT show newer updatedAt/lastUsedAt timestamp');
   assert.ok(html.includes('No solves'), 'Empty session must show No solves');
 });
+
+test('session selection and creation sync mode/target via navController.syncModeForTarget and keep solve mode aligned', () => {
+  const navSrc = fs.readFileSync(new URL('../src/ui/navController.js', import.meta.url), 'utf8');
+  const modalSrc = fs.readFileSync(new URL('../src/features/modals/sessionModal.js', import.meta.url), 'utf8');
+  const tabSrc = fs.readFileSync(new URL('../src/features/modals/settingsSessionsTab.js', import.meta.url), 'utf8');
+  const hydrationSrc = fs.readFileSync(new URL('../src/state/appStoreHydration.js', import.meta.url), 'utf8');
+
+  assert.ok(navSrc.includes('function syncModeForTarget('));
+  assert.ok(navSrc.includes('syncModeForTarget,'));
+  assert.match(modalSrc, /switchSession[\s\S]*syncModeForTarget/);
+  assert.match(modalSrc, /handleSave[\s\S]*syncModeForTarget/);
+  assert.match(tabSrc, /saveSettingsSessionEditor[\s\S]*syncModeForTarget/);
+  assert.ok(hydrationSrc.includes('s.mode !== "solve" || (exactMatch.target || "full") === "full"'));
+});
