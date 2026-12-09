@@ -100,6 +100,106 @@ async function getScrambleDisplay() {
   return loadScrambleDisplay();
 }
 
+const REPLAY_MODAL_HTML = `
+<div id="solveReplayModal" class="solve-modal-overlay replay-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="replayModalTitle" hidden>
+  <div class="solve-modal-card replay-modal-card">
+    <div class="solve-modal-header">
+      <div class="solve-modal-title-wrap">
+        <h3 id="replayModalTitle" class="solve-modal-title">Solve Replay</h3>
+        <span id="replayModalTime" class="solve-modal-time">0.00s</span>
+        <span id="replayModalMeta" class="replay-modal-meta">0 moves &middot; 0.00 TPS</span>
+      </div>
+      <button type="button" id="replayModalCloseBtn" class="solve-modal-close" aria-label="Close dialog">&times;</button>
+    </div>
+
+    <div class="replay-modal-body">
+      <div class="replay-stage-wrap">
+        <div id="replayCubeContainer" class="replay-cube-container"></div>
+        <div class="replay-orient-bar" role="group" aria-label="Replay display orientation">
+          <span class="replay-orient-label">View:</span>
+          <button type="button" class="replay-orient-btn" data-replay-orient="x" title="Rotate view x (tilt top away)">x</button>
+          <button type="button" class="replay-orient-btn" data-replay-orient="x'" title="Rotate view x' (tilt top toward)">x'</button>
+          <button type="button" class="replay-orient-btn" data-replay-orient="y" title="Rotate view y (turn clockwise)">y</button>
+          <button type="button" class="replay-orient-btn" data-replay-orient="y'" title="Rotate view y' (turn counter-clockwise)">y'</button>
+          <button type="button" class="replay-orient-btn" data-replay-orient="z" title="Rotate view z (roll clockwise)">z</button>
+          <button type="button" class="replay-orient-btn" data-replay-orient="z'" title="Rotate view z' (roll counter-clockwise)">z'</button>
+          <button type="button" id="replayOrientResetBtn" class="replay-orient-btn replay-orient-reset" title="Reset cube orientation">Reset</button>
+        </div>
+      </div>
+
+      <div class="replay-timeline-card">
+        <div class="replay-scrubber-row">
+          <input type="range" id="replayScrubber" class="replay-scrubber" min="0" max="0" value="0" step="1" aria-label="Solve timeline scrubber" />
+        </div>
+        <div class="replay-time-info-row">
+          <span id="replayTimeDisplay" class="replay-time-display">0.00s / 0.00s</span>
+          <span id="replayMoveCounter" class="replay-move-counter">Move 0 / 0</span>
+          <span id="replayLiveTps" class="replay-live-tps">0.00 TPS</span>
+        </div>
+      </div>
+
+      <div class="replay-controls-bar">
+        <div class="replay-btn-group">
+          <button type="button" id="replayBtnStart" class="btn btn-ctrl" data-tooltip="Jump to start (Home)" aria-label="Jump to start">
+            <span class="ctrl-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16" fill="currentColor"><rect x="2" y="3.2" width="1.6" height="9.6" rx="0.5"/><polygon points="8.6,3.4 4.1,8 8.6,12.6"/><polygon points="13.8,3.4 9.3,8 13.8,12.6"/></svg></span>
+          </button>
+          <button type="button" id="replayBtnPrev" class="btn btn-ctrl" data-tooltip="Previous move (Left arrow)" aria-label="Previous move">
+            <span class="ctrl-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16" fill="currentColor"><polygon points="9.8,3.2 4,8 9.8,12.8"/><rect x="10.8" y="3.2" width="1.8" height="9.6" rx="0.5"/></svg></span>
+          </button>
+          <button type="button" id="replayBtnPlay" class="btn btn-primary btn-play" data-tooltip="Play / Pause (Space)">
+            <span id="replayPlayIcon" class="ctrl-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16" fill="currentColor"><polygon points="4.5,2.8 13.2,8 4.5,13.2"/></svg></span>
+            <span id="replayPlayText">Play</span>
+          </button>
+          <button type="button" id="replayBtnNext" class="btn btn-ctrl" data-tooltip="Next move (Right arrow)" aria-label="Next move">
+            <span class="ctrl-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16" fill="currentColor"><rect x="3.4" y="3.2" width="1.8" height="9.6" rx="0.5"/><polygon points="6.4,3.2 12.2,8 6.4,12.8"/></svg></span>
+          </button>
+          <button type="button" id="replayBtnEnd" class="btn btn-ctrl" data-tooltip="Jump to end (End)" aria-label="Jump to end">
+            <span class="ctrl-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16" fill="currentColor"><polygon points="2.2,3.4 6.7,8 2.2,12.6"/><polygon points="7.4,3.4 11.9,8 7.4,12.6"/><rect x="12.4" y="3.2" width="1.6" height="9.6" rx="0.5"/></svg></span>
+          </button>
+        </div>
+
+        <div class="replay-jump-group" role="group" aria-label="Quick jumps">
+          <button type="button" id="replayBtnNextStep" class="btn btn-xs replay-jump-btn" title="Jump to next phase / step (S)">&#x23ED; Step</button>
+          <button type="button" id="replayBtnNextPause" class="btn btn-xs replay-jump-btn" title="Jump to next long pause &ge;0.40s (P)">&#x23F8; Pause</button>
+        </div>
+
+        <div class="replay-speed-group" role="group" aria-label="Playback speed">
+          <span class="replay-speed-label">Speed:</span>
+          <button type="button" class="replay-speed-btn" data-speed="0.25">0.25x</button>
+          <button type="button" class="replay-speed-btn" data-speed="0.5">0.5x</button>
+          <button type="button" class="replay-speed-btn active" data-speed="1">1x</button>
+          <button type="button" class="replay-speed-btn" data-speed="1.5">1.5x</button>
+          <button type="button" class="replay-speed-btn" data-speed="2">2x</button>
+        </div>
+      </div>
+
+      <div class="replay-tape-section">
+        <div class="replay-tape-header">
+          <span class="replay-tape-title">Move Reconstruction</span>
+          <button type="button" id="replayCopyBtn" class="btn btn-xs">Copy Reconstruction</button>
+        </div>
+        <div id="replayMoveTape" class="replay-move-tape" role="list" aria-label="Solve moves timeline"></div>
+      </div>
+    </div>
+
+    <div class="solve-modal-actions">
+      <button type="button" id="replayModalReattemptBtn" class="btn btn-small">Reattempt Scramble</button>
+      <button type="button" id="replayModalDismissBtn" class="btn btn-small">Close</button>
+    </div>
+  </div>
+</div>`;
+
+export function ensureReplayModalDom(doc = typeof document !== "undefined" ? document : null) {
+  if (!doc || !doc.body || typeof doc.createElement !== "function") return null;
+  const existing = doc.getElementById?.("solveReplayModal");
+  if (existing) return existing;
+  const wrap = doc.createElement("div");
+  wrap.innerHTML = REPLAY_MODAL_HTML.trim();
+  const node = wrap.firstElementChild;
+  if (node) doc.body.appendChild(node);
+  return node || null;
+}
+
 export class SolveReplayViewer {
   constructor() {
     this.modal = null;
@@ -134,6 +234,9 @@ export class SolveReplayViewer {
 
   init(elements = {}, onReattempt = null, modalManager = null, speedOpts = {}) {
     const doc = typeof document !== "undefined" ? document : null;
+    if (!elements.modal && doc) {
+      ensureReplayModalDom(doc);
+    }
     this.modal = elements.modal || doc?.getElementById("solveReplayModal") || null;
     this.cubeContainer = elements.cubeContainer || doc?.getElementById("replayCubeContainer") || null;
     this.titleEl = elements.titleEl || doc?.getElementById("replayModalTitle") || null;

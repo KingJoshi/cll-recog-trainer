@@ -34,7 +34,6 @@ import { createSmartCubeController } from './features/bluetooth/smartCubeControl
 import { createGanTimerController } from './features/bluetooth/ganTimerController.js';
 import { createStackmatTimerController } from './features/bluetooth/stackmatTimerController.js';
 import { createStatsPanelController } from './features/stats/statsPanelController.js';
-import { createCustomLabelModal } from './features/modals/customLabelModal.js';
 import { createSessionModalController } from './features/modals/sessionModal.js';
 
 let studyView;
@@ -343,7 +342,13 @@ quickSimModal = createLazyViewProxy({
   passiveMethods: ["syncPlaybackSpeed", "close"],
   syncMethodFallbacks: { isOpen: () => false, handleKeyDown: () => false }
 });
-customLabelModal = createCustomLabelModal({ modalManager });
+customLabelModal = createLazyViewProxy({
+  load: async () => {
+    const { createCustomLabelModal } = await import('./features/modals/customLabelModal.js');
+    return createCustomLabelModal({ modalManager });
+  },
+  passiveMethods: ["close"]
+});
 sessionModal = createSessionModalController({
   appStore,
   modalManager,

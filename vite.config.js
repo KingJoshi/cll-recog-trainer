@@ -127,6 +127,7 @@ export default defineConfig({
           '**/quickSimModal-*.js',
           '**/simulatorController-*.js',
           '**/replayView-*.js',
+          '**/customLabelModal-*.js',
           '**/solverWorker-*.js',
           '**/crossSolver-*.js',
           '**/layerSolver-*.js'

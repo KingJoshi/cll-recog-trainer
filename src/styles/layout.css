@@ -165,10 +165,6 @@
         box-sizing: border-box;
     }
 
-    .stage.mode-solve .cube-card #display-container {
-        width: min(100%, var(--solve-cube-max-w));
-    }
-
     .stage.mode-solve .cube-card scramble-display {
         width: 100%;
         height: auto;
@@ -262,10 +258,6 @@
         align-items: center;
         padding: 10px 14px;
         box-sizing: border-box;
-    }
-
-    .stage.mode-solve .cube-card #display-container {
-        width: min(100%, var(--solve-cube-max-w));
     }
 
     .stage.mode-solve .cube-card scramble-display {
@@ -379,13 +371,6 @@
         margin: 0;
         justify-items: stretch;
         --cube-w: 100%;
-    }
-
-    .stage:not(.mode-solve) > *,
-    .stage:not(.mode-solve) > .solve-left-pane > *,
-    .stage:not(.mode-solve) > .solve-right-pane > * {
-        width: 100%;
-        max-width: 100%;
     }
 
     .stage:not(.mode-solve) .cube-card {
