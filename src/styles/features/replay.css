@@ -381,21 +381,6 @@
 }
 
 /* Replay Move Chip Phase Tags & Pause Highlights */
-.replay-move-chip .chip-phase-tag {
-    font-size: 0.6rem;
-    font-weight: 700;
-    padding: 0 5px;
-    border-radius: 4px;
-    background: rgba(37, 99, 235, 0.12);
-    color: var(--primary, #2563eb);
-    margin-bottom: 2px;
-}
-
-.replay-move-chip.active .chip-phase-tag {
-    background: rgba(255, 255, 255, 0.22);
-    color: #ffffff;
-}
-
 .replay-move-chip.is-pause-move,
 .solve-tape-item.is-pause-move {
     border-color: #f59e0b;

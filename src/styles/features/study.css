@@ -1,8 +1,4 @@
 @layer features {
-.case-sim-action {
-    margin-top: 8px;
-}
-
 .btn-study-sim,
 .btn-alg-sim {
     font-weight: 600;

@@ -21,14 +21,6 @@
    ========================================================================== */
 
 /* Header Bluetooth Button */
-.bluetooth-header-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-weight: 600;
-    transition: all 0.2s ease;
-}
-
 .bt-dot {
     width: 8px;
     height: 8px;
@@ -504,11 +496,6 @@
     padding: 6px 4px;
     font-weight: 700;
     font-size: 0.85rem;
-}
-
-.bt-info-section {
-    padding-top: 10px;
-    border-top: 1px solid var(--border, #e2e8f0);
 }
 
 .bt-info-title {

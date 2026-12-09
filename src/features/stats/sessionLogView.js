@@ -7,7 +7,6 @@ import { pllCases } from '../../data/pllData.js';
 import {
   initCfopAnalyzer,
   ensureSolveCfop,
-  reanalyzeCfopSolves,
   computeCfopAverages,
   isCfopAnalyzerReady
 } from '../../cfopAnalyzer.js';
@@ -15,9 +14,12 @@ import {
   initTwoByTwoAnalyzer,
   isTwoByTwoAnalyzerReady,
   ensureSolveTwoByTwo,
-  reanalyzeTwoByTwoSolves,
   computeTwoByTwoAverages
 } from '../../twoByTwoAnalyzer.js';
+import {
+  reanalyzeCfopSolvesAsync,
+  reanalyzeTwoByTwoSolvesAsync
+} from '../../workers/solverWorkerClient.js';
 import {
   prewarmOllPllSvgs,
   isOllPllSvgsPrewarmed,
@@ -1629,8 +1631,8 @@ export function createSessionLogView({
         .filter(Boolean);
       if (selectedSolves.length === 0) return;
       const res = activeCtx.is2x2Puzzle
-        ? await reanalyzeTwoByTwoSolves(selectedSolves, activeCtx.twoByTwoOpts)
-        : await reanalyzeCfopSolves(selectedSolves, activeCtx.metricOpts);
+        ? await reanalyzeTwoByTwoSolvesAsync(selectedSolves, activeCtx.twoByTwoOpts)
+        : await reanalyzeCfopSolvesAsync(selectedSolves, activeCtx.metricOpts);
       reanalyzeSelectMode = false;
       selectedReanalyzeIndices.clear();
       appStore.saveSessions?.();

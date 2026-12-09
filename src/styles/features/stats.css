@@ -192,11 +192,6 @@
     font-style: italic;
 }
 
-.layer-log-count {
-    font-size: 0.8rem;
-    color: var(--muted);
-}
-
 .layer-log-table {
     width: 100%;
     border-collapse: collapse;
@@ -235,18 +230,10 @@
     font-size: 0.95rem;
 }
 
-.layer-scramble-cell,
 .standard-log-scramble-cell {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 0.82rem;
     text-align: left !important;
-}
-
-.layer-scramble-cell {
-    max-width: 280px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 .layer-date-cell {
@@ -313,7 +300,6 @@
    CSV Export & Header Actions
    -------------------------------------------------------------------------- */
 
-.solve-times-actions,
 .stats-head-actions {
     display: flex;
     align-items: center;
@@ -580,8 +566,7 @@
     overflow-x: auto;
 }
 
-.cfop-case-breakdown-head,
-.cfop-case-breakdown-header {
+.cfop-case-breakdown-head {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
@@ -596,8 +581,7 @@
     font-weight: 700;
 }
 
-.cfop-case-breakdown-sub,
-.cfop-case-breakdown-hint {
+.cfop-case-breakdown-sub {
     font-size: 0.78rem;
     color: var(--muted, #64748b);
 }

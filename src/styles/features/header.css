@@ -1,6 +1,5 @@
 @layer features {
-[data-theme="dark"] .app-header,
-[data-theme="dark"] .overview-header {
+[data-theme="dark"] .app-header {
     background: var(--surface);
     border-bottom: 1px solid var(--border);
     color: var(--text);
