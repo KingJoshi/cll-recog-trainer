@@ -136,9 +136,26 @@ export function createSessionLogView({
     pll: { col: "medianMs", dir: "desc" },
     cll: { col: "medianMs", dir: "desc" }
   };
+  let renderGen = 0;
+
+  function renderCollapsedSubwidgetShell({ widgetKey, cardClass = "", collapseKey, title, hint = "Expand to load" }) {
+    return `
+      <div class="${escapeHtml(cardClass)} stats-subwidget is-collapsed" data-stats-widget="${escapeHtml(widgetKey)}" data-deferred-body="true">
+        <div class="stats-subwidget-head">
+          <button type="button" class="stats-subwidget-toggle" data-stats-collapse="${escapeHtml(collapseKey)}" aria-expanded="false">
+            <span class="chevron" aria-hidden="true"></span>
+            <span class="stats-subwidget-title">${escapeHtml(title)}</span>
+            <span class="stats-subwidget-hint">${escapeHtml(hint)}</span>
+          </button>
+        </div>
+        <div class="stats-subwidget-body"></div>
+      </div>
+    `;
+  }
 
   function render(container) {
     if (!container) return;
+    renderGen += 1;
     const s = appStore.state;
     const is3x3Puzzle = s.currentPuzzle === "333" || s.currentPuzzle === "333oh";
     const is2x2Puzzle = s.currentPuzzle === "222";
@@ -466,22 +483,42 @@ export function createSessionLogView({
     }
 
     if (isAdvanced && displaySolves.length >= 2) {
-      html += renderStatsChartsHtml(displaySolves, {
-        is3x3: is3x3Puzzle,
-        isOpen: s.chartsStatsOpen,
-        cfopScopes
-      });
+      if (s.chartsStatsOpen === false) {
+        html += renderCollapsedSubwidgetShell({
+          widgetKey: "charts",
+          cardClass: "charts-stats-card",
+          collapseKey: "charts",
+          title: "Performance Trends &amp; Distributions",
+          hint: "Progress, histogram & phase split"
+        });
+      } else {
+        html += renderStatsChartsHtml(displaySolves, {
+          is3x3: is3x3Puzzle,
+          isOpen: s.chartsStatsOpen,
+          cfopScopes
+        });
+      }
     }
 
     if (is3x3Puzzle && isAdvanced && displaySolves.length >= 3) {
-      html += renderCfopGoalCoachHtml(displaySolves, {
-        goalSec: s.cfopGoalSec || 12,
-        isOpen: s.goalCoachOpen,
-        llAnalyticsMode: s.llAnalyticsMode || "full",
-        ollMode: s.ollMode || s.llAnalyticsMode || "full",
-        pllMode: s.pllMode || s.llAnalyticsMode || "full",
-        ...metricOpts
-      });
+      if (s.goalCoachOpen === false) {
+        html += renderCollapsedSubwidgetShell({
+          widgetKey: "goalCoach",
+          cardClass: "cfop-goal-coach-card",
+          collapseKey: "goalCoach",
+          title: `Sub-${escapeHtml(String(s.cfopGoalSec || 12))}s Goal Coach &amp; Bottleneck Detector`,
+          hint: "Target pace & weak cases"
+        });
+      } else {
+        html += renderCfopGoalCoachHtml(displaySolves, {
+          goalSec: s.cfopGoalSec || 12,
+          isOpen: s.goalCoachOpen,
+          llAnalyticsMode: s.llAnalyticsMode || "full",
+          ollMode: s.ollMode || s.llAnalyticsMode || "full",
+          pllMode: s.pllMode || s.llAnalyticsMode || "full",
+          ...metricOpts
+        });
+      }
     }
 
     if (is3x3Puzzle && isAdvanced) {
@@ -1243,12 +1280,22 @@ export function createSessionLogView({
         </div>
       </div>
       `;
-      html += renderFirstLayerBreakdownHtml(displaySolves, {
-        isOpen: s.firstLayerStatsOpen !== false,
-        twoByTwoMethod,
-        layerTargetFaces: s.layerTargetFaces,
-        ...metricOpts
-      });
+      if (s.firstLayerStatsOpen === false) {
+        html += renderCollapsedSubwidgetShell({
+          widgetKey: "firstLayerBreakdown",
+          cardClass: "first-layer-stats-card",
+          collapseKey: "firstLayerBreakdown",
+          title: twoByTwoMethod === "ortega" ? "1st Face Breakdown (by Color &amp; Moves)" : "1st Layer Breakdown (by Color &amp; Moves)",
+          hint: "Color distribution, moves & histogram"
+        });
+      } else {
+        html += renderFirstLayerBreakdownHtml(displaySolves, {
+          isOpen: true,
+          twoByTwoMethod,
+          layerTargetFaces: s.layerTargetFaces,
+          ...metricOpts
+        });
+      }
       html += renderCllCasesBreakdownHtml(displaySolves, {
         cllOpen: s.ollCasesStatsOpen,
         sortStateByTrack: ollPllBreakdownSort,
@@ -1484,8 +1531,9 @@ export function createSessionLogView({
         e.stopPropagation();
         const nextOllMode = btn.dataset.ollMode === "2look" ? "2look" : "full";
         if (nextOllMode === (s.ollMode || s.llAnalyticsMode || "full")) return;
+        const genBefore = renderGen;
         appStore.setOllMode?.(nextOllMode);
-        render(container);
+        if (renderGen === genBefore) render(container);
       });
     });
 
@@ -1494,8 +1542,9 @@ export function createSessionLogView({
         e.stopPropagation();
         const nextPllMode = btn.dataset.pllMode === "2look" ? "2look" : "full";
         if (nextPllMode === (s.pllMode || s.llAnalyticsMode || "full")) return;
+        const genBefore = renderGen;
         appStore.setPllMode?.(nextPllMode);
-        render(container);
+        if (renderGen === genBefore) render(container);
       });
     });
 
@@ -1504,8 +1553,9 @@ export function createSessionLogView({
         e.stopPropagation();
         const nextMethod = btn.dataset.twoMethod;
         if (!nextMethod || nextMethod === (s.twoByTwoMethod || "cll")) return;
+        const genBefore = renderGen;
         appStore.setTwoByTwoMethod?.(nextMethod);
-        render(container);
+        if (renderGen === genBefore) render(container);
       });
     });
 
@@ -1525,6 +1575,9 @@ export function createSessionLogView({
         card.classList.toggle("is-collapsed", !nextOpen);
         btn.setAttribute("aria-expanded", String(nextOpen));
         appStore.saveSettings();
+        if (nextOpen && card.dataset.deferredBody === "true") {
+          render(container);
+        }
       });
     });
 

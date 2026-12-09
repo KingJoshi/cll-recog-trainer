@@ -79,8 +79,9 @@ export function renderSessionsManagerListHtml({
   }
 
   const origIdx = new Map(filtered.map((s, i) => [s, i]));
+  const lastUsedMap = new Map(filtered.map(s => [s, getSessionLastUsedAt(s)]));
   const ordered = [...filtered].sort((a, b) => {
-    const diff = getSessionLastUsedAt(b) - getSessionLastUsedAt(a);
+    const diff = (lastUsedMap.get(b) || 0) - (lastUsedMap.get(a) || 0);
     if (diff !== 0) return diff;
     if (a.id === activeSessionId && b.id !== activeSessionId) return -1;
     if (b.id === activeSessionId && a.id !== activeSessionId) return 1;
@@ -249,6 +250,7 @@ export function createSettingsModalController({
   let activeColorSubtab = appStore?.state?.darkMode ? "dark" : "light";
   let editingSessionId = null;
   let sessionFilterValue = "";
+  let sessionsManagerDirty = true;
   const mergeSelectedSourceIds = new Set();
 
   function setActiveColorSubtab(subtabId = "light") {
@@ -277,7 +279,10 @@ export function createSettingsModalController({
     if (activeTab === "colors") {
       setActiveColorSubtab(activeColorSubtab);
     } else if (activeTab === "sessions") {
-      renderSessionsManager({ resetFilterToCurrent: !sessionFilterValue });
+      if (sessionsManagerDirty) {
+        renderSessionsManager({ resetFilterToCurrent: !sessionFilterValue });
+        sessionsManagerDirty = false;
+      }
     } else if (activeTab === "devices") {
       getSmartCubeCtrl()?.syncExperimentalDevicesUI?.();
       getSmartCubeCtrl()?.updateBluetoothUI?.();
@@ -1059,7 +1064,12 @@ export function createSettingsModalController({
     renderColorPickers();
     renderToggles();
     renderCustomEvents();
-    renderSessionsManager();
+    if (activeTab === "sessions") {
+      renderSessionsManager();
+      sessionsManagerDirty = false;
+    } else {
+      sessionsManagerDirty = true;
+    }
     solverWidgets?.updateFaceChipsUI?.();
     solverWidgets?.updateCrossFacesUI?.();
     getCloudSyncCtrl()?.render?.();

@@ -196,13 +196,31 @@ export function groupSolvesByCase(solves = [], caseIds = []) {
   return map;
 }
 
+export function minOf(arr) {
+  if (!arr || arr.length === 0) return Infinity;
+  let m = arr[0];
+  for (let i = 1; i < arr.length; i++) {
+    if (arr[i] < m) m = arr[i];
+  }
+  return m;
+}
+
+export function maxOf(arr) {
+  if (!arr || arr.length === 0) return -Infinity;
+  let m = arr[0];
+  for (let i = 1; i < arr.length; i++) {
+    if (arr[i] > m) m = arr[i];
+  }
+  return m;
+}
+
 export function computeCaseStats(times = []) {
   if (!times || times.length === 0) {
     return { attempts: 0, best: null, worst: null, mean: null, median: null };
   }
   const attempts = times.length;
-  const best = Math.min(...times);
-  const worst = Math.max(...times);
+  const best = minOf(times);
+  const worst = maxOf(times);
   const sum = times.reduce((acc, t) => acc + t, 0);
   const mean = Math.round(sum / attempts);
   const median = computeMedian(times);
@@ -307,8 +325,8 @@ export function computeStats(solves = []) {
     return { count: solves.length, validCount: 0, best: null, worst: null, ao5: null, ao12: null, ao100: null, mean: null, median: null };
   }
 
-  const best = Math.min(...validTimes);
-  const worst = Math.max(...validTimes);
+  const best = minOf(validTimes);
+  const worst = maxOf(validTimes);
   const sum = validTimes.reduce((acc, t) => acc + t, 0);
   const mean = Math.round(sum / validTimes.length);
   const median = computeMedian(validTimes);

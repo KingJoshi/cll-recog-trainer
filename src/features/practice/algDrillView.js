@@ -9,7 +9,7 @@ import { getEffectiveAlgsForCase } from '../../cube/algMirror.js';
 import { getCachedCaseSvg, renderCaseSvg } from '../../caseVisualizer.js';
 import { ScrambleTracker, formatMove } from '../../scrambleTracker.js';
 import { computeMedian } from '../../cfopAnalyzer.js';
-import { computeMedianFloat, computeAverageOfN } from '../../services/solveStats.js';
+import { computeMedianFloat, computeAverageOfN, minOf } from '../../services/solveStats.js';
 import { pickBottomLayerOrientation } from '../../services/scrambleService.js';
 import { getWeakestCasesForTrack } from '../../services/weakCasesService.js';
 import { escapeHtml, formatCfopSplitMs } from '../../services/htmlUtils.js';
@@ -618,7 +618,7 @@ export class AlgDrillView {
     if (n === 0) return { n: 0, cleanPct: "-", bestMs: null, medianMs: null, ao5Ms: null, medianTps: "-" };
     const cleanCount = this.repHistory.filter(r => r.mistakes === 0).length;
     const times = this.repHistory.map(r => r.ms);
-    const bestMs = Math.min(...times);
+    const bestMs = minOf(times);
     const medianMs = computeMedian(times);
     const ao5 = computeAverageOfN([...this.repHistory].reverse().map(r => ({ ms: r.ms, rawMs: r.ms, penalty: null })), 5);
     const medTpsNum = computeMedianFloat(this.repHistory.map(r => r.tps), 2);

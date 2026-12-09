@@ -4,7 +4,7 @@
 import { ensureSolveCfop, mapOllCaseTo2Look, mapPllCaseTo2Look, computeMedian, computeTrimmedMean } from '../../cfopAnalyzer.js';
 import { ensureSolveTwoByTwo } from '../../twoByTwoAnalyzer.js';
 import { getCachedCaseSvg } from '../../caseVisualizer.js';
-import { getSolveTime, countMovesForMetric, computeMedianFloat, computeTrimmedMeanFloat, sanitizeTurnMetric, sanitizeDoubleTurnDelayMs } from '../../services/solveStats.js';
+import { getSolveTime, countMovesForMetric, computeMedianFloat, computeTrimmedMeanFloat, sanitizeTurnMetric, sanitizeDoubleTurnDelayMs, minOf, maxOf } from '../../services/solveStats.js';
 import { resolveDrillableCaseId } from '../../services/weakCasesService.js';
 import { escapeHtml, formatCfopSplitMs, formatSolveDate, formatSolveTime } from '../../services/htmlUtils.js';
 
@@ -421,8 +421,8 @@ export function renderCaseSolvesModalBodyHtml({
   const pauseCounts = entries.map(e => e.pauseCount).filter(v => Number.isFinite(v));
   const pauseMsList = entries.map(e => e.pauseMs).filter(v => Number.isFinite(v));
 
-  const bestMs = totals.length ? Math.min(...totals) : null;
-  const worstMs = totals.length ? Math.max(...totals) : null;
+  const bestMs = totals.length ? minOf(totals) : null;
+  const worstMs = totals.length ? maxOf(totals) : null;
   const medianMs = computeMedian(totals);
   const trimMeanMs = computeTrimmedMean(totals, 0.10);
   const medianRecogMs = computeMedian(recogs);

@@ -23,7 +23,7 @@ import {
   prewarmCllSvgs,
   isCllSvgsPrewarmed
 } from '../../caseVisualizer.js';
-import { getSolveTime, computeMedianDelta, computeMedianFloat } from '../../services/solveStats.js';
+import { getSolveTime, computeMedianDelta, computeMedianFloat, minOf, maxOf } from '../../services/solveStats.js';
 import { escapeHtml, formatSolveTime, formatCfopSplitMs } from '../../services/htmlUtils.js';
 
 export function createCaseSolveStatsView({ appStore, onStartAlgDrill = null, onOpenCaseSolves = null } = {}) {
@@ -168,8 +168,8 @@ export function createCaseSolveStatsView({ appStore, onStartAlgDrill = null, onO
       const rec = caseSolves.get(id);
       const times = rec.times;
       const attempts = times.length;
-      const best = Math.min(...times);
-      const worst = Math.max(...times);
+      const best = minOf(times);
+      const worst = maxOf(times);
       const median = computeMedian(times);
       const trimMean = computeTrimmedMean(times, 0.10);
       const recentRec = hasLast100 ? recentCaseSolves.get(id) : null;
@@ -260,13 +260,13 @@ export function createCaseSolveStatsView({ appStore, onStartAlgDrill = null, onO
       casesWithTimes.forEach(id => {
         const rec = caseSolves.get(id);
         if (rec) {
-          allTimes.push(...rec.times);
-          allPauseCounts.push(...rec.pauseCounts);
-          allPauseMs.push(...rec.pauseMsList);
+          for (const t of rec.times) allTimes.push(t);
+          for (const pc of rec.pauseCounts) allPauseCounts.push(pc);
+          for (const pm of rec.pauseMsList) allPauseMs.push(pm);
         }
         const recentRec = hasLast100 ? recentCaseSolves.get(id) : null;
         if (recentRec) {
-          allRecentTimes.push(...recentRec.times);
+          for (const t of recentRec.times) allRecentTimes.push(t);
         }
       });
       const totalAttempts = allTimes.length;
@@ -288,11 +288,11 @@ export function createCaseSolveStatsView({ appStore, onStartAlgDrill = null, onO
         ${showCubeSvgCol ? "<td></td>" : ""}
         ${showGroupCol ? `<td class="case-stat-name-cell">${caseStatsList.length} cases</td>` : ""}
         <td>${totalAttempts}</td>
-        <td>${formatSolveTime(Math.min(...allTimes))}</td>
+        <td>${formatSolveTime(minOf(allTimes))}</td>
         <td><strong>${formatSolveTime(totalMedian)}</strong></td>
         ${totalLast100Td}
         <td><strong>${formatSolveTime(computeTrimmedMean(allTimes, 0.10))}</strong></td>
-        <td>${formatSolveTime(Math.max(...allTimes))}</td>
+        <td>${formatSolveTime(maxOf(allTimes))}</td>
         <td>${computeMedianFloat(allPauseCounts, 1) ?? 0}</td>
         <td>${formatCfopSplitMs(computeMedian(allPauseMs) ?? 0)}</td>
       </tr></tfoot>`;

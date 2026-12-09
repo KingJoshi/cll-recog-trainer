@@ -26,7 +26,9 @@ import {
   computeMedian,
   computeTrimmedMean,
   computeMedianFloat,
-  computeTrimmedMeanFloat
+  computeTrimmedMeanFloat,
+  minOf,
+  maxOf
 } from './services/solveStats.js';
 
 export { computeMedian, computeTrimmedMean };
@@ -430,7 +432,10 @@ export function analyzeCfopSolveSync(solve, options = {}) {
   }
 
   const totalPauseMs = allPauses.reduce((acc, p) => acc + p.durationMs, 0);
-  const maxPauseMs = allPauses.length > 0 ? Math.max(...allPauses.map(p => p.durationMs)) : 0;
+  let maxPauseMs = 0;
+  for (let i = 0; i < allPauses.length; i++) {
+    if (allPauses[i].durationMs > maxPauseMs) maxPauseMs = allPauses[i].durationMs;
+  }
 
   const is3x3 = !solve.puzzle || solve.puzzle === "333" || solve.puzzle === "333oh";
   if (!is3x3 || !kp333 || !defaultPat || normMoves.length === 0 || !solve.scramble) {
@@ -524,7 +529,10 @@ export function analyzeCfopSolveSync(solve, options = {}) {
 
       const firstCrossIdx = states.findIndex(s => s.crossOk);
       const firstF2l4Idx = states.findIndex(s => s.crossOk && s.f2lCount === 4);
-      const maxF2l = Math.max(...states.map(s => s.f2lCount));
+      let maxF2l = 0;
+      for (let i = 0; i < states.length; i++) {
+        if (states[i].f2lCount > maxF2l) maxF2l = states[i].f2lCount;
+      }
 
       const score =
         (firstF2l4Idx !== -1 ? 100000 - firstF2l4Idx * 100 : 0) +
@@ -689,7 +697,10 @@ export function analyzeCfopSolveSync(solve, options = {}) {
     }
 
     const phasePauseMs = phasePauses.reduce((acc, m) => acc + m.split, 0);
-    const phaseMaxPauseMs = phasePauses.length > 0 ? Math.max(...phasePauses.map(m => m.split)) : 0;
+    let phaseMaxPauseMs = 0;
+    for (let i = 0; i < phasePauses.length; i++) {
+      if (phasePauses[i].split > phaseMaxPauseMs) phaseMaxPauseMs = phasePauses[i].split;
+    }
 
     // Determine caseId for this step
     let caseId = "-";
@@ -1245,8 +1256,8 @@ export function computeOllPllCaseStats(solves = [], options = {}) {
     for (const entry of map.values()) {
       const count = entry.times.length;
       if (count === 0) continue;
-      const best = Math.min(...entry.times);
-      const worst = Math.max(...entry.times);
+      const best = minOf(entry.times);
+      const worst = maxOf(entry.times);
       const avgMs = Math.round(entry.times.reduce((a, b) => a + b, 0) / count);
       const medianMs = computeMedian(entry.times);
       const trimMeanMs = computeTrimmedMean(entry.times, 0.10);

@@ -21,7 +21,9 @@ import {
   collapseTimedDoubleFlicks,
   countMovesForMetric,
   computeMedianFloat,
-  computeTrimmedMeanFloat
+  computeTrimmedMeanFloat,
+  minOf,
+  maxOf
 } from './services/solveStats.js';
 
 export const TWO_BY_TWO_COLOR_NAMES = ["White", "Yellow", "Green", "Blue", "Red", "Orange"];
@@ -552,7 +554,10 @@ function buildPhaseStep({
   }
 
   const phasePauseMs = phasePauses.reduce((acc, m) => acc + m.split, 0);
-  const phaseMaxPauseMs = phasePauses.length > 0 ? Math.max(...phasePauses.map(m => m.split)) : 0;
+  let phaseMaxPauseMs = 0;
+  for (let i = 0; i < phasePauses.length; i++) {
+    if (phasePauses[i].split > phaseMaxPauseMs) phaseMaxPauseMs = phasePauses[i].split;
+  }
 
   let setupMoveCount = 0;
   if (isSetupAware && phaseMoves.length > 0) {
@@ -627,7 +632,10 @@ export function analyzeTwoByTwoSolveSync(solve, options = {}) {
     }
   }
   const totalPauseMs = allPauses.reduce((acc, p) => acc + p.durationMs, 0);
-  const maxPauseMs = allPauses.length > 0 ? Math.max(...allPauses.map(p => p.durationMs)) : 0;
+  let maxPauseMs = 0;
+  for (let i = 0; i < allPauses.length; i++) {
+    if (allPauses[i].durationMs > maxPauseMs) maxPauseMs = allPauses[i].durationMs;
+  }
 
   if (!kp222 || !defaultPat222 || normMoves.length === 0 || !solve.scramble) {
     // Support manual CLL / EG-1 / EG-2 practice solves without smart cube move streams
@@ -1635,8 +1643,8 @@ export function computeCllCaseStats(solves = [], options = {}) {
       avgMs,
       medianMs,
       trimMeanMs,
-      bestMs: Math.min(...entry.times),
-      worstMs: Math.max(...entry.times),
+      bestMs: minOf(entry.times),
+      worstMs: maxOf(entry.times),
       avgPauseCount,
       avgPauseMs,
       avgRecogMs,
@@ -1732,14 +1740,14 @@ export function computeFirstLayerStats(solves = [], options = {}) {
     color: c.color,
     count: c.times.length,
     sharePct: Math.round((c.times.length / totalSolves) * 100),
-    bestMs: Math.min(...c.times),
+    bestMs: minOf(c.times),
     medianMs: computeMedian(c.times),
     trimMeanMs: computeTrimmedMean(c.times, 0.10),
-    worstMs: Math.max(...c.times),
-    bestMoves: Math.min(...c.moves),
+    worstMs: maxOf(c.times),
+    bestMoves: minOf(c.moves),
     medianMoves: computeMedianFloat(c.moves, 1),
     trimMoves: computeTrimmedMeanFloat(c.moves, 1, 0.10),
-    worstMoves: Math.max(...c.moves),
+    worstMoves: maxOf(c.moves),
     medianTps: computeMedianFloat(c.tpsList, 2)
   })).sort((a, b) => (b.count - a.count) || ((a.medianMs ?? 0) - (b.medianMs ?? 0)));
 
@@ -1801,8 +1809,8 @@ export function computeFirstLayerStats(solves = [], options = {}) {
     phaseLabel,
     times: allTimes,
     moves: allMoves,
-    bestMs: Math.min(...allTimes),
-    worstMs: allTimes.length > 0 ? Math.max(...allTimes) : null,
+    bestMs: minOf(allTimes),
+    worstMs: allTimes.length > 0 ? maxOf(allTimes) : null,
     medianMs: computeMedian(allTimes),
     trimMeanMs: computeTrimmedMean(allTimes, 0.10),
     bestMoves: minMoves,

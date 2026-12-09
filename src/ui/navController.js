@@ -304,7 +304,7 @@ export function createNavController({
     });
   }
 
-  function renderStage() {
+  function renderStage({ skipActiveViewRender = false } = {}) {
     const s = appStore.state;
     const isSolveOnly = Boolean(PUZZLES[s.currentPuzzle]?.solveOnly);
     const isHideSimulate = Boolean(PUZZLES[s.currentPuzzle]?.hideSimulate);
@@ -345,10 +345,12 @@ export function createNavController({
       if (displayContainer) displayContainer.hidden = false;
     }
 
-    if (studying) getStudyView()?.render?.();
-    if (notationMode) getNotationView()?.render?.();
-    if (practicing) getPracticeView()?.render?.();
-    if (algDrilling) getAlgDrillView()?.render?.();
+    if (!skipActiveViewRender) {
+      if (studying) getStudyView()?.render?.();
+      if (notationMode) getNotationView()?.render?.();
+      if (practicing) getPracticeView()?.render?.();
+      if (algDrilling) getAlgDrillView()?.render?.();
+    }
 
     const hasTrackCases = Boolean(getTrack(s.currentPuzzle, s.currentTrackId)?.cases?.length);
     const solveUsesCases = Boolean(getSolveTargetInfo(s.currentPuzzle, s.solveTarget)?.usesCases);
@@ -389,6 +391,9 @@ export function createNavController({
         s.showStatsPanel === false ||
         panelVis === "hidden" ||
         (panelVis === "solve-only" && !solving);
+      if (!statsPanel.hidden) {
+        getStatsCtrl()?.flushIfDirty?.();
+      }
     }
     if (freeMovesWrap) {
       freeMovesWrap.hidden = s.showFreeFaceTurns !== true;
@@ -647,8 +652,12 @@ export function createNavController({
       }
       regenerateScramble();
     }
+    const didTrackViewSet =
+      s.mode === "study" ||
+      (s.mode === "practice" && s.trainSubMode === "alg-drill") ||
+      (s.mode === "practice" && !isTimerViewMode(s));
     renderTrackBar();
-    renderStage();
+    renderStage({ skipActiveViewRender: didTrackViewSet });
     getStatsCtrl()?.updateStatsTable?.();
   }
 
@@ -746,9 +755,13 @@ export function createNavController({
       }
     }
 
+    const didModeViewUpdate =
+      s.mode === "study" ||
+      (s.mode === "practice" && !isTimerViewMode(s) && !isSimulateViewMode(s)) ||
+      (s.mode === "practice" && s.trainSubMode === "alg-drill");
     appStore.saveSettings();
     renderTrackBar();
-    renderStage();
+    renderStage({ skipActiveViewRender: didModeViewUpdate });
     getStatsCtrl()?.renderStatsToggle?.();
     getStatsCtrl()?.updateStatsTable?.();
     getSolvePanelView()?.renderSolvePanel?.();
@@ -870,8 +883,12 @@ export function createNavController({
     getSimulatorCtrl()?.populateSimCaseSelect?.();
 
     freeMovesCtrl?.updateUI?.();
+    const didPuzzleViewUpdate =
+      s.mode === "study" ||
+      s.mode === "practice" ||
+      s.mode === "notation";
     appStore.saveSettings();
-    renderStage();
+    renderStage({ skipActiveViewRender: didPuzzleViewUpdate && !isTimerViewMode(s) && !isSimulateViewMode(s) });
     getSolvePanelView()?.renderSolvePanel?.();
     getSmartCubeCtrl()?.updateBluetoothUI?.();
     getStatsCtrl()?.updateStatsTable?.();

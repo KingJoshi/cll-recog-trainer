@@ -35,6 +35,7 @@ export function createStatsPanelController({
     onStartAlgDrill
   });
   const onOpenCaseSolves = (opts) => caseSolvesModal.open(opts);
+  let statsDirty = false;
 
   const recogView = createRecogStatsView({ appStore, onStartAlgDrill });
   const caseSolveView = createCaseSolveStatsView({ appStore, onStartAlgDrill, onOpenCaseSolves });
@@ -71,8 +72,13 @@ export function createStatsPanelController({
     }
   }
 
-  function updateStatsTable() {
+  function updateStatsTable({ force = false } = {}) {
     renderStatsToggle();
+    if (!force && statsPanel && (statsPanel.hidden || Boolean(appStore.state.statsCollapsed))) {
+      statsDirty = true;
+      return;
+    }
+    statsDirty = false;
     const t = appStore.state.statsType;
     if (t === "solve" || t === "log") {
       sessionLogView.render(statsTableContainer);
@@ -81,6 +87,13 @@ export function createStatsPanelController({
     } else {
       recogView.render(statsTableContainer);
     }
+  }
+
+  function flushIfDirty() {
+    if (!statsDirty) return false;
+    if (statsPanel && (statsPanel.hidden || Boolean(appStore.state.statsCollapsed))) return false;
+    updateStatsTable({ force: true });
+    return true;
   }
 
   function setStatsType(next) {
@@ -96,6 +109,7 @@ export function createStatsPanelController({
     const collapsed = Boolean(appStore.state.statsCollapsed);
     statsPanel.classList.toggle("collapsed", collapsed);
     statsToggle.setAttribute("aria-expanded", String(!collapsed));
+    if (!collapsed) flushIfDirty();
   }
 
   function handleExportCSV() {
@@ -265,6 +279,7 @@ export function createStatsPanelController({
     setStatsType,
     syncStatsPanel,
     updateStatsTable,
+    flushIfDirty,
     handleExportCSV
   };
 }

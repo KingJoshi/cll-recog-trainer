@@ -7,7 +7,7 @@ import { medianPhase, trimMeanPhase, ganTimer } from '../../ganTimer.js';
 import { stackmatTimer } from '../../stackmatTimer.js';
 import { smartCube } from '../../smartCube.js';
 import { getSolveTargetLabel } from '../../data/algRegistry.js';
-import { getSolveTime, computeAverageOfN, getBestAverageOfN, countMovesForMetric, sanitizeTurnMetric, sanitizeDoubleTurnDelayMs } from '../../services/solveStats.js';
+import { getSolveTime, computeAverageOfN, getBestAverageOfN, countMovesForMetric, sanitizeTurnMetric, sanitizeDoubleTurnDelayMs, minOf } from '../../services/solveStats.js';
 import { caseById, isTimerViewMode } from '../../state/appStore.js';
 import { escapeHtml, formatSolveTime, formatSolveDisplay, formatCfopSplitMs } from '../../services/htmlUtils.js';
 import { showToast } from '../../ui/toastService.js';
@@ -25,7 +25,7 @@ export function renderSolveStatsBar(container, solvesList, { sessionName = "", c
   const totalCount = solvesList.length;
   const chronological = [...solvesList].reverse(); // computeAverageOfN expects newest-first
   const valid = solvesList.map(s => getSolveTime(s)).filter(t => t != null && Number.isFinite(t));
-  const bestSingle = valid.length ? Math.min(...valid) : null;
+  const bestSingle = valid.length ? minOf(valid) : null;
   const latestSolve = solvesList[totalCount - 1];
 
   const curAo5 = computeAverageOfN(chronological, 5);

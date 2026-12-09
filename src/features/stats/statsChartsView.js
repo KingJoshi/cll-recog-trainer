@@ -1,6 +1,6 @@
 // Lightweight Inline SVG Performance Charts (Progress Trend, Time Distribution, CFOP Phase Split Bar)
 
-import { getSolveTime, computeAverageOfN } from '../../services/solveStats.js';
+import { getSolveTime, computeAverageOfN, minOf, maxOf } from '../../services/solveStats.js';
 import { escapeHtml, formatSolveTime, formatCfopSplitMs } from '../../services/htmlUtils.js';
 
 function buildPolylineSegments(points) {
@@ -47,8 +47,8 @@ function renderTrendChartCard(displaySolves) {
     `;
   }
 
-  const rawMin = Math.min(...allNumeric);
-  const rawMax = Math.max(...allNumeric);
+  const rawMin = minOf(allNumeric);
+  const rawMax = maxOf(allNumeric);
   const pad = Math.max(100, Math.round((rawMax - rawMin) * 0.1));
   const minMs = Math.max(0, rawMin - Math.round(pad * 0.5));
   const maxMs = Math.max(minMs + 200, rawMax + Math.round(pad * 0.5));
@@ -137,8 +137,8 @@ function renderDistributionCard(validTimes) {
     `;
   }
 
-  const minMs = Math.min(...validTimes);
-  const maxMs = Math.max(...validTimes);
+  const minMs = minOf(validTimes);
+  const maxMs = maxOf(validTimes);
   const span = Math.max(100, maxMs - minMs);
   const binCount = Math.min(10, Math.max(4, Math.ceil(Math.sqrt(validTimes.length))));
   const binSize = Math.max(100, Math.ceil(span / binCount / 50) * 50);

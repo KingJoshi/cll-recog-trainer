@@ -98,6 +98,23 @@ export function createCasePickerController({
   onSelectionApplied = null,
   onTagChanged = null
 } = {}) {
+  let pendingChipSvgs = [];
+
+  function hydratePendingChipSvgs() {
+    if (appStore.state.settingsCollapsed || pendingChipSvgs.length === 0) return;
+    const queue = pendingChipSvgs;
+    pendingChipSvgs = [];
+    for (const { chip, trackId, caseObj } of queue) {
+      if (!chip.isConnected) continue;
+      renderCaseSvg("333", trackId, caseObj).then(svg => {
+        const svgWrap = chip.querySelector(".case-chip-svg");
+        if (svgWrap && chip.isConnected && svg) {
+          svgWrap.innerHTML = svg;
+        }
+      });
+    }
+  }
+
   function syncSettingsPanel() {
     if (!settingsPanelEl || !settingsToggleEl) return;
     const collapsed = Boolean(appStore.state.settingsCollapsed);
@@ -105,6 +122,7 @@ export function createCasePickerController({
     settingsToggleEl.setAttribute("aria-expanded", String(!collapsed));
     settingsToggleEl.tabIndex = 0;
     document.querySelector(".app")?.classList.toggle("cases-collapsed", collapsed);
+    if (!collapsed) hydratePendingChipSvgs();
   }
 
   function updateCasePickerFilter() {
@@ -259,12 +277,16 @@ export function createCasePickerController({
         const cachedSvg = getCachedCaseSvg("333", track.id, caseObj.id);
         chip.innerHTML = `<span class="case-chip-svg" aria-hidden="true">${cachedSvg}</span><span class="case-chip-label">${escapeHtml(shortLabel)}</span><span class="case-chip-dot tag-dot-${tag}"></span>`;
         if (!cachedSvg) {
-          renderCaseSvg("333", track.id, caseObj).then(svg => {
-            const svgWrap = chip.querySelector(".case-chip-svg");
-            if (svgWrap && chip.isConnected && svg) {
-              svgWrap.innerHTML = svg;
-            }
-          });
+          if (appStore.state.settingsCollapsed) {
+            pendingChipSvgs.push({ chip, trackId: track.id, caseObj });
+          } else {
+            renderCaseSvg("333", track.id, caseObj).then(svg => {
+              const svgWrap = chip.querySelector(".case-chip-svg");
+              if (svgWrap && chip.isConnected && svg) {
+                svgWrap.innerHTML = svg;
+              }
+            });
+          }
         }
       } else {
         chip.innerHTML = `${escapeHtml(shortLabel)}<span class="case-chip-dot tag-dot-${tag}"></span>`;
@@ -288,6 +310,7 @@ export function createCasePickerController({
 
   function buildCasePicker() {
     if (!casePickerEl) return;
+    pendingChipSvgs = [];
     casePickerEl.innerHTML = "";
     appStore.ensureTrackSelection();
 
