@@ -4,6 +4,8 @@ import { AppStore } from '../src/state/appStore.js';
 import { resetIndexedDbCache, idbGet, idbSet } from '../src/state/indexedDbStore.js';
 import {
   SESSIONS_STORAGE_KEY,
+  SESSIONS_INDEX_KEY,
+  sessionRecordKey,
   ACTIVE_SESSION_STORAGE_KEY,
   LEGACY_SOLVES_KEY,
   LEGACY_LAYER_SOLVES_KEY,
@@ -138,9 +140,11 @@ test('loadAndMigrateSessionsFromIdb moves localStorage sessions into IndexedDB a
     assert.strictEqual(res.sessions.length, 1);
     assert.strictEqual(res.sessions[0].solves[0].ms, 12340);
 
-    const storedInIdb = await idbGet(SESSIONS_STORAGE_KEY);
-    assert.strictEqual(storedInIdb.length, 1);
-    assert.strictEqual(storedInIdb[0].solves[0].uid, 's1');
+    const storedIndex = await idbGet(SESSIONS_INDEX_KEY);
+    assert.strictEqual(storedIndex.version, 2);
+    assert.deepStrictEqual(storedIndex.order, ['sess-1']);
+    const storedSess = await idbGet(sessionRecordKey('sess-1'));
+    assert.strictEqual(storedSess.solves[0].uid, 's1');
 
     for (const k of LEGACY_SESSION_STORAGE_KEYS) {
       assert.strictEqual(mockLs.getItem(k), null, `Legacy key ${k} should be removed after IDB write succeeds`);
@@ -258,9 +262,12 @@ test('AppStore hydrates sessions from IndexedDB and writes subsequent solves to 
     await new Promise(r => setTimeout(r, 20));
     assert.strictEqual(mockLs.getItem(SESSIONS_STORAGE_KEY), null);
     assert.strictEqual(mockLs.getItem(LEGACY_SOLVES_KEY), null);
-    const savedIdb = await idbGet(SESSIONS_STORAGE_KEY);
-    assert.strictEqual(savedIdb[0].solves.length, 2);
-    assert.strictEqual(savedIdb[0].solves[1].uid, 'idb-2');
+    const savedIdx = await idbGet(SESSIONS_INDEX_KEY);
+    assert.strictEqual(savedIdx.version, 2);
+    assert.deepStrictEqual(savedIdx.order, ['default']);
+    const savedSess = await idbGet(sessionRecordKey('default'));
+    assert.strictEqual(savedSess.solves.length, 2);
+    assert.strictEqual(savedSess.solves[1].uid, 'idb-2');
   } finally {
     resetIndexedDbCache();
     globalThis.localStorage = prevLs;

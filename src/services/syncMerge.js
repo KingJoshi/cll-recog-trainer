@@ -446,6 +446,7 @@ function mergeTwoSolves(localSolve, remoteSolve) {
   const merged = deepClone(primary);
   if (!merged.uid && secondary.uid) merged.uid = secondary.uid;
   if (!merged.cfop && secondary.cfop) merged.cfop = deepClone(secondary.cfop);
+  if (!merged.twoByTwo && secondary.twoByTwo) merged.twoByTwo = deepClone(secondary.twoByTwo);
   if ((!merged.moves || merged.moves.length === 0) && Array.isArray(secondary.moves) && secondary.moves.length > 0) {
     merged.moves = deepClone(secondary.moves);
     if (merged.moveCount == null && secondary.moveCount != null) merged.moveCount = secondary.moveCount;
@@ -996,6 +997,35 @@ function computeSummary(local, remote, merged) {
   };
 }
 
+export function stripDerivedSolveAnalysis(payload) {
+  if (!payload || typeof payload !== "object") return payload;
+  const rawSessions = Array.isArray(payload.sessions) ? payload.sessions : null;
+  if (!rawSessions) return payload;
+  let sessionsChanged = false;
+  const sessions = rawSessions.map((sess) => {
+    const rawSolves = Array.isArray(sess?.solves) ? sess.solves : null;
+    if (!rawSolves) return sess;
+    let solvesChanged = false;
+    const solves = rawSolves.map((sv) => {
+      if (!sv || typeof sv !== "object" || !Array.isArray(sv.moves) || sv.moves.length === 0) {
+        return sv;
+      }
+      if (sv.cfop === undefined && sv.twoByTwo === undefined) {
+        return sv;
+      }
+      solvesChanged = true;
+      const copy = { ...sv };
+      delete copy.cfop;
+      delete copy.twoByTwo;
+      return copy;
+    });
+    if (!solvesChanged) return sess;
+    sessionsChanged = true;
+    return { ...sess, solves };
+  });
+  return sessionsChanged ? { ...payload, sessions } : payload;
+}
+
 function extractComparablePayload(snapshot) {
   if (!snapshot || typeof snapshot !== "object") return null;
   return {
@@ -1209,7 +1239,10 @@ export function mergeSyncPayloads(local, remote, base = null, now = Date.now(), 
 
   const mergedComp = extractComparablePayload(merged);
   const localChanged = !canonicalEqual(mergedComp, extractComparablePayload(local));
-  const remoteChanged = !remote || !canonicalEqual(mergedComp, extractComparablePayload(remote));
+  const remoteChanged = !remote || !canonicalEqual(
+    extractComparablePayload(stripDerivedSolveAnalysis(merged)),
+    extractComparablePayload(stripDerivedSolveAnalysis(remote))
+  );
 
   if (!localChanged && !remoteChanged) {
     merged.updatedAt = Math.max(lUpdated, rUpdated);

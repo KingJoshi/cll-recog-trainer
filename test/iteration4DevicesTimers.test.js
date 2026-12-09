@@ -230,7 +230,8 @@ test('parseMoveToken and ScrambleTracker support WCA wide moves (Rw/Uw) and slic
   const tracker = new ScrambleTracker("Rw U2 M'");
   assert.strictEqual(tracker.moves.length, 3);
   tracker.applyMove('Rw');
-  tracker.applyMove('U2');
+  // Rw (x rotation) shifts user U onto physical hardware F
+  tracker.applyMove('F2');
   tracker.applyMove("M'");
   assert.strictEqual(tracker.isComplete(), true);
 });

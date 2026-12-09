@@ -8,6 +8,13 @@ export const IDB_VERSION = 1;
 export const IDB_STORE_NAME = "kv";
 
 let dbPromise = null;
+const resetHooks = [];
+
+export function onIndexedDbCacheReset(fn) {
+  if (typeof fn === "function" && !resetHooks.includes(fn)) {
+    resetHooks.push(fn);
+  }
+}
 
 export function isIndexedDbAvailable() {
   return typeof indexedDB !== "undefined" && indexedDB !== null;
@@ -15,6 +22,9 @@ export function isIndexedDbAvailable() {
 
 export function resetIndexedDbCache() {
   dbPromise = null;
+  for (const fn of resetHooks) {
+    try { fn(); } catch {}
+  }
 }
 
 export function openDb() {
@@ -141,6 +151,111 @@ export async function idbDelete(key) {
         const store = tx.objectStore(IDB_STORE_NAME);
         const req = store.delete(key);
         req.onerror = () => done(false);
+      } catch {
+        done(false);
+      }
+    });
+  } catch {
+    return false;
+  }
+}
+
+export async function idbGetMany(keys = []) {
+  const list = Array.isArray(keys) ? keys : [];
+  if (list.length === 0) return { ok: true, values: new Map() };
+  if (!isIndexedDbAvailable()) return { ok: false, values: new Map() };
+  try {
+    const db = await openDb();
+    return await new Promise((resolve) => {
+      let settled = false;
+      let remaining = list.length;
+      const values = new Map();
+      const fail = () => {
+        if (!settled) {
+          settled = true;
+          resolve({ ok: false, values: new Map() });
+        }
+      };
+      try {
+        const tx = db.transaction(IDB_STORE_NAME, "readonly");
+        tx.onerror = fail;
+        tx.onabort = fail;
+        const store = tx.objectStore(IDB_STORE_NAME);
+        for (const k of list) {
+          const req = store.get(k);
+          req.onsuccess = () => {
+            if (settled) return;
+            values.set(k, req.result);
+            remaining -= 1;
+            if (remaining === 0) {
+              settled = true;
+              resolve({ ok: true, values });
+            }
+          };
+          req.onerror = fail;
+        }
+      } catch {
+        fail();
+      }
+    });
+  } catch {
+    return { ok: false, values: new Map() };
+  }
+}
+
+export async function idbBatchWrite(puts = [], deletes = []) {
+  const putList = Array.isArray(puts) ? puts : [];
+  const deleteList = Array.isArray(deletes) ? deletes : [];
+  if (putList.length === 0 && deleteList.length === 0) return true;
+  if (!isIndexedDbAvailable()) return false;
+  try {
+    const db = await openDb();
+    return await new Promise((resolve) => {
+      let settled = false;
+      let txCompleted = false;
+      let remaining = 0;
+      const done = (ok) => {
+        if (!settled) {
+          settled = true;
+          resolve(ok);
+        }
+      };
+      const maybeFinish = () => {
+        if (txCompleted && remaining <= 0) done(true);
+      };
+      try {
+        const tx = db.transaction(IDB_STORE_NAME, "readwrite");
+        const store = tx.objectStore(IDB_STORE_NAME);
+        const supportsDelete = typeof store.delete === "function";
+        remaining = putList.length + (supportsDelete ? deleteList.length : 0);
+        if (remaining === 0) {
+          done(true);
+          return;
+        }
+        tx.oncomplete = () => {
+          txCompleted = true;
+          maybeFinish();
+        };
+        tx.onerror = () => done(false);
+        tx.onabort = () => done(false);
+        for (const [k, val] of putList) {
+          const req = store.put(val, k);
+          req.onsuccess = () => {
+            remaining -= 1;
+            maybeFinish();
+          };
+          req.onerror = () => done(false);
+        }
+        if (supportsDelete) {
+          for (const k of deleteList) {
+            const req = store.delete(k);
+            req.onsuccess = () => {
+              remaining -= 1;
+              maybeFinish();
+            };
+            req.onerror = () => done(false);
+          }
+        }
       } catch {
         done(false);
       }

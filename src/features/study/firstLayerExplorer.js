@@ -10,6 +10,7 @@ import { renderFirstLayer3dSvg } from '../../cube/firstLayer3dSvg.js';
 import { applyColorsTo3DCube } from '../../caseVisualizer.js';
 import { SIM_SPEED_OPTIONS } from '../../state/appStore.js';
 import { escapeHtml } from '../../services/htmlUtils.js';
+import { maxOf } from '../../services/solveStats.js';
 import { cleanAlg, parseScrambleInput } from '../../algParser.js';
 import {
   ICON_SKIP_START,
@@ -1270,7 +1271,7 @@ function renderExplorerTab(state, currentSpeed = 1) {
 
 function renderGuideTab() {
   const { total, averageRuMoves, moveCounts } = FIRST_LAYER_BAR_STATS;
-  const maxBar = Math.max(...Object.values(moveCounts));
+  const maxBar = maxOf(Object.values(moveCounts));
   const distRows = [
     { moves: '1 move (Rim Bars)', count: moveCounts['1'], cls: 'm1', desc: "Front → R', Top → R2, Back → R" },
     { moves: '3 moves (Joins)', count: moveCounts['3'], cls: 'm3', desc: '1 R turn aligns into a Rim Bar after U-AUF' },

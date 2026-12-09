@@ -8,6 +8,19 @@ const ROTATION_STEP_MAPS = {
   z: { R: "U", D: "R", L: "D", U: "L", F: "F", B: "B" }
 };
 
+// Wide outer-block turns and middle slice turns shift center orientation on non-2x2 puzzles
+const WIDE_SLICE_ROTATIONS = {
+  r: { axis: "x", dir: 1 },
+  l: { axis: "x", dir: 3 },
+  u: { axis: "y", dir: 1 },
+  d: { axis: "y", dir: 3 },
+  f: { axis: "z", dir: 1 },
+  b: { axis: "z", dir: 3 },
+  M: { axis: "x", dir: 3 },
+  E: { axis: "y", dir: 3 },
+  S: { axis: "z", dir: 1 }
+};
+
 const TWO_BY_TWO_SENSOR_CONJUGATIONS = {
   L: { urf: "R", rot: { U: "B", B: "D", D: "F", F: "U", R: "R", L: "L" } },
   D: { urf: "U", rot: { F: "L", L: "B", B: "R", R: "F", U: "U", D: "D" } },
@@ -111,6 +124,14 @@ export function conjugateTokensToHardwareMoves(tokens = [], { is2x2 = false, ini
       }
     } else {
       moves.push({ face: wcaFace, displayFace: parsed.face, amount: parsed.amount, text: cleaned, hwToUserFace });
+      const centerRot = WIDE_SLICE_ROTATIONS[parsed.face];
+      if (centerRot) {
+        wcaFaceMap = applyWcaRotationStep(
+          wcaFaceMap,
+          ROTATION_STEP_MAPS[centerRot.axis],
+          (centerRot.dir * parsed.amount) % 4
+        );
+      }
     }
   }
 

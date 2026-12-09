@@ -86,6 +86,15 @@ function createMockIndexedDb({ initialKv = {}, failGet = false } = {}) {
                   tx.oncomplete?.();
                 });
                 return pReq;
+              },
+              delete: (k) => {
+                const dReq = { onsuccess: null, onerror: null };
+                queueMicrotask(() => {
+                  kv.delete(k);
+                  dReq.onsuccess?.();
+                  tx.oncomplete?.();
+                });
+                return dReq;
               }
             })
           };

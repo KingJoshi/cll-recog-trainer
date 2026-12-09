@@ -2,7 +2,8 @@
 
 import {
   SYNC_SCHEMA_VERSION,
-  mergeSyncPayloads
+  mergeSyncPayloads,
+  stripDerivedSolveAnalysis
 } from './syncMerge.js';
 import {
   loadSyncMeta,
@@ -191,7 +192,7 @@ export class GoogleDriveSyncService {
         this.lastVisibilityPullAt = now;
         void this.syncNow({ reason, interactive: false });
       };
-      this._flushPendingSync = () => {
+      this._flushPendingSync = (reason = "unload") => {
         if (!this.isSignedIn() || this.meta.autoSync === false) return;
         if (!this.pendingChanges && !this.autoSyncTimer) return;
         clearTimeout(this.autoSyncTimer);
@@ -200,7 +201,7 @@ export class GoogleDriveSyncService {
           this._markNeedsReauth();
           return;
         }
-        void this.syncNow({ reason: "hide", interactive: false });
+        void this.syncNow({ reason, interactive: false });
       };
       this._onOnline = () => {
         if (!this.isSignedIn()) return;
@@ -572,13 +573,14 @@ export class GoogleDriveSyncService {
   }
 
   async _createDriveFile(payload, accessToken) {
+    const cleanPayload = stripDerivedSolveAnalysis(payload);
     const { contentType, body } = buildMultipartBody(
       {
         name: DRIVE_SYNC_FILENAME,
         parents: ["appDataFolder"],
         mimeType: "application/json"
       },
-      payload
+      cleanPayload
     );
     const url = `${DRIVE_UPLOAD_URL}?uploadType=multipart&fields=${encodeURIComponent("id,modifiedTime")}`;
     const res = await this._driveFetch(url, accessToken, {
@@ -589,13 +591,19 @@ export class GoogleDriveSyncService {
     return res.json();
   }
 
-  async _updateDriveFile(fileId, payload, accessToken) {
+  async _updateDriveFile(fileId, payload, accessToken, { unload = false } = {}) {
+    const cleanPayload = stripDerivedSolveAnalysis(payload);
+    const body = JSON.stringify(cleanPayload);
     const url = `${DRIVE_UPLOAD_URL}/${encodeURIComponent(fileId)}?uploadType=media&fields=${encodeURIComponent("id,modifiedTime")}`;
-    const res = await this._driveFetch(url, accessToken, {
+    const fetchOpts = {
       method: "PATCH",
       headers: { "Content-Type": "application/json; charset=UTF-8" },
-      body: JSON.stringify(payload)
-    });
+      body
+    };
+    if (unload && body.length < 60000) {
+      fetchOpts.keepalive = true;
+    }
+    const res = await this._driveFetch(url, accessToken, fetchOpts);
     return res.json();
   }
 
@@ -668,8 +676,9 @@ export class GoogleDriveSyncService {
           }
         }
         if (remoteChanged) {
+          const isUnload = reason === "unload" || reason === "hide";
           try {
-            const updated = await this._updateDriveFile(fileId, merged, accessToken);
+            const updated = await this._updateDriveFile(fileId, merged, accessToken, { unload: isUnload });
             fileId = updated?.id || fileId;
           } catch (err) {
             if (err instanceof HttpStatusError && err.status === 404) {

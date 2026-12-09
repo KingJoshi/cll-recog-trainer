@@ -1,9 +1,18 @@
 // Multi-session store & lossless localStorage -> IndexedDB migration (preserving `cllTrainerSessions` user data)
 
 import { readStorageRaw, writeStorageRaw, readStorageJSON, writeStorageJSON, removeStorageKey } from './storage.js';
-import { isIndexedDbAvailable, idbGetResult, idbSet } from './indexedDbStore.js';
+import {
+  isIndexedDbAvailable,
+  idbGetResult,
+  idbGetMany,
+  idbBatchWrite,
+  onIndexedDbCacheReset
+} from './indexedDbStore.js';
 
 export const SESSIONS_STORAGE_KEY = "cllTrainerSessions";
+export const SESSIONS_INDEX_KEY = "cllTrainerSessionsIndex";
+export const SESSION_RECORD_PREFIX = "cllTrainerSession:";
+export const sessionRecordKey = (id) => `${SESSION_RECORD_PREFIX}${id}`;
 export const LEGACY_V2_SESSIONS_KEY = "cll_speedcube_sessions_v2";
 export const LEGACY_V1_SESSIONS_KEY = "cll_solve_sessions_v1";
 export const LEGACY_SOLVES_KEY = "cllTrainerSolves";
@@ -220,6 +229,73 @@ export function mergeSessionLists(primarySessions = [], secondarySessions = []) 
 let activeIdbWrite = null;
 let pendingIdbSnapshot = null;
 let pendingIdbResolvers = [];
+let lastPersistedSessionMeta = new Map();
+let lastPersistedOrder = null;
+let hasMigratedLegacyKey = false;
+
+export function resetSessionIdbCache() {
+  activeIdbWrite = null;
+  pendingIdbSnapshot = null;
+  pendingIdbResolvers = [];
+  lastPersistedSessionMeta = new Map();
+  lastPersistedOrder = null;
+  hasMigratedLegacyKey = false;
+}
+
+onIndexedDbCacheReset(resetSessionIdbCache);
+
+function cloneForIdb(val) {
+  return typeof structuredClone === "function"
+    ? structuredClone(val)
+    : JSON.parse(JSON.stringify(val));
+}
+
+function sessionPersistSignature(sess) {
+  const solves = Array.isArray(sess?.solves) ? sess.solves : [];
+  const n = solves.length;
+  let modSum = 0;
+  let penSum = 0;
+  for (let i = 0; i < n; i++) {
+    const sv = solves[i];
+    if (!sv) continue;
+    modSum += Number(sv.updatedAt || sv.at || 0);
+    if (sv.penalty === "+2") penSum += 1;
+    else if (sv.penalty === "DNF") penSum += 2;
+  }
+  const first = n > 0 ? solves[0] : null;
+  const last = n > 0 ? solves[n - 1] : null;
+  return [
+    sess?.name || "",
+    sess?.puzzle || "",
+    sess?.target || "",
+    sess?.size || "",
+    sess?.showCube !== false ? 1 : 0,
+    sess?.inspection !== false ? 1 : 0,
+    sess?.hiddenFromDropdown ? 1 : 0,
+    Number(sess?.updatedAt || 0),
+    Number(sess?.lastUsedAt || 0),
+    n,
+    modSum,
+    penSum,
+    first?.uid || first?.id || "",
+    Number(first?.ms ?? -1),
+    last?.uid || last?.id || "",
+    Number(last?.ms ?? -1)
+  ].join("|");
+}
+
+function recordCommittedSessionMeta(sessions, { migratedLegacy = hasMigratedLegacyKey } = {}) {
+  const nextMeta = new Map();
+  const nextOrder = [];
+  for (const s of (Array.isArray(sessions) ? sessions : [])) {
+    if (!s || !s.id) continue;
+    nextOrder.push(s.id);
+    nextMeta.set(s.id, sessionPersistSignature(s));
+  }
+  lastPersistedSessionMeta = nextMeta;
+  lastPersistedOrder = nextOrder;
+  hasMigratedLegacyKey = Boolean(migratedLegacy);
+}
 
 function flushPendingIdbWrite() {
   if (activeIdbWrite || !pendingIdbSnapshot) return;
@@ -228,12 +304,55 @@ function flushPendingIdbWrite() {
   pendingIdbSnapshot = null;
   pendingIdbResolvers = [];
 
-  activeIdbWrite = idbSet(SESSIONS_STORAGE_KEY, snapshot)
+  const puts = [];
+  const deletes = [];
+  const nextOrder = [];
+  const nextMeta = new Map();
+  const curIds = new Set();
+
+  for (const entry of snapshot) {
+    if (!entry || !entry.id) continue;
+    curIds.add(entry.id);
+    nextOrder.push(entry.id);
+    nextMeta.set(entry.id, entry.sig);
+    if (lastPersistedSessionMeta.get(entry.id) !== entry.sig) {
+      puts.push([sessionRecordKey(entry.id), entry.data || cloneForIdb(entry.raw)]);
+    }
+  }
+
+  for (const prevId of lastPersistedSessionMeta.keys()) {
+    if (!curIds.has(prevId)) {
+      deletes.push(sessionRecordKey(prevId));
+    }
+  }
+
+  if (!hasMigratedLegacyKey) {
+    deletes.push(SESSIONS_STORAGE_KEY);
+  }
+
+  const orderChanged =
+    !lastPersistedOrder ||
+    lastPersistedOrder.length !== nextOrder.length ||
+    nextOrder.some((id, i) => id !== lastPersistedOrder[i]);
+
+  if (puts.length === 0 && deletes.length === 0 && !orderChanged) {
+    for (const resolve of resolvers) resolve(true);
+    return;
+  }
+
+  puts.push([SESSIONS_INDEX_KEY, { version: 2, order: nextOrder, updatedAt: Date.now() }]);
+
+  activeIdbWrite = idbBatchWrite(puts, deletes)
     .then(
       ok => Boolean(ok),
       () => false
     )
     .then(ok => {
+      if (ok) {
+        lastPersistedSessionMeta = nextMeta;
+        lastPersistedOrder = nextOrder;
+        hasMigratedLegacyKey = true;
+      }
       for (const resolve of resolvers) {
         resolve(ok);
       }
@@ -250,13 +369,61 @@ export function saveSessionsToIdb(sessions) {
     return Promise.resolve(saveSessions(sessions));
   }
   const list = Array.isArray(sessions) ? sessions : [];
-  pendingIdbSnapshot = typeof structuredClone === "function"
-    ? structuredClone(list)
-    : JSON.parse(JSON.stringify(list));
+  pendingIdbSnapshot = list
+    .filter(s => s && s.id)
+    .map(s => {
+      const sig = sessionPersistSignature(s);
+      const isDirty = lastPersistedSessionMeta.get(s.id) !== sig;
+      return {
+        id: s.id,
+        sig,
+        data: isDirty ? cloneForIdb(s) : null,
+        raw: s
+      };
+    });
   return new Promise(resolve => {
     pendingIdbResolvers.push(resolve);
     flushPendingIdbWrite();
   });
+}
+
+async function readIdbSessionsV2OrLegacy() {
+  const idxRes = await idbGetResult(SESSIONS_INDEX_KEY);
+  if (!idxRes.ok) {
+    return { ok: false, sessions: null, isV2: false };
+  }
+  const idxVal = idxRes.value;
+  if (idxVal && idxVal.version === 2 && Array.isArray(idxVal.order)) {
+    const order = idxVal.order.filter(Boolean);
+    const manyRes = await idbGetMany(order.map(sessionRecordKey));
+    if (!manyRes.ok) {
+      return { ok: false, sessions: null, isV2: true };
+    }
+    const rawList = [];
+    for (const id of order) {
+      const rec = manyRes.values.get(sessionRecordKey(id));
+      if (rec && typeof rec === "object") {
+        rawList.push(normalizeSession(rec));
+      }
+    }
+    recordCommittedSessionMeta(rawList, { migratedLegacy: true });
+    return {
+      ok: true,
+      sessions: rawList.length > 0 ? rawList : null,
+      isV2: true
+    };
+  }
+
+  const legacyRes = await idbGetResult(SESSIONS_STORAGE_KEY);
+  if (!legacyRes.ok) {
+    return { ok: false, sessions: null, isV2: false };
+  }
+  const legacyRaw = legacyRes.value;
+  return {
+    ok: true,
+    sessions: Array.isArray(legacyRaw) && legacyRaw.length > 0 ? legacyRaw.map(normalizeSession) : null,
+    isV2: false
+  };
 }
 
 /**
@@ -266,15 +433,8 @@ export async function loadSessionsFromIdbOnly() {
   if (!isIndexedDbAvailable()) {
     return { ok: true, sessions: loadSessions() };
   }
-  const idbRes = await idbGetResult(SESSIONS_STORAGE_KEY);
-  if (!idbRes.ok) {
-    return { ok: false, sessions: null };
-  }
-  const idbRaw = idbRes.value;
-  return {
-    ok: true,
-    sessions: Array.isArray(idbRaw) && idbRaw.length > 0 ? idbRaw.map(normalizeSession) : null
-  };
+  const res = await readIdbSessionsV2OrLegacy();
+  return { ok: res.ok, sessions: res.sessions };
 }
 
 function readLegacyLocalStorageSessions() {
@@ -317,12 +477,11 @@ export async function loadAndMigrateSessionsFromIdb() {
     return { migrated: false, sessions: null, backend: "localStorage" };
   }
 
-  const idbRead = await idbGetResult(SESSIONS_STORAGE_KEY);
+  const idbRead = await readIdbSessionsV2OrLegacy();
   if (!idbRead.ok) {
     return { migrated: false, sessions: null, backend: "indexeddb", readError: true };
   }
-  const idbRaw = idbRead.value;
-  const idbSessions = Array.isArray(idbRaw) && idbRaw.length > 0 ? idbRaw.map(normalizeSession) : null;
+  const idbSessions = idbRead.sessions;
   const { hasAnyKey, sessions: lsSessions } = readLegacyLocalStorageSessions();
 
   if (idbSessions && lsSessions && lsSessions.length > 0) {
