@@ -300,7 +300,10 @@ statsCtrl = createStatsPanelController({
 
 solveReplayViewer = createLazyViewProxy({
   load: async () => {
-    const { solveReplayViewer: realViewer } = await import('./replayView.js');
+    const [{ solveReplayViewer: realViewer }] = await Promise.all([
+      import('./replayView.js'),
+      import('./styles/features/replay.css')
+    ]);
     realViewer.init({}, (scr) => solvePanelView.reattemptScramble(scr), modalManager, {
       getSimSpeed: () => appStore.state.simSpeed ?? 1,
       onSetSimSpeed: (spd) => appStore.setSimSpeed(spd),
@@ -314,7 +317,10 @@ solveReplayViewer = createLazyViewProxy({
 
 simulatorCtrl = createLazyViewProxy({
   load: async () => {
-    const { createSimulatorController } = await import('./features/simulator/simulatorController.js');
+    const [{ createSimulatorController }] = await Promise.all([
+      import('./features/simulator/simulatorController.js'),
+      import('./styles/features/simulate.css')
+    ]);
     return createSimulatorController({
       appStore,
       cubeStage,
@@ -336,7 +342,10 @@ simulatorCtrl = createLazyViewProxy({
 
 quickSimModal = createLazyViewProxy({
   load: async () => {
-    const { createQuickSimModal } = await import('./features/modals/quickSimModal.js');
+    const [{ createQuickSimModal }] = await Promise.all([
+      import('./features/modals/quickSimModal.js'),
+      import('./styles/features/quickSim.css')
+    ]);
     return createQuickSimModal({ modalManager, appStore });
   },
   passiveMethods: ["syncPlaybackSpeed", "close"],
@@ -358,7 +367,10 @@ sessionModal = createSessionModalController({
 });
 solveDetailModal = createLazyViewProxy({
   load: async () => {
-    const { createSolveDetailModal } = await import('./features/modals/solveDetailModal.js');
+    const [{ createSolveDetailModal }] = await Promise.all([
+      import('./features/modals/solveDetailModal.js'),
+      import('./styles/features/replay.css')
+    ]);
     return createSolveDetailModal({
       appStore,
       modalManager,
@@ -374,14 +386,20 @@ solveDetailModal = createLazyViewProxy({
 });
 shortcutsModal = createLazyViewProxy({
   load: async () => {
-    const { createShortcutsModalController } = await import('./features/modals/shortcutsModal.js');
+    const [{ createShortcutsModalController }] = await Promise.all([
+      import('./features/modals/shortcutsModal.js'),
+      import('./styles/features/settings.css')
+    ]);
     return createShortcutsModalController({ appStore, modalManager });
   },
   passiveMethods: ["close"]
 });
 settingsModal = createLazyViewProxy({
   load: async () => {
-    const { createSettingsModalController } = await import('./features/modals/settingsModal.js');
+    const [{ createSettingsModalController }] = await Promise.all([
+      import('./features/modals/settingsModal.js'),
+      import('./styles/features/settings.css')
+    ]);
     return createSettingsModalController({
       appStore,
       modalManager,
@@ -411,7 +429,10 @@ if (typeof document !== "undefined") {
 
 onboardingWizard = createLazyViewProxy({
   load: async () => {
-    const { createOnboardingWizard } = await import('./features/onboarding/onboardingWizard.js');
+    const [{ createOnboardingWizard }] = await Promise.all([
+      import('./features/onboarding/onboardingWizard.js'),
+      import('./styles/features/onboarding.css')
+    ]);
     return createOnboardingWizard({
       appStore,
       modalManager,
@@ -452,7 +473,11 @@ document.getElementById("aboutModalDismissBtn")?.addEventListener("click", () =>
 
 studyView = createLazyViewProxy({
   load: async () => {
-    const { StudyView } = await import('./studyView.js');
+    const [{ StudyView }] = await Promise.all([
+      import('./studyView.js'),
+      import('./styles/features/firstLayerExplorer.css'),
+      import('./styles/features/simulate.css')
+    ]);
     return new StudyView({
       container: document.getElementById("studyViewContainer"),
       getSelectedCaseIds: () => appStore.state.selectedCases,
@@ -489,7 +514,10 @@ studyView = createLazyViewProxy({
 
 notationView = createLazyViewProxy({
   load: async () => {
-    const { createNotationTutorialView } = await import('./features/study/notationTutorialView.js');
+    const [{ createNotationTutorialView }] = await Promise.all([
+      import('./features/study/notationTutorialView.js'),
+      import('./styles/features/firstLayerExplorer.css')
+    ]);
     return createNotationTutorialView({
       container: document.getElementById("notationViewContainer"),
       getSimSpeed: () => appStore.state.simSpeed ?? 1,

@@ -297,6 +297,40 @@ export function recommendTrainingPlan({ puzzle = "222", level = "beginner", goal
   };
 }
 
+const ONBOARDING_MODAL_HTML = `
+<div id="onboardingModal" class="solve-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="onboardingModalTitle" hidden>
+  <div class="solve-modal-card onboarding-modal-card">
+    <div class="solve-modal-header">
+      <h3 id="onboardingModalTitle" class="solve-modal-title">🧭 Quick Setup Guide</h3>
+      <button type="button" id="onboardingCloseBtn" class="solve-modal-close" aria-label="Close setup wizard">&times;</button>
+    </div>
+    <div class="solve-modal-body" id="onboardingBody">
+      <!-- Populated dynamically by onboardingWizard.js -->
+    </div>
+    <div class="solve-modal-actions">
+      <div class="onboarding-actions">
+        <button type="button" id="onboardingBackBtn" class="btn btn-small" hidden>&larr; Back</button>
+        <div class="onboarding-actions-right">
+          <button type="button" id="onboardingSkipBtn" class="btn btn-small">Skip for now</button>
+          <button type="button" id="onboardingNextBtn" class="btn btn-primary btn-small">Next &rarr;</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+`;
+
+export function ensureOnboardingModalDom(doc = typeof document !== "undefined" ? document : null) {
+  if (!doc || !doc.body || typeof doc.createElement !== "function") return null;
+  const existing = doc.getElementById?.("onboardingModal");
+  if (existing) return existing;
+  const wrap = doc.createElement("div");
+  wrap.innerHTML = ONBOARDING_MODAL_HTML.trim();
+  const node = wrap.firstElementChild;
+  if (node) doc.body.appendChild(node);
+  return node || null;
+}
+
 /**
  * Interactive 3-step setup modal controller.
  */
@@ -310,7 +344,7 @@ export function createOnboardingWizard({
   getSolvePanelView = () => null,
   getStatsCtrl = () => null
 } = {}) {
-  const modal = typeof document !== "undefined" ? document.getElementById("onboardingModal") : null;
+  const modal = ensureOnboardingModalDom() || (typeof document !== "undefined" ? document.getElementById("onboardingModal") : null);
   const bodyEl = typeof document !== "undefined" ? document.getElementById("onboardingBody") : null;
   const closeBtn = typeof document !== "undefined" ? document.getElementById("onboardingCloseBtn") : null;
   const backBtn = typeof document !== "undefined" ? document.getElementById("onboardingBackBtn") : null;

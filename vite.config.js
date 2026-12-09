@@ -130,17 +130,23 @@ export default defineConfig({
           '**/customLabelModal-*.js',
           '**/solverWorker-*.js',
           '**/crossSolver-*.js',
-          '**/layerSolver-*.js'
+          '**/layerSolver-*.js',
+          '**/firstLayerExplorer-*.css',
+          '**/settings-*.css',
+          '**/simulate-*.css',
+          '**/replay-*.css',
+          '**/quickSim-*.css',
+          '**/onboarding-*.css'
         ],
         navigateFallbackDenylist: [/^\/privacy/, /^\/terms/],
         runtimeCaching: [
           {
-            urlPattern: /\/assets\/.*\.js$/,
+            urlPattern: /\/assets\/.*\.(?:js|css)$/,
             handler: 'CacheFirst',
             options: {
-              cacheName: 'cubing-lazy-js',
+              cacheName: 'cubing-lazy-assets',
               expiration: {
-                maxEntries: 64,
+                maxEntries: 80,
                 maxAgeSeconds: 60 * 60 * 24 * 30
               }
             }

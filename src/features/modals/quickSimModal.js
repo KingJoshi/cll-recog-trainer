@@ -17,8 +17,86 @@ function capitalize(str) {
   return String(str).charAt(0).toUpperCase() + String(str).slice(1);
 }
 
+const QUICK_SIM_MODAL_HTML = `
+<div id="quickSimModal" class="solve-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="quickSimTitle" hidden>
+  <div class="solve-modal-card quick-sim-card">
+    <div class="solve-modal-header quick-sim-header">
+      <div class="quick-sim-title-block">
+        <h3 id="quickSimTitle" class="solve-modal-title">3D Solution Simulator</h3>
+        <div id="quickSimBadges" class="quick-sim-badges"></div>
+      </div>
+      <button type="button" id="quickSimCloseBtn" class="solve-modal-close" aria-label="Close simulator popup">&times;</button>
+    </div>
+
+    <div id="quickSimSwitcher" class="quick-sim-switcher" hidden>
+      <div class="quick-sim-switcher-top">
+        <button type="button" id="quickSimPrevSolBtn" class="btn btn-xs" title="Previous solution ([)">&larr; Prev Solution</button>
+        <span id="quickSimSolCounter" class="quick-sim-sol-counter">1 / 1</span>
+        <button type="button" id="quickSimNextSolBtn" class="btn btn-xs" title="Next solution (])">Next Solution &rarr;</button>
+      </div>
+      <div id="quickSimSolPills" class="quick-sim-sol-pills" role="group" aria-label="Available solutions"></div>
+    </div>
+
+    <div class="solve-modal-body quick-sim-body">
+      <div class="quick-sim-visual-col">
+        <div id="quickSim3dWrap" class="quick-sim-3d-wrap"></div>
+        <div class="quick-sim-visual-foot">
+          <button type="button" id="quickSimResetCamBtn" class="btn btn-xs" data-tooltip="Reset 3D camera orientation" aria-label="Reset 3D camera orientation"><span class="ctrl-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.8 7.5A4.9 4.9 0 1 0 11.4 11.4"/><polyline points="13.5,4.2 12.9,7.7 9.5,6.8"/></svg></span><span>Reset 3D Angle</span></button>
+          <span id="quickSimStepCounter" class="quick-sim-step-counter">Ready</span>
+        </div>
+      </div>
+
+      <div class="quick-sim-controls-col">
+        <div class="quick-sim-transport">
+          <button type="button" id="quickSimBtnScrambleStart" class="btn btn-xs" data-tooltip="Jump to before scramble">Scramble Start</button>
+          <button type="button" id="quickSimBtnStart" class="btn btn-ctrl" data-tooltip="Reset to solution start (Home)" aria-label="Reset to solution start"><span class="ctrl-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16" fill="currentColor"><rect x="2" y="3.2" width="1.6" height="9.6" rx="0.5"/><polygon points="8.6,3.4 4.1,8 8.6,12.6"/><polygon points="13.8,3.4 9.3,8 13.8,12.6"/></svg></span></button>
+          <button type="button" id="quickSimBtnPrev" class="btn btn-ctrl" data-tooltip="Previous move (Left Arrow)" aria-label="Previous move"><span class="ctrl-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16" fill="currentColor"><polygon points="9.8,3.2 4,8 9.8,12.8"/><rect x="10.8" y="3.2" width="1.8" height="9.6" rx="0.5"/></svg></span></button>
+          <button type="button" id="quickSimBtnPlay" class="btn btn-primary btn-play" data-tooltip="Play / Pause (Space)">
+            <span id="quickSimPlayIcon" class="ctrl-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16" fill="currentColor"><polygon points="4.5,2.8 13.2,8 4.5,13.2"/></svg></span>
+            <span id="quickSimPlayText">Play</span>
+          </button>
+          <button type="button" id="quickSimBtnNext" class="btn btn-ctrl" data-tooltip="Next move (Right Arrow)" aria-label="Next move"><span class="ctrl-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16" fill="currentColor"><rect x="3.4" y="3.2" width="1.8" height="9.6" rx="0.5"/><polygon points="6.4,3.2 12.2,8 6.4,12.8"/></svg></span></button>
+          <button type="button" id="quickSimBtnEnd" class="btn btn-ctrl" data-tooltip="Jump to solved end (End)" aria-label="Jump to solved end"><span class="ctrl-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16" fill="currentColor"><polygon points="2.2,3.4 6.7,8 2.2,12.6"/><polygon points="7.4,3.4 11.9,8 7.4,12.6"/><rect x="12.4" y="3.2" width="1.6" height="9.6" rx="0.5"/></svg></span></button>
+        </div>
+
+        <div class="quick-sim-speed-row" role="group" aria-label="Simulation speed">
+          <span class="quick-sim-speed-label">Speed:</span>
+          <button type="button" class="quick-sim-speed-btn" data-speed="0.25">0.25x</button>
+          <button type="button" class="quick-sim-speed-btn" data-speed="0.5">0.5x</button>
+          <button type="button" class="quick-sim-speed-btn active" data-speed="1">1x</button>
+          <button type="button" class="quick-sim-speed-btn" data-speed="1.5">1.5x</button>
+          <button type="button" class="quick-sim-speed-btn" data-speed="2">2x</button>
+        </div>
+
+        <p id="quickSimNote" class="quick-sim-note" hidden></p>
+
+        <div id="quickSimMoveList" class="quick-sim-timeline" aria-label="Solution move sequence"></div>
+        <p class="kbd-hint" style="margin:0;">Space play/pause &bull; &larr;/&rarr; step &bull; [ / ] switch solution</p>
+      </div>
+    </div>
+
+    <div class="solve-modal-actions">
+      <button type="button" id="quickSimCopyBtn" class="btn btn-small">Copy Solution</button>
+      <button type="button" id="quickSimFullSimBtn" class="btn btn-small" data-tooltip="Load this solution into the dedicated Simulate workspace"><svg class="ui-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.8 3.2H3.6A1.2 1.2 0 0 0 2.4 4.4v8a1.2 1.2 0 0 0 1.2 1.2h8a1.2 1.2 0 0 0 1.2-1.2V9.2"/><polyline points="9.6,2.4 13.6,2.4 13.6,6.4"/><line x1="8" y1="8" x2="13.4" y2="2.6"/></svg><span>Open in Full Simulator</span></button>
+      <button type="button" id="quickSimDismissBtn" class="btn btn-primary btn-small">Close</button>
+    </div>
+  </div>
+</div>
+`;
+
+export function ensureQuickSimModalDom(doc = typeof document !== "undefined" ? document : null) {
+  if (!doc || !doc.body || typeof doc.createElement !== "function") return null;
+  const existing = doc.getElementById?.("quickSimModal");
+  if (existing) return existing;
+  const wrap = doc.createElement("div");
+  wrap.innerHTML = QUICK_SIM_MODAL_HTML.trim();
+  const node = wrap.firstElementChild;
+  if (node) doc.body.appendChild(node);
+  return node || null;
+}
+
 export function createQuickSimModal({ modalManager, appStore } = {}) {
-  const modal = typeof document !== "undefined" ? document.getElementById("quickSimModal") : null;
+  const modal = ensureQuickSimModalDom() || (typeof document !== "undefined" ? document.getElementById("quickSimModal") : null);
   const titleEl = typeof document !== "undefined" ? document.getElementById("quickSimTitle") : null;
   const badgesEl = typeof document !== "undefined" ? document.getElementById("quickSimBadges") : null;
   const closeBtn = typeof document !== "undefined" ? document.getElementById("quickSimCloseBtn") : null;

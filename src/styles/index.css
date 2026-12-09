@@ -18,13 +18,7 @@
 @import './features/solve.css';
 @import './features/study.css';
 @import './features/practice.css';
-@import './features/simulate.css';
 @import './features/stats.css';
 @import './features/bluetooth.css';
-@import './features/replay.css';
-@import './features/quickSim.css';
-@import './features/firstLayerExplorer.css';
-@import './features/settings.css';
 @import './features/cloudSync.css';
-@import './features/onboarding.css';
 @import './utilities.css';
