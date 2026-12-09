@@ -152,7 +152,8 @@ export class GoogleDriveSyncService {
     nowFn = () => Date.now(),
     autoAttachBrowserListeners = true,
     tokenTimeoutMs = 120000,
-    useShardedSync = true
+    useShardedSync = true,
+    deltaConfig = null
   } = {}) {
     this.appStore = appStore;
     this.fetchImpl = fetchImpl;
@@ -162,6 +163,7 @@ export class GoogleDriveSyncService {
     this.nowFn = nowFn;
     this.tokenTimeoutMs = Number(tokenTimeoutMs) > 0 ? Number(tokenTimeoutMs) : 120000;
     this.useShardedSync = useShardedSync !== false;
+    this.deltaConfig = deltaConfig;
 
     this.listeners = new Set();
     this.meta = loadSyncMeta();
@@ -721,7 +723,8 @@ export class GoogleDriveSyncService {
         applyMergedPayload: applyMergedSyncPayload,
         onDataHydrated: this.onDataHydrated,
         countTotalSolves,
-        isStaleSession
+        isStaleSession,
+        deltaConfig: this.deltaConfig
       });
       if (shardedRes?.aborted || isStaleSession()) return { aborted: true };
 

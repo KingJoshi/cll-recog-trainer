@@ -294,7 +294,8 @@ export function diffManifestShards(prevManifest, {
   const dirtySessionIds = [];
   for (const [sessionId, nextSha] of Object.entries(sessionHashes)) {
     const prevEntry = prevSessions[sessionId];
-    if (!prevEntry || !prevEntry.fileId || prevEntry.sha256 !== nextSha) {
+    const prevEffectiveSha = prevEntry?.effectiveSha256 || prevEntry?.sha256 || "";
+    if (!prevEntry || !prevEntry.fileId || prevEffectiveSha !== nextSha) {
       dirtySessionIds.push(sessionId);
     }
   }

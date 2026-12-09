@@ -13,6 +13,11 @@ import {
   reassembleShardsToPayload,
   diffManifestShards
 } from './syncShards.js';
+import {
+  computeSessionDelta,
+  applySessionDeltas,
+  shouldUseDeltaChunk
+} from './syncDeltaLog.js';
 
 export const DRIVE_FILES_URL = "https://www.googleapis.com/drive/v3/files";
 export const DRIVE_UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files";
@@ -22,6 +27,7 @@ export const DRIVE_MANIFEST_BACKUP_FILENAME = "cubing-sync-manifest.prev.json";
 export const DRIVE_SETTINGS_SHARD_PREFIX = "cubing-sync-settings";
 export const DRIVE_STATS_SHARD_PREFIX = "cubing-sync-stats";
 export const DRIVE_SESSION_SHARD_PREFIX = "cubing-sync-session-";
+export const DRIVE_DELTA_SHARD_PREFIX = "cubing-sync-delta-";
 
 function buildBinaryMultipartBody(metadata, dataBytes, dataMimeType) {
   const boundary = `sync_${Math.random().toString(36).slice(2)}_${Date.now()}`;
@@ -258,9 +264,40 @@ export async function loadRemoteShardedState(driveFetch, accessToken) {
     if (res.corrupted) {
       corruptedShards.push({ kind: "session", sessionId, recoveredFromBackup: res.recoveredFromBackup });
     }
-    if (res.ok && res.data && typeof res.data === "object") {
-      sessionShards[sessionId] = res.data;
+    if (!res.ok || !res.data || typeof res.data !== "object") {
+      return;
     }
+
+    let materialized = res.data;
+    const deltasList = Array.isArray(entry.deltas) ? entry.deltas : [];
+    if (deltasList.length > 0 && !res.recoveredFromBackup) {
+      const deltaResults = await runBounded(deltasList, 4, async (deltaEntry) => {
+        if (!deltaEntry?.fileId) return { ok: false, corrupted: true, fileId: "" };
+        try {
+          const raw = await downloadDriveBinary(driveFetch, deltaEntry.fileId, accessToken);
+          const parsed = await gunzipJson(raw);
+          const delta = await unwrapVerifiedEnvelope(parsed, "session-delta", deltaEntry.sha256 || null);
+          return { ok: true, delta };
+        } catch {
+          return { ok: false, corrupted: true, fileId: deltaEntry.fileId };
+        }
+      });
+
+      const validDeltas = [];
+      for (const dr of deltaResults) {
+        if (dr.ok && dr.delta) {
+          validDeltas.push(dr.delta);
+        } else if (dr.corrupted) {
+          corruptedShards.push({ kind: "session-delta", sessionId, fileId: dr.fileId });
+        }
+      }
+
+      if (validDeltas.length > 0) {
+        materialized = applySessionDeltas(res.data, validDeltas) || res.data;
+      }
+    }
+
+    sessionShards[sessionId] = materialized;
   });
 
   const payload = reassembleShardsToPayload({
@@ -277,6 +314,7 @@ export async function loadRemoteShardedState(driveFetch, accessToken) {
     backupManifestFile,
     legacyFile,
     payload,
+    remoteSessionShards: sessionShards,
     recoveredFromBackup,
     corruptedShards,
     files
@@ -337,11 +375,13 @@ async function writeManifestFile(driveFetch, existingFile, defaultName, envelope
 export async function commitShardedState(driveFetch, {
   mergedPayload,
   prevManifest = null,
+  prevRemoteSessions = {},
   manifestFile = null,
   backupManifestFile = null,
   accessToken,
   nowMs = Date.now(),
-  unload = false
+  unload = false,
+  deltaConfig = null
 }) {
   const { settingsShard, statsShard, sessionShards } = splitPayloadIntoShards(mergedPayload);
 
@@ -373,7 +413,7 @@ export async function commitShardedState(driveFetch, {
     return {
       manifest: prevManifest,
       manifestFileId: manifestFile.id,
-      uploadedShards: { settings: false, stats: false, sessions: [] },
+      uploadedShards: { settings: false, stats: false, sessions: [], deltas: [] },
       skippedSessions: Object.keys(sessionHashes)
     };
   }
@@ -427,6 +467,7 @@ export async function commitShardedState(driveFetch, {
 
   const nextSessions = {};
   const uploadedSessionIds = [];
+  const uploadedDeltaSessionIds = [];
   const skippedSessions = [];
 
   for (const [sessionId, item] of sessionDataMap.entries()) {
@@ -441,7 +482,47 @@ export async function commitShardedState(driveFetch, {
     await runBounded(diff.dirtySessionIds, 4, async (sessionId) => {
       const item = sessionDataMap.get(sessionId);
       const prevEntry = prevManifest?.sessions?.[sessionId];
+      const prevRemoteSess = prevRemoteSessions?.[sessionId] || null;
       const safeKey = sanitizeSessionFileKey(sessionId);
+      const delta = prevRemoteSess ? computeSessionDelta(prevRemoteSess, item.sess, nowMs) : null;
+
+      if (delta && shouldUseDeltaChunk({
+        prevSession: prevRemoteSess,
+        nextSession: item.sess,
+        prevManifestEntry: prevEntry,
+        delta,
+        config: deltaConfig
+      })) {
+        const existingDeltas = Array.isArray(prevEntry.deltas) ? prevEntry.deltas : [];
+        const deltaSeq = existingDeltas.length + 1;
+        const deltaWrapped = await wrapVerifiedEnvelope("session-delta", delta, nowMs);
+        const encodedDelta = await gzipJson(deltaWrapped.envelope);
+        const createdDelta = await createDriveBinaryFile(driveFetch, {
+          name: makeShardFilename(DRIVE_DELTA_SHARD_PREFIX, `${safeKey}-${stamp}-${deltaSeq}`, encodedDelta.compressed),
+          mimeType: encodedDelta.mimeType,
+          bytes: encodedDelta.bytes
+        }, accessToken);
+
+        nextSessions[sessionId] = {
+          ...prevEntry,
+          effectiveSha256: item.sha256,
+          solveCount: Array.isArray(item.sess?.solves) ? item.sess.solves.length : 0,
+          updatedAt: Number(item.sess?.updatedAt || nowMs),
+          deltas: [
+            ...existingDeltas,
+            {
+              fileId: createdDelta?.id || "",
+              sha256: deltaWrapped.sha256,
+              opCount: delta.opCount,
+              createdAt: nowMs
+            }
+          ]
+        };
+        uploadedDeltaSessionIds.push(sessionId);
+        return;
+      }
+
+      // Full immutable base snapshot (new/small session or compaction threshold reached)
       const encoded = await gzipJson(item.envelope);
       const created = await createDriveBinaryFile(driveFetch, {
         name: makeShardFilename(DRIVE_SESSION_SHARD_PREFIX, `${safeKey}-${stamp}`, encoded.compressed),
@@ -451,9 +532,15 @@ export async function commitShardedState(driveFetch, {
       if (prevEntry?.prevFileId) {
         cleanupFileIds.add(prevEntry.prevFileId);
       }
+      if (Array.isArray(prevEntry?.deltas)) {
+        for (const oldDelta of prevEntry.deltas) {
+          if (oldDelta?.fileId) cleanupFileIds.add(oldDelta.fileId);
+        }
+      }
       nextSessions[sessionId] = {
         fileId: created?.id || "",
         sha256: item.sha256,
+        effectiveSha256: item.sha256,
         prevFileId: prevEntry?.fileId || "",
         prevSha256: prevEntry?.sha256 || "",
         solveCount: Array.isArray(item.sess?.solves) ? item.sess.solves.length : 0,
@@ -468,6 +555,11 @@ export async function commitShardedState(driveFetch, {
     const oldEntry = prevManifest?.sessions?.[removedId];
     if (oldEntry?.fileId) cleanupFileIds.add(oldEntry.fileId);
     if (oldEntry?.prevFileId) cleanupFileIds.add(oldEntry.prevFileId);
+    if (Array.isArray(oldEntry?.deltas)) {
+      for (const oldDelta of oldEntry.deltas) {
+        if (oldDelta?.fileId) cleanupFileIds.add(oldDelta.fileId);
+      }
+    }
   }
 
   const nextManifest = {
@@ -514,6 +606,11 @@ export async function commitShardedState(driveFetch, {
   for (const sessEntry of Object.values(nextSessions)) {
     if (sessEntry?.fileId) liveIds.add(sessEntry.fileId);
     if (sessEntry?.prevFileId) liveIds.add(sessEntry.prevFileId);
+    if (Array.isArray(sessEntry?.deltas)) {
+      for (const d of sessEntry.deltas) {
+        if (d?.fileId) liveIds.add(d.fileId);
+      }
+    }
   }
 
   const toDelete = [...cleanupFileIds].filter(id => id && !liveIds.has(id));
@@ -527,7 +624,8 @@ export async function commitShardedState(driveFetch, {
     uploadedShards: {
       settings: diff.settingsDirty,
       stats: diff.statsDirty,
-      sessions: uploadedSessionIds
+      sessions: uploadedSessionIds,
+      deltas: uploadedDeltaSessionIds
     },
     skippedSessions
   };
@@ -546,7 +644,8 @@ export async function performShardedDriveSync({
   applyMergedPayload,
   onDataHydrated,
   countTotalSolves,
-  isStaleSession
+  isStaleSession,
+  deltaConfig = null
 }) {
   let remoteState = await loadRemoteShardedState(driveFetch, accessToken);
   if (isStaleSession()) return { aborted: true };
@@ -607,11 +706,13 @@ export async function performShardedDriveSync({
         const commitRes = await commitShardedState(driveFetch, {
           mergedPayload: merged,
           prevManifest: remoteState.manifest,
+          prevRemoteSessions: remoteState.remoteSessionShards || {},
           manifestFile: remoteState.manifestFile,
           backupManifestFile: remoteState.backupManifestFile,
           accessToken,
           nowMs: nowFn(),
-          unload: isUnload
+          unload: isUnload,
+          deltaConfig
         });
         fileId = commitRes.manifestFileId || fileId;
       }
