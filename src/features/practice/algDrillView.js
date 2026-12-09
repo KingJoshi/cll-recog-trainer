@@ -505,8 +505,8 @@ export class AlgDrillView {
         const tps = Number((moveCount / (durationMs / 1000)).toFixed(2));
         this._recordCompletedRep({ ms: durationMs, moves: moveCount, tps, mistakes: this.mistakesInRep });
       } else {
-        this.render();
-        if (this.execStartedAt != null) this._startLiveTimer();
+        this._updateTeleprompterOnly();
+        if (this.execStartedAt != null && !this._timerInterval) this._startLiveTimer();
       }
       return true;
     }
@@ -514,8 +514,21 @@ export class AlgDrillView {
     return false;
   }
 
+  _updateTeleprompterOnly() {
+    const tpEl = this.container?.querySelector?.(".alg-drill-teleprompter");
+    if (!tpEl) {
+      this.render();
+      return;
+    }
+    tpEl.innerHTML = this._renderTeleprompterTokens();
+    const timerBox = this.container?.querySelector?.(".alg-drill-timer");
+    if (timerBox && this.phase === "alg" && this.execStartedAt != null) {
+      timerBox.classList.add("is-running");
+    }
+  }
+
   completeManualRep(manualMs = null) {
-    if (!this.currentCase) return;
+    if (!this.currentCase || this.phase === "done" || this.phase === "setup") return;
     if (this.phase === "idle" || (this.phase === "alg" && this.execStartedAt == null)) {
       this.execStartedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
       this.phase = "alg";
@@ -534,6 +547,11 @@ export class AlgDrillView {
 
   _recordCompletedRep({ ms, moves, tps, mistakes = 0 }) {
     this._stopLiveTimer();
+    this.execStartedAt = null;
+    if (this._advanceTimer) {
+      clearTimeout(this._advanceTimer);
+      this._advanceTimer = null;
+    }
     const rep = {
       caseId: this.currentCase.id,
       shortName: this.currentCase.shortName || this.currentCase.id,

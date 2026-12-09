@@ -293,6 +293,7 @@ export class StackmatTimerManager extends EventTarget {
     this._gainNode = null;
     this._manualDisconnecting = false;
     this._connectPromise = null;
+    this._connectGen = 0;
   }
 
   _getNav() {
@@ -362,6 +363,7 @@ export class StackmatTimerManager extends EventTarget {
     }
 
     const nav = this._getNav();
+    const connectGen = ++this._connectGen;
     this.status = "connecting";
     this._emitStatusChange();
 
@@ -377,14 +379,28 @@ export class StackmatTimerManager extends EventTarget {
           audioConstraints.deviceId = { exact: deviceId };
         }
         const stream = await nav.mediaDevices.getUserMedia({ audio: audioConstraints });
+        if (connectGen !== this._connectGen || this.status !== "connecting") {
+          try { stream.getTracks?.().forEach(t => t.stop?.()); } catch {}
+          return this.getStatus();
+        }
         this._stream = stream;
 
         const Ctx = this._audioContextFactory ||
           (typeof window !== "undefined" ? (window.AudioContext || window.webkitAudioContext) : globalThis.AudioContext);
         const audioCtx = typeof Ctx === "function" && Ctx.prototype ? new Ctx() : await Ctx();
+        if (connectGen !== this._connectGen || this.status !== "connecting") {
+          try { stream.getTracks?.().forEach(t => t.stop?.()); } catch {}
+          try { if (typeof audioCtx?.close === "function") Promise.resolve(audioCtx.close()).catch(() => {}); } catch {}
+          this._stream = null;
+          return this.getStatus();
+        }
         this._audioCtx = audioCtx;
         if (typeof audioCtx.resume === "function" && audioCtx.state === "suspended") {
           await audioCtx.resume();
+          if (connectGen !== this._connectGen || this.status !== "connecting") {
+            this._cleanupAudio();
+            return this.getStatus();
+          }
         }
 
         const track = stream.getAudioTracks?.()[0] || null;
@@ -505,7 +521,7 @@ export class StackmatTimerManager extends EventTarget {
     } catch {}
     try {
       if (this._audioCtx && typeof this._audioCtx.close === "function" && this._audioCtx.state !== "closed") {
-        void this._audioCtx.close();
+        Promise.resolve(this._audioCtx.close()).catch(() => {});
       }
     } catch {}
     this._sourceNode = null;
@@ -528,6 +544,7 @@ export class StackmatTimerManager extends EventTarget {
   }
 
   disconnect({ manual = true } = {}) {
+    this._connectGen += 1;
     if (this.status === "disconnected") return;
     this._manualDisconnecting = Boolean(manual);
     try {

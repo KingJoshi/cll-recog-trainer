@@ -784,6 +784,9 @@ export function createSmartCubeController({
   });
   smartCube.addEventListener("disconnected", (e) => {
     cancel3DCubeUpdateRaf();
+    clearScrambleCorrectionDelay();
+    smartCubeStage = "scrambling";
+    needsResetReason = null;
     gyroTracker.reset();
     latestGyroQuat = null;
     const { reason, deviceName, isVirtual } = e.detail || {};
@@ -828,7 +831,7 @@ export function createSmartCubeController({
       return;
     }
 
-    if (btMoveChipsList) {
+    if (btMoveChipsList && !btMoveChipsList.closest?.("[hidden]")) {
       btMoveChipsList.querySelector(".bt-empty-hint")?.remove();
       const chip = document.createElement("span");
       chip.className = "bt-stream-chip";

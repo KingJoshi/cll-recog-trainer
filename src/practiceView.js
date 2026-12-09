@@ -964,11 +964,13 @@ export class PracticeView {
     const aufToggle = this.container.querySelector('#toggleAufQuizModeBtn');
     if (aufToggle) {
       aufToggle.addEventListener('click', async () => {
+        const gen = this._gen;
         this.aufQuizMode = !this.aufQuizMode;
         this.guessAuf = null;
         this.selectWarning = false;
         this.selectWarningMsg = "";
         await this.refreshExpectedAuf();
+        if (gen !== this._gen) return;
         this.render();
       });
     }
@@ -1146,6 +1148,7 @@ export class PracticeView {
   }
 
   finishSprint() {
+    this._gen++;
     if (this.sprintTimerId) {
       clearInterval(this.sprintTimerId);
       this.sprintTimerId = null;
@@ -1167,7 +1170,7 @@ export class PracticeView {
   // Casual Practice Management
   // ---------------------------------------------------------------------------
   verifyCasualGuess() {
-    if (this.answered) return;
+    if (this.answered || !this.currentCase) return;
     let guess = this.guessCase;
     let hasCaseSelection = Boolean(guess);
     if (this.isGroupNumberTrack()) {
@@ -1310,9 +1313,12 @@ export class PracticeView {
     this.inspectionSeconds = 15;
     this.render();
 
+    const startAt = Date.now();
     if (this.inspectionTimerId) clearInterval(this.inspectionTimerId);
     this.inspectionTimerId = setInterval(() => {
-      this.inspectionSeconds--;
+      const remaining = Math.max(0, 15 - Math.floor((Date.now() - startAt) / 1000));
+      if (remaining === this.inspectionSeconds) return;
+      this.inspectionSeconds = remaining;
       if (this.inspectionSeconds <= 0) {
         this.stopInspectionTimer();
         this.revealInspectionSolutions();
@@ -1323,7 +1329,7 @@ export class PracticeView {
           clock.className = `inspection-clock ${this.inspectionSeconds <= 3 ? 'danger' : this.inspectionSeconds <= 7 ? 'warning' : ''}`;
         }
       }
-    }, 1000);
+    }, 250);
   }
 
   stopInspectionTimer() {

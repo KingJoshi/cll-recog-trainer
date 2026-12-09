@@ -125,11 +125,11 @@ export function conjugateTokensToHardwareMoves(tokens = [], { is2x2 = false, ini
 export function parseMoveToken(token) {
   if (!token || typeof token !== "string") return null;
   const cleaned = token.trim();
-  // Match outer (U, D, F, B, L, R) or wide (u, d, f, b, l, r) moves with optional 2, ', or 2' (case-sensitive)
-  const match = /^([UDFBLRudfblr])([2']|2')?$/.exec(cleaned);
+  // Match outer (U, D, F, B, L, R), wide (Rw/r, Uw/u, etc.), and middle slice (M, E, S) moves
+  const match = /^(?:([UDFBLR])w|([UDFBLRudfblrMES]))([2']|2')?$/.exec(cleaned);
   if (!match) return null;
-  const face = match[1];
-  const suffix = match[2] || '';
+  const face = match[1] ? match[1].toLowerCase() : match[2];
+  const suffix = match[3] || '';
   const amount = suffix.includes('2') ? 2 : (suffix.includes("'") ? 3 : 1);
   return { face, amount, raw: cleaned };
 }

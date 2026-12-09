@@ -150,6 +150,7 @@ export class SmartCubeManager extends EventTarget {
     this._lastFaceletsSolved = false;
     this.currentHardwareScramble = "";
     this._setScrambleGen = 0;
+    this._connectGen = 0;
     this.connectSmartCubeFn = connectSmartCubeFn;
     this.onRequestMac = onRequestMac;
 
@@ -535,6 +536,7 @@ export class SmartCubeManager extends EventTarget {
       throw err;
     }
 
+    const connectGen = ++this._connectGen;
     this.status = "connecting";
     this._emitStatusChange();
     this._activeOnRequestMac = typeof onRequestMac === "function" ? onRequestMac : null;
@@ -547,6 +549,10 @@ export class SmartCubeManager extends EventTarget {
       // Check if user specifically requested cubing/bluetooth legacy engine
       if (engine === "cubing") {
         const puzzle = await connectSmartPuzzle(libraryOptions);
+        if (connectGen !== this._connectGen || this.status !== "connecting") {
+          try { puzzle?.disconnect?.(); } catch {}
+          return this.getStatus();
+        }
         this.connectedPuzzle = puzzle;
         this._cubingPuzzleDevice = puzzle.server?.device || null;
         this.deviceName = puzzle.name() || "Smart Cube";
@@ -591,6 +597,10 @@ export class SmartCubeManager extends EventTarget {
       };
 
       const conn = await connectSmartCube(connectOptions);
+      if (connectGen !== this._connectGen || this.status !== "connecting") {
+        try { Promise.resolve(conn?.disconnect?.()).catch(() => {}); } catch {}
+        return this.getStatus();
+      }
       this.smartCubeConn = conn;
       this.deviceName = conn.deviceName || (conn.protocol?.name ? `${conn.protocol.name} Cube` : "Smart Cube");
       const actualMac = conn.deviceMAC && conn.deviceMAC !== "00:00:00:00:00:00"
@@ -614,7 +624,7 @@ export class SmartCubeManager extends EventTarget {
       });
 
       if (conn.events$) {
-        this.connSubscription = conn.events$.subscribe((event) => {
+        const handleConnEvent = (event) => {
           if (!event) return;
           if (event.type === "MOVE") {
             const timeStamp = event.localTimestamp || event.timestamp || nowMs();
@@ -646,6 +656,19 @@ export class SmartCubeManager extends EventTarget {
           } else if (event.type === "DISCONNECT") {
             this.logDiag("BLE_DISCONNECT", {});
             this._onDisconnect();
+          }
+        };
+        this.connSubscription = conn.events$.subscribe({
+          next: handleConnEvent,
+          error: (err) => {
+            this.logDiag("BLE_ERROR", { error: String(err?.message || err) });
+            this._onDisconnect();
+          },
+          complete: () => {
+            if (this.status === "connected") {
+              this.logDiag("BLE_COMPLETE", {});
+              this._onDisconnect();
+            }
           }
         });
       }
@@ -736,6 +759,7 @@ export class SmartCubeManager extends EventTarget {
   }
 
   disconnect(reason = "manual") {
+    this._connectGen += 1;
     if (this.connSubscription) {
       try {
         this.connSubscription.unsubscribe();
@@ -860,6 +884,13 @@ export class SmartCubeManager extends EventTarget {
 
   _onAlgLeaf(event) {
     if (!event || !event.latestAlgLeaf) return;
+    if (this.isVirtual && typeof document !== "undefined") {
+      const active = document.activeElement;
+      const tag = active?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || active?.isContentEditable) {
+        return;
+      }
+    }
     const moveStr = event.latestAlgLeaf.toString();
     if (!moveStr) return;
     const timeStamp = event.timeStamp || nowMs();
@@ -973,9 +1004,22 @@ export class SmartCubeManager extends EventTarget {
         applyInfo(_solvedPatternsSyncCache.get(puzzleId), false);
         return;
       }
+      // Clear stale puzzle pattern/solved state before async puzzle load to prevent false matches mid-switch
+      this.currentPattern = null;
+      this.solvedPatterns = [];
       const info = await getSolvedPatterns(puzzleId);
       if (!info || this._setScrambleGen !== gen) return;
       applyInfo(info, true);
+      if (this.recentMoves.length > 0 && this.isCurrentPatternSolved()) {
+        this.dispatchEvent(new CustomEvent("solved", {
+          detail: {
+            move: this.recentMoves[this.recentMoves.length - 1]?.move || "",
+            timeStamp: this.recentMoves[this.recentMoves.length - 1]?.timeStamp || nowMs(),
+            isSolved: true,
+            pattern: this.currentPattern
+          }
+        }));
+      }
     } catch (e) {
       console.warn("Could not set scramble pattern:", e);
     }

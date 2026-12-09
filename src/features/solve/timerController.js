@@ -17,6 +17,9 @@ const PARTIAL_CUBE_TARGETS = new Set(["layer", "face", "cross", "f2l", "oll"]);
 export const TOUCH_HOLD_MS = 200;
 const TOUCH_MOVE_CANCEL_PX = 10;
 export const TOUCH_CANCEL_SLIDE_PX = 50;
+const SINGLE_QUARTER_MOVE_RE = /^[UDLRFBMESudlrfb]'?$/;
+const DOUBLE_MOVE_RE = /^[UDLRFBMESudlrfb]2'?$/;
+const ROTATION_MOVE_RE = /^[xyz](?:2'|2|')?$/i;
 
 export function isInstantTimedDrillMode(state = {}) {
   return Boolean(
@@ -69,8 +72,11 @@ export function createTimerController({
   let pendingTouchHold = null; // { pointerId, startX, startY, timerId, forInspection }
   let activeOverlayPointer = null; // { pointerId, startX, startY }
   let lastInputType = "keyboard"; // "keyboard" | "mouse" | "touch"
+  let armedByInput = null; // null | "keyboard" | "mouse" | "touch"
   let lastSolveFinishedAt = 0;
   let cooldownUiTimeout = 0;
+  let liveFaceTurnCount = 0;
+  let liveLastMove = null; // { str, t, merged }
 
   function getPostSolveCooldownMs() {
     return sanitizePostSolveCooldownSec(appStore?.state?.postSolveCooldownSec) * 1000;
@@ -159,6 +165,38 @@ export function createTimerController({
   let solveInspectionMs = null;
   let trackedSolveMoves = [];
 
+  function resetLiveMoveCounter() {
+    liveFaceTurnCount = 0;
+    liveLastMove = null;
+  }
+
+  function advanceLiveMoveCounter(move, t, split, isRotation) {
+    const str = String(move || "").trim();
+    if (!str) return liveFaceTurnCount;
+    const isRot = Boolean(isRotation) || ROTATION_MOVE_RE.test(str);
+    if (isRot) return liveFaceTurnCount;
+
+    const metric = sanitizeTurnMetric(appStore.state.turnMetric);
+    const delayMs = sanitizeDoubleTurnDelayMs(appStore.state.doubleTurnDelayMs);
+    if (metric === "qtm") {
+      liveFaceTurnCount += DOUBLE_MOVE_RE.test(str) ? 2 : 1;
+      liveLastMove = { str, t, merged: false };
+      return liveFaceTurnCount;
+    }
+    if (liveLastMove && !liveLastMove.merged && liveLastMove.str === str && SINGLE_QUARTER_MOVE_RE.test(str)) {
+      const dt = (t != null && liveLastMove.t != null && t >= liveLastMove.t)
+        ? (t - liveLastMove.t)
+        : (split != null ? split : 0);
+      if (dt <= delayMs) {
+        liveLastMove = { str: `${str[0]}2`, t, merged: true };
+        return liveFaceTurnCount;
+      }
+    }
+    liveFaceTurnCount += 1;
+    liveLastMove = { str, t, merged: false };
+    return liveFaceTurnCount;
+  }
+
   function resetTimerPhaseTracking() {
     solveTimerDriven = false;
     solveTimerSource = "";
@@ -167,6 +205,7 @@ export function createTimerController({
     solveCubeSolvedTs = 0;
     solveMoveOrigin = 0;
     solveInspectionMs = null;
+    resetLiveMoveCounter();
   }
 
   function getRunningOverlayHint() {
@@ -267,11 +306,13 @@ export function createTimerController({
         solveOverlay?.classList.add("penalty-dnf");
         if (solveState === "inspecting" && solveOverlayTime) solveOverlayTime.textContent = "DNF";
         if (solveOverlayHint) solveOverlayHint.textContent = "Inspection exceeded 17s (DNF)";
+        clearInterval(solveInspectionInterval);
+        solveInspectionInterval = 0;
       }
     }, 100);
   }
 
-  function armSolve() {
+  function armSolve(inputSource = null) {
     const s = appStore.state;
     if (!isTimerViewMode(s) || (solveState !== "idle" && solveState !== "inspecting")) return;
     if (solveState === "idle" && isInPostSolveCooldown()) return;
@@ -279,6 +320,7 @@ export function createTimerController({
     if (isExternalTimerConnected()) return;
 
     solveState = "armed";
+    armedByInput = inputSource || lastInputType || "keyboard";
     if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
@@ -307,9 +349,11 @@ export function createTimerController({
     if (bypassCooldown) clearPostSolveCooldown();
 
     solveState = "running";
+    armedByInput = null;
     activeOverlayPointer = null;
     cancelInspectionCallout();
     clearInterval(solveInspectionInterval);
+    solveInspectionInterval = 0;
     clearTimeout(solveArmTimeout);
 
     solveStart = startTs != null ? startTs : performance.now();
@@ -325,6 +369,7 @@ export function createTimerController({
       trackedSolveMoves = [];
       solveFirstMoveTs = 0;
       solveMoveOrigin = solveStart;
+      resetLiveMoveCounter();
     }
 
     getSmartCubeUi()?.calibrateGyro?.();
@@ -514,6 +559,7 @@ export function createTimerController({
   function cancelSolve() {
     clearPendingTouchHold();
     activeOverlayPointer = null;
+    armedByInput = null;
     solveState = "idle";
     stopMetronome();
     const scUi = getSmartCubeUi();
@@ -522,6 +568,7 @@ export function createTimerController({
     if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(solveRaf);
     cancelInspectionCallout();
     clearInterval(solveInspectionInterval);
+    solveInspectionInterval = 0;
     clearTimeout(solveArmTimeout);
     solveInspectionStart = 0;
     solvePenalty = null;
@@ -717,13 +764,13 @@ export function createTimerController({
           return true;
         }
         if (s.solveInspection) startSolveInspection();
-        else armSolve();
+        else armSolve("keyboard");
         return true;
       }
       if (solveState === "inspecting") {
         clearTimeout(solveArmTimeout);
         solveArmTimeout = setTimeout(() => {
-          if (solveState === "inspecting") armSolve();
+          if (solveState === "inspecting") armSolve("keyboard");
         }, 150);
       }
       return true;
@@ -776,7 +823,9 @@ export function createTimerController({
     startSolve(true);
     solveFirstMoveTs = solveStart;
     trackedSolveMoves = [{ move, t: 0, split: 0 }];
-    if (solveLiveMovesCount) solveLiveMovesCount.textContent = "1 move";
+    resetLiveMoveCounter();
+    const count = advanceLiveMoveCounter(move, 0, 0, false);
+    if (solveLiveMovesCount) solveLiveMovesCount.textContent = `${count} move${count === 1 ? "" : "s"}`;
     if (solveLiveTps) solveLiveTps.textContent = "0.00 TPS";
   }
 
@@ -818,10 +867,7 @@ export function createTimerController({
     if (appStore.state.pauseAlertEnabled && isExperimentalEnabled(appStore.state, "metronome") && !isRotation && split >= 400) {
       playPauseAlert();
     }
-    const faceTurnCount = countMovesForMetric(trackedSolveMoves, {
-      turnMetric: appStore.state.turnMetric,
-      doubleTurnDelayMs: appStore.state.doubleTurnDelayMs
-    });
+    const faceTurnCount = advanceLiveMoveCounter(move, elapsed, split, Boolean(isRotation));
     if (solveLiveMovesCount) solveLiveMovesCount.textContent = `${faceTurnCount} moves`;
     if (solveLiveTps) {
       const tps = elapsed > 0 ? (faceTurnCount / (elapsed / 1000)).toFixed(2) : "0.00";
@@ -864,7 +910,7 @@ export function createTimerController({
     if (e.pointerType === "mouse") {
       e.preventDefault();
       if (appStore.state.solveInspection) startSolveInspection();
-      else armSolve();
+      else armSolve("mouse");
       return;
     }
 
@@ -884,7 +930,7 @@ export function createTimerController({
       clearPendingTouchHold();
       if (!isTimerViewMode(appStore.state) || solveState !== "idle") return;
       activeOverlayPointer = { pointerId, startX, startY };
-      armSolve();
+      armSolve("touch");
     }, TOUCH_HOLD_MS);
     pendingTouchHold = { pointerId, startX, startY, timerId, forInspection: false };
   });
@@ -906,12 +952,13 @@ export function createTimerController({
       return;
     }
     if (solveState === "inspecting") {
+      const ptrInput = e.pointerType === "mouse" ? "mouse" : "touch";
       if (e.pointerType !== "mouse") {
         activeOverlayPointer = { pointerId: e.pointerId, startX: e.clientX, startY: e.clientY };
       }
       clearTimeout(solveArmTimeout);
       solveArmTimeout = setTimeout(() => {
-        if (solveState === "inspecting") armSolve();
+        if (solveState === "inspecting") armSolve(ptrInput);
       }, 150);
     }
   });
@@ -954,8 +1001,8 @@ export function createTimerController({
         }
         return;
       }
-      if (solveState === "armed") {
-        startManualArmedSolve("Touch");
+      if (solveState === "armed" && armedByInput !== "keyboard") {
+        startManualArmedSolve(armedByInput === "mouse" ? "Mouse" : "Touch");
       } else if (overlayHideOnPointerUp) {
         hideSolveOverlay();
         armSwallowNextClick();

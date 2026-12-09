@@ -6,35 +6,53 @@ function getAudioContext() {
   if (typeof window === "undefined") return null;
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   if (!AudioCtx) return null;
+  if (sharedAudioCtx && sharedAudioCtx.state === "closed") {
+    sharedAudioCtx = null;
+  }
   if (!sharedAudioCtx) {
     sharedAudioCtx = new AudioCtx();
   }
-  if (sharedAudioCtx.state === "suspended") {
+  if (sharedAudioCtx.state === "suspended" || sharedAudioCtx.state === "interrupted") {
     sharedAudioCtx.resume().catch(() => {});
   }
   return sharedAudioCtx;
+}
+
+function scheduleToneSteps(ctx, steps) {
+  const now = ctx.currentTime;
+  for (const step of steps) {
+    const { freq = 440, start = 0, dur = 0.08, type = "sine", peak = 0.12, endFreq = null } = step;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now + start);
+    if (endFreq && endFreq !== freq) {
+      osc.frequency.exponentialRampToValueAtTime(endFreq, now + start + dur * 0.6);
+    }
+    gain.gain.setValueAtTime(peak, now + start);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + start + dur);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now + start);
+    osc.stop(now + start + dur);
+  }
 }
 
 function playToneSequence(steps = []) {
   try {
     const ctx = getAudioContext();
     if (!ctx) return;
-    const now = ctx.currentTime;
-    for (const step of steps) {
-      const { freq = 440, start = 0, dur = 0.08, type = "sine", peak = 0.12, endFreq = null } = step;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, now + start);
-      if (endFreq && endFreq !== freq) {
-        osc.frequency.exponentialRampToValueAtTime(endFreq, now + start + dur * 0.6);
-      }
-      gain.gain.setValueAtTime(peak, now + start);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + start + dur);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + start);
-      osc.stop(now + start + dur);
+    if (ctx.state === "running") {
+      scheduleToneSteps(ctx, steps);
+      return;
+    }
+    if ((ctx.state === "suspended" || ctx.state === "interrupted") && typeof ctx.resume === "function") {
+      const requestedAt = Date.now();
+      ctx.resume().then(() => {
+        if (ctx.state === "running" && Date.now() - requestedAt <= 250) {
+          try { scheduleToneSteps(ctx, steps); } catch {}
+        }
+      }).catch(() => {});
     }
   } catch {}
 }

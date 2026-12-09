@@ -129,6 +129,7 @@ export class GanTimerManager extends EventTarget {
     this._manualDisconnecting = false;
     this._watchdogInterval = null;
     this._connectPromise = null;
+    this._connectGen = 0;
     this.connectGanTimerFn = connectGanTimerFn;
     this._boundGattDisconnect = () => this._handleDisconnect("unexpected");
     this._onEvent = this._onEvent.bind(this);
@@ -164,6 +165,7 @@ export class GanTimerManager extends EventTarget {
     }
 
     this._manualDisconnecting = false;
+    const connectGen = ++this._connectGen;
     // Start loading before flipping state so requestDevice stays within the user gesture window.
     const loader = injectedFn ? Promise.resolve(injectedFn) : getConnectGanTimerFn();
     this._setStatus("connecting");
@@ -171,10 +173,20 @@ export class GanTimerManager extends EventTarget {
     this._connectPromise = (async () => {
       try {
         const connectGanTimer = await loader;
+        if (connectGen !== this._connectGen || this.status !== "connecting") {
+          return this.getStatus();
+        }
         if (typeof connectGanTimer !== "function") {
           throw new Error("GAN timer library is not loaded. Please try again.");
         }
         const conn = await connectGanTimer();
+        if (connectGen !== this._connectGen || this.status !== "connecting") {
+          if (conn) {
+            try { Promise.resolve(conn.disconnect?.()).catch(() => {}); } catch {}
+            try { conn.device?.gatt?.disconnect?.(); } catch {}
+          }
+          return this.getStatus();
+        }
         if (!conn) {
           throw new Error("No GAN timer connection returned.");
         }
@@ -214,6 +226,7 @@ export class GanTimerManager extends EventTarget {
   }
 
   disconnect() {
+    this._connectGen += 1;
     this._manualDisconnecting = true;
     const conn = this.conn;
     if (conn && typeof conn.disconnect === "function") {
