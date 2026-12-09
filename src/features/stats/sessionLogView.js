@@ -137,6 +137,10 @@ export function createSessionLogView({
     cll: { col: "medianMs", dir: "desc" }
   };
   let renderGen = 0;
+  let analyticsCache = { key: null, data: null };
+  let chartsCache = { key: null, html: "" };
+  const delegatedContainers = new WeakSet();
+  const containerCtxMap = new WeakMap();
 
   function renderCollapsedSubwidgetShell({ widgetKey, cardClass = "", collapseKey, title, hint = "Expand to load" }) {
     return `
@@ -213,51 +217,8 @@ export function createSessionLogView({
     const isCapped = allSessSolves.length > MAX_DISPLAY_SOLVES && !showAllHistory;
     const windowOffset = isCapped ? (allSessSolves.length - MAX_DISPLAY_SOLVES) : 0;
     const sessSolves = isCapped ? allSessSolves.slice(windowOffset) : allSessSolves;
-
     const sessPuzzle = sess.puzzle || s.currentPuzzle;
-    const targetCounts = new Map();
-    for (const sv of sessSolves) {
-      const tgt = sv?.target || "full";
-      targetCounts.set(tgt, (targetCounts.get(tgt) || 0) + 1);
-    }
-    const targetBuckets = [...targetCounts.entries()]
-      .map(([targetId, tCount]) => ({
-        targetId,
-        label: getSolveTargetLabel(sessPuzzle, targetId),
-        count: tCount
-      }))
-      .sort((a, b) => b.count - a.count);
 
-    let filterTarget = null;
-    if (sessionLogFilter.startsWith("target:")) {
-      const requested = sessionLogFilter.slice("target:".length);
-      if (targetCounts.has(requested)) filterTarget = requested;
-      else sessionLogFilter = "all";
-    } else if (sessionLogFilter !== "all") {
-      sessionLogFilter = "all";
-    }
-
-    const indexedWindow = sessSolves.map((sv, i) => ({
-      sv,
-      windowNum: windowOffset + i + 1,
-      origIdx: windowOffset + i
-    }));
-    const filteredEntries = filterTarget
-      ? indexedWindow.filter(e => (e.sv?.target || "full") === filterTarget)
-      : indexedWindow;
-    const displaySolves = filteredEntries.map(e => e.sv);
-
-    const analysisCache = new Map();
-    const getCfop = (sv) => {
-      if (!sv || !is3x3Puzzle) return null;
-      if (!analysisCache.has(sv)) analysisCache.set(sv, ensureSolveCfop(sv, metricOpts));
-      return analysisCache.get(sv);
-    };
-    const getTwo = (sv) => {
-      if (!sv || !is2x2Puzzle) return null;
-      if (!analysisCache.has(sv)) analysisCache.set(sv, ensureSolveTwoByTwo(sv, twoByTwoOpts));
-      return analysisCache.get(sv);
-    };
     const computeDisplayTps = (sv) => {
       if (Array.isArray(sv?.moves) && sv.moves.length > 0) {
         const mv = countMovesForMetric(sv.moves, metricOpts);
@@ -267,22 +228,6 @@ export function createSessionLogView({
       return sv?.tps || null;
     };
 
-    if (is3x3Puzzle) {
-      displaySolves.forEach(sv => getCfop(sv));
-    } else if (is2x2Puzzle) {
-      displaySolves.forEach(sv => getTwo(sv));
-    }
-
-    const count = displaySolves.length;
-
-
-
-    const allIndexed = filteredEntries.map((e, idx) => ({
-      s: e.sv,
-      num: filterTarget ? (idx + 1) : e.windowNum,
-      origIdx: e.origIdx
-    }));
-
     const getSolveCubeMs = (sv) => {
       if (!sv) return null;
       if (typeof sv.cubeMs === "number" && Number.isFinite(sv.cubeMs)) return sv.cubeMs;
@@ -291,6 +236,174 @@ export function createSessionLogView({
         return Number.isFinite(raw) ? raw : null;
       }
       return null;
+    };
+
+    let modSum = 0;
+    let penSum = 0;
+    let analyzedCount = 0;
+    for (let i = 0; i < sessSolves.length; i++) {
+      const sv = sessSolves[i];
+      if (!sv) continue;
+      modSum += Number(sv.updatedAt || sv.at || 0);
+      if (sv.penalty === "+2") penSum += 1;
+      else if (sv.penalty === "DNF") penSum += 2;
+      if (sv.cfop || sv.twoByTwo) analyzedCount += 1;
+    }
+    const firstWinSv = sessSolves[0];
+    const lastWinSv = sessSolves[sessSolves.length - 1];
+    const analyticsKey = [
+      sess?.id || "",
+      sessPuzzle || "",
+      sessSolves.length,
+      windowOffset,
+      modSum,
+      penSum,
+      analyzedCount,
+      firstWinSv?.uid || firstWinSv?.id || "",
+      Number(firstWinSv?.ms ?? -1),
+      lastWinSv?.uid || lastWinSv?.id || "",
+      Number(lastWinSv?.ms ?? -1),
+      sessionLogFilter,
+      isAdvanced ? 1 : 0,
+      is2x2Puzzle ? twoByTwoMethod : "",
+      is2x2Puzzle && Array.isArray(s.layerTargetFaces) ? s.layerTargetFaces.join(",") : "",
+      metricOpts.turnMetric || "htm",
+      Number(metricOpts.doubleTurnDelayMs || 0),
+      isCfopAnalyzerReady() ? 1 : 0,
+      isTwoByTwoAnalyzerReady() ? 1 : 0
+    ].join("|");
+
+    let cached = analyticsCache.key === analyticsKey ? analyticsCache.data : null;
+    if (!cached) {
+      const targetCounts = new Map();
+      for (const sv of sessSolves) {
+        const tgt = sv?.target || "full";
+        targetCounts.set(tgt, (targetCounts.get(tgt) || 0) + 1);
+      }
+      const targetBuckets = [...targetCounts.entries()]
+        .map(([targetId, tCount]) => ({
+          targetId,
+          label: getSolveTargetLabel(sessPuzzle, targetId),
+          count: tCount
+        }))
+        .sort((a, b) => b.count - a.count);
+
+      let filterTarget = null;
+      if (sessionLogFilter.startsWith("target:")) {
+        const requested = sessionLogFilter.slice("target:".length);
+        if (targetCounts.has(requested)) filterTarget = requested;
+        else sessionLogFilter = "all";
+      } else if (sessionLogFilter !== "all") {
+        sessionLogFilter = "all";
+      }
+
+      const indexedWindow = sessSolves.map((sv, i) => ({
+        sv,
+        windowNum: windowOffset + i + 1,
+        origIdx: windowOffset + i
+      }));
+      const filteredEntries = filterTarget
+        ? indexedWindow.filter(e => (e.sv?.target || "full") === filterTarget)
+        : indexedWindow;
+      const displaySolves = filteredEntries.map(e => e.sv);
+
+      const analysisCache = new Map();
+      if (is3x3Puzzle) {
+        for (const sv of displaySolves) {
+          if (sv && !analysisCache.has(sv)) analysisCache.set(sv, ensureSolveCfop(sv, metricOpts));
+        }
+      } else if (is2x2Puzzle) {
+        for (const sv of displaySolves) {
+          if (sv && !analysisCache.has(sv)) analysisCache.set(sv, ensureSolveTwoByTwo(sv, twoByTwoOpts));
+        }
+      }
+
+      const count = displaySolves.length;
+      const allIndexed = filteredEntries.map((e, idx) => ({
+        s: e.sv,
+        num: filterTarget ? (idx + 1) : e.windowNum,
+        origIdx: e.origIdx
+      }));
+
+      const newestFirstSolves = [...allIndexed].reverse().map(r => r.s);
+      const computeAvgWindow = (list) => (is2x2Puzzle ? computeTwoByTwoAverages(list, twoByTwoOpts) : computeCfopAverages(list, metricOpts));
+      const last5Avg = displaySolves.length >= 5 ? computeAvgWindow(newestFirstSolves.slice(0, 5)) : null;
+      const last12Avg = displaySolves.length >= 12 ? computeAvgWindow(newestFirstSolves.slice(0, 12)) : null;
+      const last100Avg = displaySolves.length >= 100 ? computeAvgWindow(newestFirstSolves.slice(0, 100)) : null;
+      const sessionAvg = computeAvgWindow(displaySolves);
+      const hasLast100Comparison = Boolean(count > 100 && last100Avg?.median && sessionAvg?.median);
+
+      const distinctPuzzles = new Set(sessSolves.map(sv => sv?.puzzle || sessPuzzle));
+      const hasMultipleTargets = targetBuckets.length >= 2 || distinctPuzzles.size >= 2;
+      const isAnalyzableSolve = (sv) => Boolean((is2x2Puzzle || is3x3Puzzle) && sv && Array.isArray(sv.moves) && sv.moves.length > 0);
+      const analyzableEntries = filteredEntries.filter(e => isAnalyzableSolve(e.sv));
+      const analyzableOrigIdxSet = new Set(analyzableEntries.map(e => e.origIdx));
+
+      const cfopScopes = [];
+      if (is3x3Puzzle && isAdvanced) {
+        if (last5Avg) cfopScopes.push({ id: "last5", title: "Last 5", meta: "(5 solves)", avg: last5Avg, rowClass: "" });
+        if (last12Avg) cfopScopes.push({ id: "last12", title: "Last 12", meta: "(12 solves)", avg: last12Avg, rowClass: "" });
+        if (last100Avg) cfopScopes.push({ id: "last100", title: "Last 100", meta: "(100 solves)", avg: last100Avg, rowClass: "" });
+        cfopScopes.push({
+          id: "session",
+          title: "Session",
+          meta: `(${count.toLocaleString()} ${count === 1 ? "solve" : "solves"})`,
+          avg: sessionAvg,
+          rowClass: "cfop-session-avg-row"
+        });
+      }
+
+      cached = {
+        targetBuckets,
+        filterTarget,
+        filteredEntries,
+        displaySolves,
+        count,
+        allIndexed,
+        analysisCache,
+        newestFirstSolves,
+        last5Avg,
+        last12Avg,
+        last100Avg,
+        sessionAvg,
+        hasLast100Comparison,
+        distinctPuzzles,
+        hasMultipleTargets,
+        analyzableEntries,
+        analyzableOrigIdxSet,
+        cfopScopes
+      };
+      analyticsCache = { key: analyticsKey, data: cached };
+    }
+
+    const {
+      targetBuckets,
+      filterTarget,
+      filteredEntries,
+      displaySolves,
+      count,
+      allIndexed,
+      analysisCache,
+      last5Avg,
+      last12Avg,
+      last100Avg,
+      sessionAvg,
+      hasLast100Comparison,
+      hasMultipleTargets,
+      analyzableEntries,
+      analyzableOrigIdxSet,
+      cfopScopes
+    } = cached;
+
+    const getCfop = (sv) => {
+      if (!sv || !is3x3Puzzle) return null;
+      if (!analysisCache.has(sv)) analysisCache.set(sv, ensureSolveCfop(sv, metricOpts));
+      return analysisCache.get(sv);
+    };
+    const getTwo = (sv) => {
+      if (!sv || !is2x2Puzzle) return null;
+      if (!analysisCache.has(sv)) analysisCache.set(sv, ensureSolveTwoByTwo(sv, twoByTwoOpts));
+      return analysisCache.get(sv);
     };
 
     const getLogSortValue = (entry, col) => {
@@ -329,18 +442,20 @@ export function createSessionLogView({
       return entry.num;
     };
 
-    const allReversed = [...allIndexed].sort((a, b) => {
-      const col = sessionLogSort.col || "num";
-      const dir = sessionLogSort.dir || "desc";
-      const vA = getLogSortValue(a, col);
-      const vB = getLogSortValue(b, col);
-      if (vA === Infinity && vB === Infinity) return b.num - a.num;
-      if (vA === Infinity) return 1;
-      if (vB === Infinity) return -1;
-      if (vA < vB) return dir === "asc" ? -1 : 1;
-      if (vA > vB) return dir === "asc" ? 1 : -1;
-      return b.num - a.num;
-    });
+    const sortCol = sessionLogSort.col || "num";
+    const sortDir = sessionLogSort.dir || "desc";
+    const allReversed = (sortCol === "num" && sortDir === "desc")
+      ? [...allIndexed].reverse()
+      : [...allIndexed].sort((a, b) => {
+          const vA = getLogSortValue(a, sortCol);
+          const vB = getLogSortValue(b, sortCol);
+          if (vA === Infinity && vB === Infinity) return b.num - a.num;
+          if (vA === Infinity) return 1;
+          if (vB === Infinity) return -1;
+          if (vA < vB) return sortDir === "asc" ? -1 : 1;
+          if (vA > vB) return sortDir === "asc" ? 1 : -1;
+          return b.num - a.num;
+        });
 
     const logSortArrow = (col) => sessionLogSort.col === col ? (sessionLogSort.dir === "asc" ? " ▲" : " ▼") : "";
     const pageSize = LOG_PAGE_SIZE_OPTIONS.includes(Number(s.sessionLogPageSize)) ? Number(s.sessionLogPageSize) : 12;
@@ -352,15 +467,8 @@ export function createSessionLogView({
     const endIdx = Math.min(allReversed.length, startIdx + pageSize);
     const pageRows = allReversed.slice(startIdx, endIdx);
     const pageSolves = pageRows.map(r => r.s);
-    const newestFirstSolves = [...allIndexed].reverse().map(r => r.s);
-    const computeAvgWindow = (list) => (is2x2Puzzle ? computeTwoByTwoAverages(list, twoByTwoOpts) : computeCfopAverages(list, metricOpts));
-    const last5Avg = displaySolves.length >= 5 ? computeAvgWindow(newestFirstSolves.slice(0, 5)) : null;
-    const last12Avg = displaySolves.length >= 12 ? computeAvgWindow(newestFirstSolves.slice(0, 12)) : null;
-    const last100Avg = displaySolves.length >= 100 ? computeAvgWindow(newestFirstSolves.slice(0, 100)) : null;
-    const pageAvg = computeAvgWindow(pageSolves);
-    const sessionAvg = computeAvgWindow(displaySolves);
+    const pageAvg = is2x2Puzzle ? computeTwoByTwoAverages(pageSolves, twoByTwoOpts) : computeCfopAverages(pageSolves, metricOpts);
     const fmtPauseSummary = (countVal, msVal) => countVal == null ? "-" : `${countVal} (${formatCfopSplitMs(msVal || 0)})`;
-    const hasLast100Comparison = Boolean(count > 100 && last100Avg?.median && sessionAvg?.median);
 
     const renderPhaseDeltaCellHtml = (recentMs, sessionMs, {
       neutralTone = false,
@@ -404,11 +512,7 @@ export function createSessionLogView({
     };
 
     const activeFilterLabel = filterTarget ? getSolveTargetLabel(sessPuzzle, filterTarget) : "All Solves";
-    const distinctPuzzles = new Set(sessSolves.map(sv => sv?.puzzle || sessPuzzle));
-    const hasMultipleTargets = targetBuckets.length >= 2 || distinctPuzzles.size >= 2;
     const isAnalyzableSolve = (sv) => Boolean((is2x2Puzzle || is3x3Puzzle) && sv && Array.isArray(sv.moves) && sv.moves.length > 0);
-    const analyzableEntries = filteredEntries.filter(e => isAnalyzableSolve(e.sv));
-    const analyzableOrigIdxSet = new Set(analyzableEntries.map(e => e.origIdx));
     for (const idx of [...selectedReanalyzeIndices]) {
       if (!analyzableOrigIdxSet.has(idx)) selectedReanalyzeIndices.delete(idx);
     }
@@ -468,20 +572,6 @@ export function createSessionLogView({
       `;
     };
 
-    let cfopScopes = [];
-    if (is3x3Puzzle && isAdvanced) {
-      if (last5Avg) cfopScopes.push({ id: "last5", title: "Last 5", meta: "(5 solves)", avg: last5Avg, rowClass: "" });
-      if (last12Avg) cfopScopes.push({ id: "last12", title: "Last 12", meta: "(12 solves)", avg: last12Avg, rowClass: "" });
-      if (last100Avg) cfopScopes.push({ id: "last100", title: "Last 100", meta: "(100 solves)", avg: last100Avg, rowClass: "" });
-      cfopScopes.push({
-        id: "session",
-        title: "Session",
-        meta: `(${count.toLocaleString()} ${count === 1 ? "solve" : "solves"})`,
-        avg: sessionAvg,
-        rowClass: "cfop-session-avg-row"
-      });
-    }
-
     if (isAdvanced && displaySolves.length >= 2) {
       if (s.chartsStatsOpen === false) {
         html += renderCollapsedSubwidgetShell({
@@ -492,11 +582,18 @@ export function createSessionLogView({
           hint: "Progress, histogram & phase split"
         });
       } else {
-        html += renderStatsChartsHtml(displaySolves, {
-          is3x3: is3x3Puzzle,
-          isOpen: s.chartsStatsOpen,
-          cfopScopes
-        });
+        const chartsKey = `${analyticsKey}|${Boolean(s.darkMode)}`;
+        if (chartsCache.key !== chartsKey) {
+          chartsCache = {
+            key: chartsKey,
+            html: renderStatsChartsHtml(displaySolves, {
+              is3x3: is3x3Puzzle,
+              isOpen: s.chartsStatsOpen,
+              cfopScopes
+            })
+          };
+        }
+        html += chartsCache.html;
       }
     }
 
@@ -1482,6 +1579,480 @@ export function createSessionLogView({
 
     container.innerHTML = html;
 
+    const ctx = {
+      container,
+      s,
+      sess,
+      allSessSolves,
+      analyzableOrigIdxSet,
+      analyzableEntries,
+      pageAnalyzableOrigIndices,
+      isPageAllSelected,
+      allIndexed,
+      totalPages,
+      showCbCol,
+      is2x2Puzzle,
+      twoByTwoOpts,
+      metricOpts
+    };
+    containerCtxMap.set(container, ctx);
+
+    const openCaseSolvesFromEl = (el, activeCtx) => {
+      if (!el || typeof onOpenCaseSolves !== "function") return;
+      const caseId = el.dataset.caseSolvesId;
+      if (!caseId) return;
+      const rawPuzzle = el.dataset.caseSolvesPuzzle || activeCtx.s.currentPuzzle;
+      const targetPuzzle = activeCtx.s.currentPuzzle === "333oh" && rawPuzzle === "333" ? "333oh" : rawPuzzle;
+      onOpenCaseSolves({
+        puzzleId: targetPuzzle,
+        trackId: el.dataset.caseSolvesTrack || activeCtx.s.currentTrackId,
+        caseId,
+        caseLabel: el.dataset.caseSolvesLabel || caseId,
+        caseName: el.dataset.caseSolvesName || caseId,
+        svgCaseId: el.dataset.caseSolvesSvg || caseId,
+        solveEntries: activeCtx.allIndexed.map(e => ({ solve: e.s, solveNum: e.num }))
+      });
+    };
+
+    const applyCustomGoal = (rawVal, activeCtx) => {
+      const nextGoal = sanitizeCfopGoalSec(rawVal, 0);
+      if (!nextGoal) return;
+      activeCtx.s.cfopGoalSec = nextGoal;
+      appStore.saveSettings();
+      render(container);
+    };
+
+    const runSelectedReanalyze = async (activeCtx) => {
+      const selectedSolves = [...selectedReanalyzeIndices]
+        .filter(idx => activeCtx.analyzableOrigIdxSet.has(idx))
+        .map(idx => activeCtx.allSessSolves[idx])
+        .filter(Boolean);
+      if (selectedSolves.length === 0) return;
+      const res = activeCtx.is2x2Puzzle
+        ? await reanalyzeTwoByTwoSolves(selectedSolves, activeCtx.twoByTwoOpts)
+        : await reanalyzeCfopSolves(selectedSolves, activeCtx.metricOpts);
+      reanalyzeSelectMode = false;
+      selectedReanalyzeIndices.clear();
+      appStore.saveSessions?.();
+      getSolvePanel()?.renderSolvePanel?.();
+      render(container);
+      showToast(`Re-analyzed ${res.updated} solve${res.updated === 1 ? "" : "s"}.`, "success", 2400);
+    };
+
+    const runSplitSession = async (activeCtx) => {
+      const curSess = activeCtx.sess;
+      const curS = activeCtx.s;
+      const puzzle = curSess.puzzle || curS.currentPuzzle || "222";
+      const puzzleShortName = PUZZLES[puzzle]?.shortName || puzzle;
+      const plan = planSessionSplitByTarget(curS.sessions, curSess.id, {
+        puzzleShortName,
+        getPuzzleShortName: (pid) => PUZZLES[pid]?.shortName || pid,
+        getTargetLabel: (t, pid) => getSolveTargetLabel(pid || puzzle, t)
+      });
+      if (!plan.canSplit) return;
+      const destLines = plan.destinations
+        .map(d => `- Move ${d.count} ${d.puzzleLabel ? `${d.puzzleLabel} ` : ""}"${d.targetLabel}" solve${d.count === 1 ? "" : "s"} -> ${d.action === "merge" ? "existing session" : "new session"} "${d.sessionName}"`)
+        .join("\n");
+      const ok = await modalManager.confirmDialog({
+        title: "Split Mixed Session",
+        message: `"${curSess.name}" contains solves from multiple targets or puzzles.\n\nKeep ${plan.keepCount} "${plan.keepTargetLabel}" solve${plan.keepCount === 1 ? "" : "s"} in "${curSess.name}":\n${destLines}`,
+        confirmLabel: `Split ${plan.movedCount} Solve${plan.movedCount === 1 ? "" : "s"}`
+      });
+      if (!ok) return;
+      const res = appStore.splitSessionByTarget(curSess.id);
+      if (!res?.canSplit) return;
+      sessionLogFilter = "all";
+      curS.sessionLogPage = 1;
+      getSessionModal()?.populateSessionSelect?.();
+      getSolvePanel()?.renderSolvePanel?.();
+      render(container);
+      showToast(`Split ${res.movedCount} solve${res.movedCount === 1 ? "" : "s"} into ${res.destinations.length} target session${res.destinations.length === 1 ? "" : "s"}.`, "success", 3200);
+    };
+
+    const deleteSolveAtIndex = async (activeCtx, idx, numStr) => {
+      const solve = activeCtx.allSessSolves[idx];
+      if (!solve) return;
+      const ok = await modalManager.confirmDialog({
+        title: "Delete Solve",
+        message: `Delete solve #${numStr} (${formatSolveDisplay(solve)})?`,
+        confirmLabel: "Delete",
+        danger: true
+      });
+      if (!ok) return;
+      const [removed] = activeCtx.allSessSolves.splice(idx, 1);
+      const fp = getSolveFingerprint(removed);
+      if (fp) recordTombstone("solves", fp);
+      if (activeCtx.s.lastSolve === solve || (activeCtx.s.lastSolve && activeCtx.s.lastSolve.at === solve.at)) {
+        activeCtx.s.lastSolve = activeCtx.allSessSolves.length ? activeCtx.allSessSolves[activeCtx.allSessSolves.length - 1] : null;
+      }
+      appStore.setSolves(activeCtx.allSessSolves);
+      getSessionModal()?.populateSessionSelect?.();
+      getSolvePanel()?.renderSolvePanel?.();
+      render(container);
+    };
+
+    // Real DOM containers use container-level event delegation (eliminates 25+ listener loops per render).
+    // Minimal test container mocks without addEventListener still receive direct bindings via fallback below.
+    if (typeof container.addEventListener === "function") {
+      if (!delegatedContainers.has(container)) {
+        delegatedContainers.add(container);
+
+        container.addEventListener("click", async (e) => {
+          const activeCtx = containerCtxMap.get(container);
+          if (!activeCtx) return;
+          const target = e?.target;
+          const closest = (sel) => (typeof target?.closest === "function" ? target.closest(sel) : null);
+
+          const dateClockBtn = closest(".btn-solve-date-clock");
+          if (dateClockBtn) {
+            e.stopPropagation();
+            const wrap = dateClockBtn.closest(".solve-date-clock-wrap");
+            if (!wrap) return;
+            const wasOpen = wrap.classList.contains("is-open");
+            container.querySelectorAll(".solve-date-clock-wrap.is-open").forEach(other => {
+              if (other !== wrap) other.classList.remove("is-open");
+            });
+            wrap.classList.toggle("is-open", !wasOpen);
+            return;
+          }
+
+          const replayBtn = closest(".btn-replay-solve");
+          if (replayBtn) {
+            e.stopPropagation();
+            const solve = activeCtx.allSessSolves[Number(replayBtn.dataset.index)];
+            if (solve) solveReplayViewer.open(solve, `Solve #${replayBtn.dataset.num} (${activeCtx.sess.name})`);
+            return;
+          }
+
+          const reattemptBtn = closest(".btn-reattempt-solve");
+          if (reattemptBtn) {
+            e.stopPropagation();
+            const solve = activeCtx.allSessSolves[Number(reattemptBtn.dataset.index)];
+            if (solve?.scramble) getSolvePanel()?.reattemptScramble?.(solve.scramble, `solve #${reattemptBtn.dataset.num}`);
+            return;
+          }
+
+          const delBtn = closest(".btn-del-solve");
+          if (delBtn) {
+            e.stopPropagation();
+            await deleteSolveAtIndex(activeCtx, Number(delBtn.dataset.index), delBtn.dataset.num);
+            return;
+          }
+
+          if (closest(".reanalyze-row-cb") || closest("#reanalyzeSelectPageCb")) {
+            e.stopPropagation();
+            return;
+          }
+
+          const metricBtn = closest("[data-cfop-metric]");
+          if (metricBtn) {
+            e.stopPropagation();
+            const nextMetric = metricBtn.dataset.cfopMetric;
+            if (!nextMetric || nextMetric === cfopAvgMetric) return;
+            cfopAvgMetric = nextMetric;
+            render(container);
+            return;
+          }
+
+          const goalBtn = closest("[data-cfop-goal]");
+          if (goalBtn) {
+            e.stopPropagation();
+            const nextGoal = sanitizeCfopGoalSec(goalBtn.dataset.cfopGoal, 0);
+            if (!nextGoal || nextGoal === Number(activeCtx.s.cfopGoalSec)) return;
+            activeCtx.s.cfopGoalSec = nextGoal;
+            appStore.saveSettings();
+            render(container);
+            return;
+          }
+
+          if (closest("[data-cfop-goal-input]")) {
+            e.stopPropagation();
+            return;
+          }
+
+          const goalApplyBtn = closest("[data-cfop-goal-apply]");
+          if (goalApplyBtn) {
+            e.stopPropagation();
+            const customGoalInput = container.querySelector("[data-cfop-goal-input]");
+            applyCustomGoal(customGoalInput?.value, activeCtx);
+            return;
+          }
+
+          const ollModeBtn = closest("[data-oll-mode]");
+          if (ollModeBtn) {
+            e.stopPropagation();
+            const nextOllMode = ollModeBtn.dataset.ollMode === "2look" ? "2look" : "full";
+            if (nextOllMode === (activeCtx.s.ollMode || activeCtx.s.llAnalyticsMode || "full")) return;
+            const genBefore = renderGen;
+            appStore.setOllMode?.(nextOllMode);
+            if (renderGen === genBefore) render(container);
+            return;
+          }
+
+          const pllModeBtn = closest("[data-pll-mode]");
+          if (pllModeBtn) {
+            e.stopPropagation();
+            const nextPllMode = pllModeBtn.dataset.pllMode === "2look" ? "2look" : "full";
+            if (nextPllMode === (activeCtx.s.pllMode || activeCtx.s.llAnalyticsMode || "full")) return;
+            const genBefore = renderGen;
+            appStore.setPllMode?.(nextPllMode);
+            if (renderGen === genBefore) render(container);
+            return;
+          }
+
+          const twoMethodBtn = closest("[data-two-method]");
+          if (twoMethodBtn) {
+            e.stopPropagation();
+            const nextMethod = twoMethodBtn.dataset.twoMethod;
+            if (!nextMethod || nextMethod === (activeCtx.s.twoByTwoMethod || "cll")) return;
+            const genBefore = renderGen;
+            appStore.setTwoByTwoMethod?.(nextMethod);
+            if (renderGen === genBefore) render(container);
+            return;
+          }
+
+          const collapseBtn = closest("[data-stats-collapse]");
+          if (collapseBtn) {
+            const key = collapseBtn.dataset.statsCollapse;
+            const card = collapseBtn.closest(".stats-subwidget");
+            if (!key || !card) return;
+            let nextOpen = true;
+            const curS = activeCtx.s;
+            if (key === "solveLog") nextOpen = curS.solveLogOpen = !curS.solveLogOpen;
+            else if (key === "charts") nextOpen = curS.chartsStatsOpen = !curS.chartsStatsOpen;
+            else if (key === "goalCoach") nextOpen = curS.goalCoachOpen = !curS.goalCoachOpen;
+            else if (key === "cfopSummary") nextOpen = curS.cfopSummaryOpen = !curS.cfopSummaryOpen;
+            else if (key === "ollCases") nextOpen = curS.ollCasesStatsOpen = !curS.ollCasesStatsOpen;
+            else if (key === "pllCases") nextOpen = curS.pllCasesStatsOpen = !curS.pllCasesStatsOpen;
+            else if (key === "firstLayerBreakdown") nextOpen = curS.firstLayerStatsOpen = !(curS.firstLayerStatsOpen !== false);
+            card.classList.toggle("is-collapsed", !nextOpen);
+            collapseBtn.setAttribute("aria-expanded", String(nextOpen));
+            appStore.saveSettings();
+            if (nextOpen && card.dataset.deferredBody === "true") {
+              render(container);
+            }
+            return;
+          }
+
+          const logSortTh = closest("th[data-log-sort]");
+          if (logSortTh) {
+            const col = logSortTh.dataset.logSort;
+            if (!col) return;
+            if (sessionLogSort.col === col) sessionLogSort.dir = sessionLogSort.dir === "asc" ? "desc" : "asc";
+            else { sessionLogSort.col = col; sessionLogSort.dir = (col === "num" || col === "at") ? "desc" : "asc"; }
+            activeCtx.s.sessionLogPage = 1;
+            render(container);
+            return;
+          }
+
+          const bdSortTh = closest("th[data-breakdown-sort]");
+          if (bdSortTh) {
+            const trackId = bdSortTh.dataset.breakdownTrack || "oll";
+            const col = bdSortTh.dataset.breakdownSort;
+            if (!col) return;
+            const cur = ollPllBreakdownSort[trackId] || { col: "medianMs", dir: "desc" };
+            if (cur.col === col) cur.dir = cur.dir === "asc" ? "desc" : "asc";
+            else { cur.col = col; cur.dir = (col === "shortName" || col === "group" || col === "bestMs" || col === "delta100Ms") ? "asc" : "desc"; }
+            ollPllBreakdownSort[trackId] = cur;
+            render(container);
+            return;
+          }
+
+          const tagBtn = closest(".cfop-case-tag-btn");
+          if (tagBtn) {
+            e.stopPropagation();
+            const caseId = tagBtn.dataset.caseTagId;
+            if (!caseId) return;
+            appStore.cycleCaseTag(caseId);
+            render(container);
+            return;
+          }
+
+          const drillCaseBtn = closest(".cfop-drill-case-btn");
+          if (drillCaseBtn) {
+            e.stopPropagation();
+            const puzzleId = drillCaseBtn.dataset.drillPuzzle || activeCtx.s.currentPuzzle;
+            const trackId = drillCaseBtn.dataset.drillTrack || activeCtx.s.currentTrackId;
+            const caseId = drillCaseBtn.dataset.drillCaseId;
+            if (!caseId || typeof onStartAlgDrill !== "function") return;
+            const targetPuzzle = activeCtx.s.currentPuzzle === "333oh" && puzzleId === "333" ? "333oh" : puzzleId;
+            onStartAlgDrill({ puzzleId: targetPuzzle, trackId, caseIds: [caseId] });
+            return;
+          }
+
+          const caseSolvesBtn = closest(".cfop-case-solves-btn");
+          if (caseSolvesBtn) {
+            e.stopPropagation();
+            openCaseSolvesFromEl(caseSolvesBtn, activeCtx);
+            return;
+          }
+
+          const drillWeakestBtn = closest(".cfop-drill-weakest-btn");
+          if (drillWeakestBtn) {
+            e.stopPropagation();
+            const puzzleId = drillWeakestBtn.dataset.drillWeakestPuzzle || activeCtx.s.currentPuzzle;
+            const trackId = drillWeakestBtn.dataset.drillWeakestTrack || activeCtx.s.currentTrackId;
+            const rawIds = String(drillWeakestBtn.dataset.drillWeakestIds || "").split(",").map(x => x.trim()).filter(Boolean);
+            if (rawIds.length === 0 || typeof onStartAlgDrill !== "function") return;
+            const targetPuzzle = activeCtx.s.currentPuzzle === "333oh" && puzzleId === "333" ? "333oh" : puzzleId;
+            onStartAlgDrill({ puzzleId: targetPuzzle, trackId, caseIds: rawIds });
+            return;
+          }
+
+          const caseRow = closest(".cfop-case-row-clickable");
+          if (caseRow) {
+            openCaseSolvesFromEl(caseRow, activeCtx);
+            return;
+          }
+
+          const subfilterBtn = closest(".stats-subfilter-btn");
+          if (subfilterBtn) {
+            sessionLogFilter = subfilterBtn.dataset.logFilter || "all";
+            activeCtx.s.sessionLogPage = 1;
+            render(container);
+            return;
+          }
+
+          if (closest("#toggleHistoryCapBtn")) {
+            showAllHistory = !showAllHistory;
+            activeCtx.s.sessionLogPage = 1;
+            render(container);
+            return;
+          }
+
+          if (closest("#toggleReanalyzeSelectBtn")) {
+            reanalyzeSelectMode = !reanalyzeSelectMode;
+            if (!reanalyzeSelectMode) selectedReanalyzeIndices.clear();
+            render(container);
+            return;
+          }
+
+          if (closest("#reanalyzeCancelBtn")) {
+            reanalyzeSelectMode = false;
+            selectedReanalyzeIndices.clear();
+            render(container);
+            return;
+          }
+
+          if (closest("#reanalyzeSelectAllBtn")) {
+            for (const entry of activeCtx.analyzableEntries) {
+              selectedReanalyzeIndices.add(entry.origIdx);
+            }
+            render(container);
+            return;
+          }
+
+          if (closest("#reanalyzeClearBtn")) {
+            selectedReanalyzeIndices.clear();
+            render(container);
+            return;
+          }
+
+          if (closest("#reanalyzeRunSelectedBtn")) {
+            await runSelectedReanalyze(activeCtx);
+            return;
+          }
+
+          if (closest("#splitSessionByTargetBtn")) {
+            await runSplitSession(activeCtx);
+            return;
+          }
+
+          if (closest("#logPageFirstBtn")) {
+            if (activeCtx.s.sessionLogPage > 1) { activeCtx.s.sessionLogPage = 1; render(container); }
+            return;
+          }
+          if (closest("#logPagePrevBtn")) {
+            if (activeCtx.s.sessionLogPage > 1) { activeCtx.s.sessionLogPage--; render(container); }
+            return;
+          }
+          if (closest("#logPageNextBtn")) {
+            if (activeCtx.s.sessionLogPage < activeCtx.totalPages) { activeCtx.s.sessionLogPage++; render(container); }
+            return;
+          }
+          if (closest("#logPageLastBtn")) {
+            if (activeCtx.s.sessionLogPage < activeCtx.totalPages) { activeCtx.s.sessionLogPage = activeCtx.totalPages; render(container); }
+            return;
+          }
+
+          const logRow = closest(".layer-log-row");
+          if (logRow) {
+            if (closest(".btn-del-solve, .btn-reattempt-solve, .btn-replay-solve, .solve-date-clock-wrap, .reanalyze-row-cb")) return;
+            const origIdx = Number(logRow.dataset.index);
+            if (activeCtx.showCbCol) {
+              if (activeCtx.analyzableOrigIdxSet.has(origIdx)) {
+                if (selectedReanalyzeIndices.has(origIdx)) selectedReanalyzeIndices.delete(origIdx);
+                else selectedReanalyzeIndices.add(origIdx);
+                render(container);
+              }
+              return;
+            }
+            const solve = activeCtx.allSessSolves[origIdx];
+            if (solve) getSolveDetailModal()?.open?.(solve, logRow.dataset.num);
+          }
+        });
+
+        container.addEventListener("change", (e) => {
+          const activeCtx = containerCtxMap.get(container);
+          if (!activeCtx) return;
+          const target = e?.target;
+          if (!target) return;
+
+          if (target.id === "reanalyzeSelectPageCb") {
+            const wantSelect = typeof target.checked === "boolean" ? target.checked : !activeCtx.isPageAllSelected;
+            for (const idx of activeCtx.pageAnalyzableOrigIndices) {
+              if (wantSelect) selectedReanalyzeIndices.add(idx);
+              else selectedReanalyzeIndices.delete(idx);
+            }
+            render(container);
+            return;
+          }
+
+          if (target.classList?.contains("reanalyze-row-cb")) {
+            e.stopPropagation();
+            const origIdx = Number(target.dataset?.origIdx);
+            if (!activeCtx.analyzableOrigIdxSet.has(origIdx)) return;
+            const checked = typeof target.checked === "boolean" ? target.checked : !selectedReanalyzeIndices.has(origIdx);
+            if (checked) selectedReanalyzeIndices.add(origIdx);
+            else selectedReanalyzeIndices.delete(origIdx);
+            render(container);
+            return;
+          }
+
+          if (target.id === "sessionLogPageSizeSelect") {
+            const sz = Number(target.value);
+            if (LOG_PAGE_SIZE_OPTIONS.includes(sz)) {
+              activeCtx.s.sessionLogPageSize = sz;
+              activeCtx.s.sessionLogPage = 1;
+              appStore.saveSettings();
+              getSolvePanel()?.renderSolvePanel?.();
+              render(container);
+            }
+          }
+        });
+
+        container.addEventListener("keydown", (e) => {
+          const activeCtx = containerCtxMap.get(container);
+          if (!activeCtx) return;
+          if (e.key === "Enter" && e.target?.matches?.("[data-cfop-goal-input]")) {
+            e.preventDefault();
+            e.stopPropagation();
+            applyCustomGoal(e.target.value, activeCtx);
+          }
+        });
+
+        container.addEventListener("mouseout", (e) => {
+          const wrap = typeof e?.target?.closest === "function" ? e.target.closest(".solve-date-clock-wrap.is-open") : null;
+          if (!wrap) return;
+          if (e.relatedTarget && typeof wrap.contains === "function" && wrap.contains(e.relatedTarget)) return;
+          wrap.classList.remove("is-open");
+          const btn = wrap.querySelector?.(".btn-solve-date-clock");
+          if (btn && typeof document !== "undefined" && document.activeElement === btn) btn.blur();
+        });
+      }
+      return;
+    }
+
     container.querySelectorAll("[data-cfop-metric]").forEach(btn => {
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -1503,13 +2074,6 @@ export function createSessionLogView({
       });
     });
 
-    const applyCustomGoal = (rawVal) => {
-      const nextGoal = sanitizeCfopGoalSec(rawVal, 0);
-      if (!nextGoal) return;
-      s.cfopGoalSec = nextGoal;
-      appStore.saveSettings();
-      render(container);
-    };
     const customGoalInput = container.querySelector("[data-cfop-goal-input]");
     if (customGoalInput) {
       customGoalInput.addEventListener("click", (e) => e.stopPropagation());
@@ -1517,13 +2081,13 @@ export function createSessionLogView({
         if (e.key === "Enter") {
           e.preventDefault();
           e.stopPropagation();
-          applyCustomGoal(customGoalInput.value);
+          applyCustomGoal(customGoalInput.value, ctx);
         }
       });
     }
     container.querySelector("[data-cfop-goal-apply]")?.addEventListener("click", (e) => {
       e.stopPropagation();
-      applyCustomGoal(customGoalInput?.value);
+      applyCustomGoal(customGoalInput?.value, ctx);
     });
 
     container.querySelectorAll("[data-oll-mode]").forEach(btn => {
@@ -1627,34 +2191,17 @@ export function createSessionLogView({
       });
     });
 
-    const openCaseSolvesFromEl = (el) => {
-      if (!el || typeof onOpenCaseSolves !== "function") return;
-      const caseId = el.dataset.caseSolvesId;
-      if (!caseId) return;
-      const rawPuzzle = el.dataset.caseSolvesPuzzle || s.currentPuzzle;
-      const targetPuzzle = s.currentPuzzle === "333oh" && rawPuzzle === "333" ? "333oh" : rawPuzzle;
-      onOpenCaseSolves({
-        puzzleId: targetPuzzle,
-        trackId: el.dataset.caseSolvesTrack || s.currentTrackId,
-        caseId,
-        caseLabel: el.dataset.caseSolvesLabel || caseId,
-        caseName: el.dataset.caseSolvesName || caseId,
-        svgCaseId: el.dataset.caseSolvesSvg || caseId,
-        solveEntries: allIndexed.map(e => ({ solve: e.s, solveNum: e.num }))
-      });
-    };
-
     container.querySelectorAll(".cfop-case-solves-btn").forEach(btn => {
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
-        openCaseSolvesFromEl(btn);
+        openCaseSolvesFromEl(btn, ctx);
       });
     });
 
     container.querySelectorAll(".cfop-case-row-clickable").forEach(row => {
       row.addEventListener("click", (e) => {
         if (e.target?.closest?.(".cfop-drill-case-btn, .cfop-case-tag-btn, .cfop-case-solves-btn")) return;
-        openCaseSolvesFromEl(row);
+        openCaseSolvesFromEl(row, ctx);
       });
     });
 
@@ -1730,50 +2277,9 @@ export function createSessionLogView({
       });
     });
 
-    container.querySelector("#reanalyzeRunSelectedBtn")?.addEventListener("click", async () => {
-      const selectedSolves = [...selectedReanalyzeIndices]
-        .filter(idx => analyzableOrigIdxSet.has(idx))
-        .map(idx => allSessSolves[idx])
-        .filter(Boolean);
-      if (selectedSolves.length === 0) return;
-      const res = is2x2Puzzle
-        ? await reanalyzeTwoByTwoSolves(selectedSolves, twoByTwoOpts)
-        : await reanalyzeCfopSolves(selectedSolves, metricOpts);
-      reanalyzeSelectMode = false;
-      selectedReanalyzeIndices.clear();
-      appStore.saveSessions?.();
-      getSolvePanel()?.renderSolvePanel?.();
-      render(container);
-      showToast(`Re-analyzed ${res.updated} solve${res.updated === 1 ? "" : "s"}.`, "success", 2400);
-    });
+    container.querySelector("#reanalyzeRunSelectedBtn")?.addEventListener("click", () => runSelectedReanalyze(ctx));
 
-    container.querySelector("#splitSessionByTargetBtn")?.addEventListener("click", async () => {
-      const puzzle = sess.puzzle || s.currentPuzzle || "222";
-      const puzzleShortName = PUZZLES[puzzle]?.shortName || puzzle;
-      const plan = planSessionSplitByTarget(s.sessions, sess.id, {
-        puzzleShortName,
-        getPuzzleShortName: (pid) => PUZZLES[pid]?.shortName || pid,
-        getTargetLabel: (t, pid) => getSolveTargetLabel(pid || puzzle, t)
-      });
-      if (!plan.canSplit) return;
-      const destLines = plan.destinations
-        .map(d => `- Move ${d.count} ${d.puzzleLabel ? `${d.puzzleLabel} ` : ""}"${d.targetLabel}" solve${d.count === 1 ? "" : "s"} -> ${d.action === "merge" ? "existing session" : "new session"} "${d.sessionName}"`)
-        .join("\n");
-      const ok = await modalManager.confirmDialog({
-        title: "Split Mixed Session",
-        message: `"${sess.name}" contains solves from multiple targets or puzzles.\n\nKeep ${plan.keepCount} "${plan.keepTargetLabel}" solve${plan.keepCount === 1 ? "" : "s"} in "${sess.name}":\n${destLines}`,
-        confirmLabel: `Split ${plan.movedCount} Solve${plan.movedCount === 1 ? "" : "s"}`
-      });
-      if (!ok) return;
-      const res = appStore.splitSessionByTarget(sess.id);
-      if (!res?.canSplit) return;
-      sessionLogFilter = "all";
-      s.sessionLogPage = 1;
-      getSessionModal()?.populateSessionSelect?.();
-      getSolvePanel()?.renderSolvePanel?.();
-      render(container);
-      showToast(`Split ${res.movedCount} solve${res.movedCount === 1 ? "" : "s"} into ${res.destinations.length} target session${res.destinations.length === 1 ? "" : "s"}.`, "success", 3200);
-    });
+    container.querySelector("#splitSessionByTargetBtn")?.addEventListener("click", () => runSplitSession(ctx));
 
     const pageSizeSelect = container.querySelector("#sessionLogPageSizeSelect");
     pageSizeSelect?.addEventListener("change", () => {
@@ -1842,28 +2348,9 @@ export function createSessionLogView({
     });
 
     container.querySelectorAll(".btn-del-solve").forEach(btn => {
-      btn.addEventListener("click", async (e) => {
+      btn.addEventListener("click", (e) => {
         e.stopPropagation();
-        const idx = Number(btn.dataset.index);
-        const solve = allSessSolves[idx];
-        if (!solve) return;
-        const ok = await modalManager.confirmDialog({
-          title: "Delete Solve",
-          message: `Delete solve #${btn.dataset.num} (${formatSolveDisplay(solve)})?`,
-          confirmLabel: "Delete",
-          danger: true
-        });
-        if (!ok) return;
-        const [removed] = allSessSolves.splice(idx, 1);
-        const fp = getSolveFingerprint(removed);
-        if (fp) recordTombstone("solves", fp);
-        if (s.lastSolve === solve || (s.lastSolve && s.lastSolve.at === solve.at)) {
-          s.lastSolve = allSessSolves.length ? allSessSolves[allSessSolves.length - 1] : null;
-        }
-        appStore.setSolves(allSessSolves);
-        getSessionModal()?.populateSessionSelect?.();
-        getSolvePanel()?.renderSolvePanel?.();
-        render(container);
+        return deleteSolveAtIndex(ctx, Number(btn.dataset.index), btn.dataset.num);
       });
     });
   }

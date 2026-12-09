@@ -319,12 +319,25 @@ export function createSettingsModalController({
   const settingsOhTableOffBtn = typeof document !== "undefined" ? document.getElementById("settingsOhTableOffBtn") : null;
   const settingsSpeedBtns = typeof document !== "undefined" ? Array.from(document.querySelectorAll(".settings-speed-btn[data-settings-speed]")) : [];
 
+  function isModalOpen() {
+    return Boolean(modal && !modal.hidden);
+  }
+  let togglesDirty = true;
+  let eventsDirty = true;
+  let customEventsDirty = true;
+  let colorsDirty = true;
+
   function setPickingColor(isPicking) {
     if (!modal) return;
     modal.classList.toggle("picking-color", Boolean(isPicking));
   }
 
-  function renderToggles() {
+  function renderToggles({ force = false } = {}) {
+    if (!force && !isModalOpen()) {
+      togglesDirty = true;
+      return;
+    }
+    togglesDirty = false;
     const s = appStore.state;
     if (settingsShowTooltips) settingsShowTooltips.checked = Boolean(s.showTooltips);
     const statsMode = s.statsDisplayMode || (s.showStatsPanel === false ? "none" : (s.advancedMode ? "advanced" : "basic"));
@@ -570,8 +583,12 @@ export function createSettingsModalController({
     return Object.entries(targetMap).every(([k, v]) => sanitizeThemeHex(currentMap[k]) === sanitizeThemeHex(v));
   }
 
-  function syncColorPresetStates() {
+  function syncColorPresetStates({ force = false } = {}) {
     if (typeof document === "undefined") return;
+    if (!force && !isModalOpen()) {
+      colorsDirty = true;
+      return;
+    }
     document.querySelectorAll("[data-preset]").forEach(btn => {
       const preset = COLOR_PRESETS[btn.dataset.preset];
       const match = paletteMatches(CUBE_COLORS, preset);
@@ -703,16 +720,26 @@ export function createSettingsModalController({
     );
   }
 
-  function renderColorPickers() {
+  function renderColorPickers({ force = false } = {}) {
+    if (!force && !isModalOpen()) {
+      colorsDirty = true;
+      return;
+    }
+    colorsDirty = false;
     renderThemeSectionWidget("light", lightThemeColorGrid);
     renderThemeSectionWidget("dark", darkThemeColorGrid);
     renderCubeColorsWidget();
     renderThemeSectionWidget("bld", bldColorGrid);
     syncThemePreviewButtons();
-    syncColorPresetStates();
+    syncColorPresetStates({ force: true });
   }
 
-  function renderEventsGrid() {
+  function renderEventsGrid({ force = false } = {}) {
+    if (!force && !isModalOpen()) {
+      eventsDirty = true;
+      return;
+    }
+    eventsDirty = false;
     const s = appStore.state;
     const allowExtraPuzzles = isExperimentalEnabled(s, "extraPuzzles");
     const allowCustomEvents = isExperimentalEnabled(s, "customEvents");
@@ -753,7 +780,12 @@ export function createSettingsModalController({
     `).join("");
   }
 
-  function renderCustomEvents() {
+  function renderCustomEvents({ force = false } = {}) {
+    if (!force && !isModalOpen()) {
+      customEventsDirty = true;
+      return;
+    }
+    customEventsDirty = false;
     if (!settingsCustomEventsList) return;
     const list = appStore.state.customEvents || [];
     if (!list.length) {
@@ -1061,9 +1093,10 @@ export function createSettingsModalController({
     sessionFilterValue = appStore?.state?.currentPuzzle || "all";
     setActiveTab(activeTab);
     setActiveColorSubtab(activeColorSubtab);
-    renderColorPickers();
-    renderToggles();
-    renderCustomEvents();
+    if (colorsDirty) renderColorPickers({ force: true });
+    if (togglesDirty) renderToggles({ force: true });
+    if (eventsDirty) renderEventsGrid({ force: true });
+    if (customEventsDirty) renderCustomEvents({ force: true });
     if (activeTab === "sessions") {
       renderSessionsManager();
       sessionsManagerDirty = false;

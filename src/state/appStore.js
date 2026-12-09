@@ -1688,7 +1688,12 @@ export class AppStore {
       trackId: this.state.currentTrackId,
       mode: this.state.mode,
       trainSubMode: this.state.trainSubMode,
-      solveTarget: this.state.solveTarget
+      solveTarget: this.state.solveTarget,
+      darkMode: Boolean(this.state.darkMode),
+      showReflection: Boolean(this.state.showReflection),
+      alwaysWhiteBottom: Boolean(this.state.alwaysWhiteBottom),
+      themeColorsSig: JSON.stringify(this.state.themeColors || {}),
+      cubeColorsSig: JSON.stringify(CUBE_COLORS)
     };
     this._isHydrating = true;
     try {
@@ -1939,7 +1944,12 @@ export class AppStore {
             trackId: s.currentTrackId,
             mode: s.mode,
             trainSubMode: s.trainSubMode,
-            solveTarget: s.solveTarget
+            solveTarget: s.solveTarget,
+            darkMode: Boolean(s.darkMode),
+            showReflection: Boolean(s.showReflection),
+            alwaysWhiteBottom: Boolean(s.alwaysWhiteBottom),
+            themeColorsSig: JSON.stringify(s.themeColors || {}),
+            cubeColorsSig: JSON.stringify(CUBE_COLORS)
           };
           const nextSessions = this._sessionsModifiedBeforeIdbHydrate
             ? mergeSessionLists(s.sessions, res.sessions)

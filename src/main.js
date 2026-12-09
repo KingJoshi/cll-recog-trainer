@@ -4,7 +4,7 @@ import './styles/index.css';
 import { PUZZLES, onPreferredAlgChange } from './data/algRegistry.js';
 import { createLazyViewProxy } from './ui/lazyViewProxy.js';
 import { solveReplayViewer } from './replayView.js';
-import { clearSvgCache, applyColorsTo3DCube } from './caseVisualizer.js';
+import { CUBE_COLORS, clearSvgCache, applyColorsTo3DCube } from './caseVisualizer.js';
 import { smartCube } from './smartCube.js';
 import { appStore, isTimerViewMode, isSimulateViewMode, ALL_BUILTIN_EVENT_IDS, isPuzzleEnabled, isTrackEnabled, isExperimentalEnabled, getFallbackTrackForPuzzle } from './state/appStore.js';
 import { stopMetronome } from './services/audioService.js';
@@ -895,15 +895,31 @@ function refreshAllViewsAfterHydrate() {
   const subModeChanged = Boolean(prev.trainSubMode && prev.trainSubMode !== s.trainSubMode);
   const targetChanged = Boolean(prev.solveTarget && prev.solveTarget !== s.solveTarget);
 
-  clearSvgCache();
-  cubeStage.applyTheme();
-  if (puzzleChanged || !cubeStage.getDisplay()) {
-    cubeStage.mountScrambleDisplay(s.currentPuzzle);
-  } else {
-    cubeStage.applyReflection();
+  const visualsChanged =
+    prev.darkMode !== Boolean(s.darkMode) ||
+    prev.showReflection !== Boolean(s.showReflection) ||
+    prev.themeColorsSig !== JSON.stringify(s.themeColors || {}) ||
+    prev.cubeColorsSig !== JSON.stringify(CUBE_COLORS) ||
+    puzzleChanged ||
+    !cubeStage.getDisplay();
+
+  const pickerNeedsRebuild =
+    visualsChanged ||
+    prev.alwaysWhiteBottom !== Boolean(s.alwaysWhiteBottom) ||
+    trackChanged ||
+    modeChanged;
+
+  if (visualsChanged) {
+    clearSvgCache();
+    cubeStage.applyTheme();
+    if (puzzleChanged || !cubeStage.getDisplay()) {
+      cubeStage.mountScrambleDisplay(s.currentPuzzle);
+    } else {
+      cubeStage.applyReflection();
+    }
+    applyColorsTo3DCube(cubeStage.getDisplay());
+    if (studyView?.activeDisplay3d) applyColorsTo3DCube(studyView.activeDisplay3d);
   }
-  applyColorsTo3DCube(cubeStage.getDisplay());
-  if (studyView?.activeDisplay3d) applyColorsTo3DCube(studyView.activeDisplay3d);
 
   navCtrl?.renderPuzzleButtons?.();
 
@@ -925,7 +941,9 @@ function refreshAllViewsAfterHydrate() {
   casePickerCtrl?.syncSettingsPanel?.();
   statsCtrl?.syncStatsPanel?.();
   sessionModal?.populateSessionSelect?.();
-  casePickerCtrl?.buildCasePicker?.();
+  if (pickerNeedsRebuild) {
+    casePickerCtrl?.buildCasePicker?.();
+  }
   casePickerCtrl?.renderSelection?.();
   freeMovesCtrl?.updateUI?.();
   navCtrl?.updateSolveOrientationLabel?.();
