@@ -32,7 +32,7 @@ import {
 
 export const DEFAULT_333_TUTORIAL_SCRAMBLE = "R U2 F' L2 D R' B U2 F2 D' L2 U R2";
 
-const cubeManager333 = createInlineCubeManager({ maxLive: 10 });
+const cubeManager333 = createInlineCubeManager({ maxLive: 6 });
 
 export function createThreeByThreeTutorialState() {
   return {

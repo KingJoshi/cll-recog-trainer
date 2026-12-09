@@ -76,7 +76,7 @@ function seekPlayerToMoveCount(el, idx, setupCount, totalCount, targetCount) {
   return clamped;
 }
 
-export function createInlineCubeManager({ maxLive = 10 } = {}) {
+export function createInlineCubeManager({ maxLive = 6, loadDisplay = getScrambleDisplay } = {}) {
   const state = {
     container: null,
     observer: null,
@@ -143,10 +143,16 @@ export function createInlineCubeManager({ maxLive = 10 } = {}) {
     if (idx >= 0) state.lru.splice(idx, 1);
     state.lru.push(id);
     while (state.lru.length > maxLive) {
-      const victimIdx = state.lru.findIndex(candId => {
+      let victimIdx = state.lru.findIndex(candId => {
         const c = state.cards.get(candId);
         return c && !c.intersecting && !c.playing && candId !== state.activePlayingId;
       });
+      if (victimIdx < 0) {
+        victimIdx = state.lru.findIndex(candId => {
+          const c = state.cards.get(candId);
+          return candId !== id && candId !== state.activePlayingId && (!c || !c.playing);
+        });
+      }
       if (victimIdx < 0) break;
       const [victimId] = state.lru.splice(victimIdx, 1);
       const victim = state.cards.get(victimId);
@@ -204,7 +210,7 @@ export function createInlineCubeManager({ maxLive = 10 } = {}) {
 
     entry.mountPromise = (async () => {
       try {
-        const SD = await getScrambleDisplay();
+        const SD = await loadDisplay();
         if (!SD || lGen !== entry.loadGen || gGen !== state.gen || !entry.wrapEl?.isConnected) return null;
 
         const spd = Number(state.getSimSpeed?.() || 1) || 1;

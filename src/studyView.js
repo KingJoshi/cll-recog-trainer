@@ -91,7 +91,7 @@ export const TWO_LOOK_PLL_STUDY_IDS = new Set([
   "T", "Y", "Ua", "Ub", "H", "Z"
 ]);
 
-const MAX_TWOSIDED_3D = 12;
+const MAX_TWOSIDED_3D = 6;
 
 export class StudyView {
   constructor(options) {
@@ -1814,10 +1814,16 @@ export class StudyView {
       if (idx >= 0) state.lru.splice(idx, 1);
       state.lru.push(caseId);
       while (state.lru.length > MAX_TWOSIDED_3D) {
-        const victimIdx = state.lru.findIndex(cand => {
+        let victimIdx = state.lru.findIndex(cand => {
           const item = state.cards.get(cand);
           return item && !item.intersecting && !item.playing;
         });
+        if (victimIdx < 0) {
+          victimIdx = state.lru.findIndex(cand => {
+            const item = state.cards.get(cand);
+            return cand !== caseId && (!item || !item.playing);
+          });
+        }
         if (victimIdx < 0) break;
         const [victimId] = state.lru.splice(victimIdx, 1);
         const victim = state.cards.get(victimId);
@@ -2124,15 +2130,6 @@ export class StudyView {
       }, { rootMargin: '140px 0px', threshold: 0.01 });
       state.observer = obs;
       wraps.forEach(w => obs.observe(w));
-
-      const vh = window.innerHeight || 900;
-      for (const entry of state.cards.values()) {
-        const rect = entry.wrapEl.getBoundingClientRect?.();
-        if (rect && rect.width > 0 && rect.height > 0 && rect.bottom >= -140 && rect.top <= vh + 140) {
-          entry.intersecting = true;
-          void ensureMounted(entry);
-        }
-      }
     } else {
       let mounted = 0;
       for (const entry of state.cards.values()) {

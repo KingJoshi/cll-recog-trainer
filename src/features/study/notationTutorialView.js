@@ -434,7 +434,7 @@ export function createNotationTutorialView({
   let rendered = false;
   let renderedPuzzle = null;
 
-  const inlineCubes = createInlineCubeManager({ maxLive: 12 });
+  const inlineCubes = createInlineCubeManager({ maxLive: 6 });
 
   function renderTurnCardControls(id) {
     return `

@@ -1,7 +1,7 @@
 // Main 3D cube display lifecycle, scramble application, camera reset, theme, and reflection facelets
 
-import { ScrambleDisplay } from 'scramble-display';
-import { applyColorsTo3DCube, ensure3x3FoundationOpaque } from '../caseVisualizer.js';
+import { loadScrambleDisplay } from '../cube/scrambleDisplayLoader.js';
+import { applyColorsTo3DCube } from '../caseVisualizer.js';
 import { applyThemeColorsToCss } from '../services/themeColors.js';
 import { smartCube } from '../smartCube.js';
 import { PUZZLES } from '../data/algRegistry.js';
@@ -12,9 +12,13 @@ export function createCubeStageController({
   resetOrientationBtn = null,
   themeToggleBtn = null,
   onScrambleApplied = null,
-  getStudyView = () => null
+  getStudyView = () => null,
+  loadDisplay = loadScrambleDisplay
 } = {}) {
+  let cachedEl = null;
   let el = null;
+  let mountToken = 0;
+  let pendingMountPuzzle = null;
   let currentBaseDisplayScramble = "";
   let twoSidedLocked = false;
   let lockBadgeEl = null;
@@ -119,26 +123,92 @@ export function createCubeStageController({
     getStudyView()?.applyReflection?.();
   }
 
-  function mountScrambleDisplay(puzzleId = appStore.state.currentPuzzle) {
-    if (!displayContainer) return null;
-    displayContainer.innerHTML = "";
-    const pDef = PUZZLES[puzzleId];
-    if (pDef?.isCustomEvent && (!pDef.wcaEvent || pDef.wcaEvent === "none")) {
-      el = null;
-      return null;
+  function configureDisplayElement(targetEl, targetEvent) {
+    if (!targetEl || !displayContainer) return;
+    if (targetEl.event !== targetEvent) {
+      targetEl.event = targetEvent;
     }
-    const rawEvent = pDef?.isCustomEvent ? pDef.wcaEvent : puzzleId;
-    el = new ScrambleDisplay();
-    el.player.hintFacelets = appStore.state.showReflection ? "floating" : "none";
-    el.event = rawEvent === "333oh" ? "333" : rawEvent;
-    el.visualization = "3D";
+    targetEl.visualization = "3D";
+    if (targetEl.player) {
+      targetEl.player.hintFacelets = appStore.state.showReflection ? "floating" : "none";
+    }
+    if (targetEl.parentNode !== displayContainer) {
+      displayContainer.innerHTML = "";
+      displayContainer.appendChild(targetEl);
+    } else if (displayContainer.firstChild !== targetEl || displayContainer.childNodes.length > (lockBadgeEl?.parentNode === displayContainer ? 2 : 1)) {
+      Array.from(displayContainer.childNodes).forEach(child => {
+        if (child !== targetEl && child !== lockBadgeEl) {
+          child.remove?.();
+        }
+      });
+    }
+    if (currentBaseDisplayScramble) {
+      targetEl.scramble = currentBaseDisplayScramble;
+      if (targetEl.player) {
+        try {
+          targetEl.player.pause();
+          if (targetEl.player.experimentalModel?.catchUpMove) {
+            targetEl.player.experimentalModel.catchUpMove.set({ move: null, amount: 0 });
+          }
+          targetEl.player.jumpToEnd();
+        } catch {}
+      }
+    }
     applyReflection();
-    displayContainer.appendChild(el);
-    applyColorsTo3DCube(el);
+    applyColorsTo3DCube(targetEl);
     updateTwoSidedLockOverlay();
     if (twoSidedLocked) {
       applyCameraPreset(25, 35, 6);
     }
+  }
+
+  function mountScrambleDisplay(puzzleId = appStore.state.currentPuzzle) {
+    if (!displayContainer) return null;
+    const pDef = PUZZLES[puzzleId];
+    if (pDef?.isCustomEvent && (!pDef.wcaEvent || pDef.wcaEvent === "none")) {
+      mountToken++;
+      pendingMountPuzzle = null;
+      if (el && el.parentNode === displayContainer) {
+        el.remove();
+      }
+      displayContainer.innerHTML = "";
+      el = null;
+      return null;
+    }
+
+    const rawEvent = pDef?.isCustomEvent ? pDef.wcaEvent : puzzleId;
+    const targetEvent = rawEvent === "333oh" ? "333" : rawEvent;
+
+    // Fast path: reuse existing ScrambleDisplay instance across puzzle switches instead of leaking a WebGL renderer
+    if (cachedEl) {
+      mountToken++;
+      pendingMountPuzzle = null;
+      el = cachedEl;
+      configureDisplayElement(el, targetEvent);
+      return el;
+    }
+
+    if (pendingMountPuzzle === puzzleId) {
+      return null;
+    }
+
+    const myToken = ++mountToken;
+    pendingMountPuzzle = puzzleId;
+    void Promise.resolve(loadDisplay()).then(SD => {
+      if (!SD || myToken !== mountToken || !displayContainer) {
+        if (pendingMountPuzzle === puzzleId) pendingMountPuzzle = null;
+        return;
+      }
+      pendingMountPuzzle = null;
+      if (!cachedEl) {
+        cachedEl = new SD();
+      }
+      el = cachedEl;
+      displayContainer.innerHTML = "";
+      configureDisplayElement(el, targetEvent);
+    }).catch(() => {
+      if (pendingMountPuzzle === puzzleId) pendingMountPuzzle = null;
+    });
     return el;
   }
 
@@ -183,8 +253,6 @@ export function createCubeStageController({
       setDarkMode(!appStore.state.darkMode);
     });
   }
-
-  void ensure3x3FoundationOpaque();
 
   return {
     getDisplay: () => el,

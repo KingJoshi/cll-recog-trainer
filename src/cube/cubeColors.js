@@ -289,41 +289,13 @@ export function applyColorsToThreeJSPuzzle(p, colors = CUBE_COLORS) {
   return needsRender;
 }
 
-let _foundationOpaquePromise = null;
 export async function ensure3x3FoundationOpaque() {
-  if (typeof window === "undefined") return;
-  if (_foundationOpaquePromise) return _foundationOpaquePromise;
-
-  _foundationOpaquePromise = (async () => {
-    try {
-      const sdClass = customElements.get("scramble-display");
-      if (sdClass) {
-        const temp = new sdClass();
-        temp.event = "333";
-        temp.visualization = "3D";
-        temp.hintFacelets = "floating";
-        temp.style.position = "fixed";
-        temp.style.opacity = "0";
-        temp.style.pointerEvents = "none";
-        temp.style.top = "-9999px";
-        temp.style.left = "-9999px";
-        document.body.appendChild(temp);
-        const p = await temp.player.experimentalCurrentThreeJSPuzzleObject();
-        if (p) {
-          applyColorsToThreeJSPuzzle(p);
-        }
-        temp.remove();
-      }
-    } catch {
-      // Non-critical background patch
-    }
-  })();
-  return _foundationOpaquePromise;
+  // No-op: avoid constructing a throwaway off-screen 3D cube at boot (saves a WebGL renderer and defers Three.js loading)
+  return undefined;
 }
 
 export async function applyColorsTo3DCube(scrambleDisplayEl, colors = CUBE_COLORS) {
   if (typeof window === "undefined" || !scrambleDisplayEl) return;
-  void ensure3x3FoundationOpaque();
 
   for (let attempt = 0; attempt < 20; attempt++) {
     try {

@@ -505,16 +505,27 @@ export function renderFirstFaceStudyHtml() {
   `;
 }
 
+const MAX_FF_3D = 6;
+
 const ffCards3d = {
   cards: new Map(),
-  gen: 0
+  lru: [],
+  observer: null,
+  gen: 0,
+  getSimSpeed: () => 1,
+  getShowReflection: () => true
 };
 
 function teardownFirstFace3d() {
   ffCards3d.gen++;
+  if (ffCards3d.observer) {
+    try { ffCards3d.observer.disconnect(); } catch {}
+    ffCards3d.observer = null;
+  }
   for (const entry of ffCards3d.cards.values()) {
     entry.loadGen++;
     entry.pendingSeek = false;
+    entry.mountPromise = null;
     if (entry.displayEl) {
       try {
         entry.displayEl.player?.pause?.();
@@ -525,6 +536,134 @@ function teardownFirstFace3d() {
     entry.indexer = null;
   }
   ffCards3d.cards.clear();
+  ffCards3d.lru = [];
+}
+
+function touchFfLru(id) {
+  const idx = ffCards3d.lru.indexOf(id);
+  if (idx >= 0) ffCards3d.lru.splice(idx, 1);
+  ffCards3d.lru.push(id);
+  while (ffCards3d.lru.length > MAX_FF_3D) {
+    let victimIdx = ffCards3d.lru.findIndex(candId => {
+      const c = ffCards3d.cards.get(candId);
+      return c && !c.intersecting && !c.playing;
+    });
+    if (victimIdx < 0) {
+      victimIdx = ffCards3d.lru.findIndex(candId => {
+        const c = ffCards3d.cards.get(candId);
+        return candId !== id && (!c || !c.playing);
+      });
+    }
+    if (victimIdx < 0) break;
+    const [victimId] = ffCards3d.lru.splice(victimIdx, 1);
+    const victim = ffCards3d.cards.get(victimId);
+    if (victim?.displayEl) {
+      victim.loadGen++;
+      victim.pendingSeek = false;
+      try {
+        victim.displayEl.player?.pause?.();
+        victim.displayEl.remove?.();
+      } catch {}
+      victim.displayEl = null;
+      victim.indexer = null;
+      victim.mountPromise = null;
+      if (victim.wrapEl?.isConnected) {
+        victim.wrapEl.removeAttribute('data-ff-mounted');
+        victim.wrapEl.innerHTML = '<span class="study-visual-loading">3D Cube</span>';
+      }
+    }
+  }
+}
+
+async function ensureFirstFaceCardMounted(entry) {
+  if (!entry || entry.gen !== ffCards3d.gen || !entry.wrapEl?.isConnected) return null;
+  if (entry.displayEl) {
+    touchFfLru(entry.id);
+    return entry.displayEl;
+  }
+  if (entry.mountPromise) return entry.mountPromise;
+
+  const lGen = ++entry.loadGen;
+  const gGen = entry.gen;
+  entry.mountPromise = (async () => {
+    try {
+      const SD = await getFlbScrambleDisplay();
+      if (!SD || lGen !== entry.loadGen || gGen !== ffCards3d.gen || !entry.wrapEl?.isConnected) return null;
+
+      const spd = Number(ffCards3d.getSimSpeed ? ffCards3d.getSimSpeed() : 1) || 1;
+      const showRefl = ffCards3d.getShowReflection ? ffCards3d.getShowReflection() : true;
+
+      const el = new SD();
+      el.event = '222';
+      el.visualization = '3D';
+      el.scramble = entry.combinedMoves.join(' ');
+      if (el.player) {
+        el.player.hintFacelets = showRefl ? 'floating' : 'none';
+        el.player.tempoScale = spd;
+      }
+      entry.wrapEl.innerHTML = '';
+      entry.wrapEl.appendChild(el);
+      if (el.player) {
+        el.player.hintFacelets = showRefl ? 'floating' : 'none';
+        el.player.tempoScale = spd;
+      }
+      entry.wrapEl.dataset.ffMounted = 'true';
+      entry.displayEl = el;
+      touchFfLru(entry.id);
+      void applyColorsTo3DCube(el);
+
+      if (el.player?.experimentalModel) {
+        el.player.experimentalModel.indexer.addFreshListener((idx) => {
+          if (entry.displayEl === el) entry.indexer = idx;
+        });
+        el.player.experimentalModel.detailedTimelineInfo.addFreshListener((info) => {
+          if (entry.displayEl !== el || entry.pendingSeek || !entry.indexer || entry.gen !== ffCards3d.gen) return;
+          try {
+            if (info.atStart || info.timestamp <= 0) {
+              if (entry.setupCount > 0) void seekFirstFaceEntry(entry, entry.setupCount);
+              else {
+                entry.moveCount = 0;
+                updateFirstFaceCardUi(entry, entry.playing);
+              }
+              return;
+            }
+            if (info.atEnd) {
+              entry.moveCount = entry.combinedMoves.length;
+              updateFirstFaceCardUi(entry, entry.playing);
+              return;
+            }
+            const mIdx = entry.indexer.timestampToIndex(info.timestamp);
+            const nextCount = mIdx + 1;
+            if (nextCount < entry.setupCount) {
+              void seekFirstFaceEntry(entry, entry.setupCount);
+              return;
+            }
+            entry.moveCount = nextCount;
+            updateFirstFaceCardUi(entry, entry.playing);
+          } catch {}
+        });
+        el.player.experimentalModel.coarseTimelineInfo.addFreshListener((info) => {
+          if (entry.displayEl !== el || entry.gen !== ffCards3d.gen) return;
+          updateFirstFaceCardUi(entry, Boolean(info.playing));
+        });
+
+        void el.player.experimentalModel.indexer.get().then((idx) => {
+          if (entry.displayEl === el && entry.gen === ffCards3d.gen) {
+            entry.indexer = idx;
+            entry.moveCount = seekPlayerWithIndexer(el, idx, entry.setupCount, entry.combinedMoves.length, entry.setupCount);
+            updateFirstFaceCardUi(entry, false);
+          }
+        }).catch(() => {});
+      }
+      return el;
+    } catch {
+      return null;
+    } finally {
+      entry.mountPromise = null;
+    }
+  })();
+
+  return entry.mountPromise;
 }
 
 function updateFirstFaceCardUi(entry, playing) {
@@ -580,11 +719,8 @@ async function mountFirstFaceCards3d(container, { getSimSpeed = () => 1, getShow
 
   teardownFirstFace3d();
   const curGen = ffCards3d.gen;
-  const SD = await getFlbScrambleDisplay();
-  if (!SD || curGen !== ffCards3d.gen) return;
-
-  const spd = Number(getSimSpeed ? getSimSpeed() : 1) || 1;
-  const showRefl = getShowReflection ? getShowReflection() : true;
+  ffCards3d.getSimSpeed = getSimSpeed;
+  ffCards3d.getShowReflection = getShowReflection;
 
   for (const wrapEl of wraps) {
     if (!wrapEl.isConnected || curGen !== ffCards3d.gen) continue;
@@ -611,74 +747,37 @@ async function mountFirstFaceCards3d(container, { getSimSpeed = () => 1, getShow
       moveCount: setupMoves.length,
       pendingSeek: false,
       playing: false,
+      intersecting: false,
+      mountPromise: null,
       loadGen: 0,
       gen: curGen
     };
     ffCards3d.cards.set(id, entry);
+  }
 
-    try {
-      const el = new SD();
-      el.event = '222';
-      el.visualization = '3D';
-      el.scramble = combinedMoves.join(' ');
-      if (el.player) {
-        el.player.hintFacelets = showRefl ? 'floating' : 'none';
-        el.player.tempoScale = spd;
+  if (typeof IntersectionObserver !== 'undefined') {
+    const obs = new IntersectionObserver((entries) => {
+      if (curGen !== ffCards3d.gen) return;
+      for (const io of entries) {
+        const id = io.target?.getAttribute?.('data-ff-card-id') || io.target?.dataset?.ffCardId;
+        const entry = id ? ffCards3d.cards.get(id) : null;
+        if (!entry) continue;
+        entry.intersecting = Boolean(io.isIntersecting);
+        if (io.isIntersecting) {
+          void ensureFirstFaceCardMounted(entry);
+        }
       }
-      wrapEl.innerHTML = '';
-      wrapEl.appendChild(el);
-      if (el.player) {
-        el.player.hintFacelets = showRefl ? 'floating' : 'none';
-        el.player.tempoScale = spd;
-      }
-      wrapEl.dataset.ffMounted = 'true';
-      entry.displayEl = el;
-      void applyColorsTo3DCube(el);
-
-      if (el.player?.experimentalModel) {
-        el.player.experimentalModel.indexer.addFreshListener((idx) => {
-          if (entry.displayEl === el) entry.indexer = idx;
-        });
-        el.player.experimentalModel.detailedTimelineInfo.addFreshListener((info) => {
-          if (entry.displayEl !== el || entry.pendingSeek || !entry.indexer || entry.gen !== ffCards3d.gen) return;
-          try {
-            if (info.atStart || info.timestamp <= 0) {
-              if (entry.setupCount > 0) void seekFirstFaceEntry(entry, entry.setupCount);
-              else {
-                entry.moveCount = 0;
-                updateFirstFaceCardUi(entry, entry.playing);
-              }
-              return;
-            }
-            if (info.atEnd) {
-              entry.moveCount = entry.combinedMoves.length;
-              updateFirstFaceCardUi(entry, entry.playing);
-              return;
-            }
-            const mIdx = entry.indexer.timestampToIndex(info.timestamp);
-            const nextCount = mIdx + 1;
-            if (nextCount < entry.setupCount) {
-              void seekFirstFaceEntry(entry, entry.setupCount);
-              return;
-            }
-            entry.moveCount = nextCount;
-            updateFirstFaceCardUi(entry, entry.playing);
-          } catch {}
-        });
-        el.player.experimentalModel.coarseTimelineInfo.addFreshListener((info) => {
-          if (entry.displayEl !== el || entry.gen !== ffCards3d.gen) return;
-          updateFirstFaceCardUi(entry, Boolean(info.playing));
-        });
-
-        void el.player.experimentalModel.indexer.get().then((idx) => {
-          if (entry.displayEl === el && entry.gen === ffCards3d.gen) {
-            entry.indexer = idx;
-            entry.moveCount = seekPlayerWithIndexer(el, idx, entry.setupCount, entry.combinedMoves.length, entry.setupCount);
-            updateFirstFaceCardUi(entry, false);
-          }
-        }).catch(() => {});
-      }
-    } catch {}
+    }, { rootMargin: '140px 0px', threshold: 0.01 });
+    ffCards3d.observer = obs;
+    wraps.forEach(w => obs.observe(w));
+  } else {
+    let mounted = 0;
+    for (const entry of ffCards3d.cards.values()) {
+      if (mounted >= MAX_FF_3D) break;
+      entry.intersecting = true;
+      mounted++;
+      void ensureFirstFaceCardMounted(entry);
+    }
   }
 }
 
@@ -688,44 +787,56 @@ export function bindFirstFaceStudyEvents(container, { onQuickSimSolutions, getSi
   container.querySelectorAll('.ff-card-reset-3d-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const entry = ffCards3d.cards.get(btn.dataset.ffCardId);
-      if (entry?.displayEl) void resetDisplayCamera(entry.displayEl);
+      if (!entry) return;
+      void ensureFirstFaceCardMounted(entry).then(el => {
+        if (el) void resetDisplayCamera(el);
+      });
     });
   });
 
   container.querySelectorAll('.ff-card-start-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const entry = ffCards3d.cards.get(btn.dataset.ffCardId);
-      if (entry) void seekFirstFaceEntry(entry, entry.setupCount);
+      if (!entry) return;
+      void ensureFirstFaceCardMounted(entry).then(el => {
+        if (el) void seekFirstFaceEntry(entry, entry.setupCount);
+      });
     });
   });
 
   container.querySelectorAll('.ff-card-play-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const entry = ffCards3d.cards.get(btn.dataset.ffCardId);
-      if (!entry?.displayEl?.player?.controller || entry.algMoves.length === 0) return;
-      for (const [id, other] of ffCards3d.cards.entries()) {
-        if (id !== entry.id && other.playing && other.displayEl?.player) {
-          try { other.displayEl.player.pause(); } catch {}
+      if (!entry || entry.algMoves.length === 0) return;
+      void ensureFirstFaceCardMounted(entry).then(el => {
+        if (!el?.player?.controller) return;
+        for (const [id, other] of ffCards3d.cards.entries()) {
+          if (id !== entry.id && other.playing && other.displayEl?.player) {
+            try { other.displayEl.player.pause(); } catch {}
+          }
         }
-      }
-      if (entry.moveCount >= entry.combinedMoves.length || entry.moveCount < entry.setupCount) {
-        void seekFirstFaceEntry(entry, entry.setupCount).then(() => {
-          setTimeout(() => { try { entry.displayEl?.player?.play?.(); } catch {} }, 40);
-        });
-        return;
-      }
-      try { entry.displayEl.player.controller.togglePlay(); } catch {}
+        if (entry.moveCount >= entry.combinedMoves.length || entry.moveCount < entry.setupCount) {
+          void seekFirstFaceEntry(entry, entry.setupCount).then(() => {
+            setTimeout(() => { try { entry.displayEl?.player?.play?.(); } catch {} }, 40);
+          });
+          return;
+        }
+        try { entry.displayEl.player.controller.togglePlay(); } catch {}
+      });
     });
   });
 
   container.querySelectorAll('.ff-card-next-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const entry = ffCards3d.cards.get(btn.dataset.ffCardId);
-      if (!entry?.displayEl?.player?.controller || entry.moveCount >= entry.combinedMoves.length) return;
-      try {
-        entry.displayEl.player.pause();
-        entry.displayEl.player.controller.animationController.play({ direction: 1, untilBoundary: 'move' });
-      } catch {}
+      if (!entry || entry.moveCount >= entry.combinedMoves.length) return;
+      void ensureFirstFaceCardMounted(entry).then(el => {
+        if (!el?.player?.controller) return;
+        try {
+          el.player.pause();
+          el.player.controller.animationController.play({ direction: 1, untilBoundary: 'move' });
+        } catch {}
+      });
     });
   });
 
@@ -1729,7 +1840,7 @@ function findQuickSimIndex(solutions, caseId, mode = 'primary') {
   return fallback >= 0 ? fallback : 0;
 }
 
-const MAX_MOUNTED_GRID_3D = 28;
+const MAX_MOUNTED_GRID_3D = 6;
 
 function parseSetupAndAlg(setupStr, algStr) {
   const rawSetup = `z2 ${setupStr || ''}`.trim();
@@ -2068,10 +2179,16 @@ function touchGridLru(id) {
   if (idx >= 0) flbGrid3d.lru.splice(idx, 1);
   flbGrid3d.lru.push(id);
   while (flbGrid3d.lru.length > MAX_MOUNTED_GRID_3D) {
-    const victimIdx = flbGrid3d.lru.findIndex(candId => {
+    let victimIdx = flbGrid3d.lru.findIndex(candId => {
       const c = flbGrid3d.cards.get(candId);
       return c && !c.intersecting && !c.playing && candId !== flbGrid3d.activePlayingId;
     });
+    if (victimIdx < 0) {
+      victimIdx = flbGrid3d.lru.findIndex(candId => {
+        const c = flbGrid3d.cards.get(candId);
+        return candId !== id && candId !== flbGrid3d.activePlayingId && (!c || !c.playing);
+      });
+    }
     if (victimIdx < 0) break;
     const [victimId] = flbGrid3d.lru.splice(victimIdx, 1);
     const victim = flbGrid3d.cards.get(victimId);
@@ -2374,17 +2491,12 @@ function mountFirstLayerGrid3d(container, filteredCases, { getSimSpeed = () => 1
     }, { rootMargin: '220px 0px' });
     flbGrid3d.observer = obs;
     wraps.forEach(w => obs.observe(w));
-    const vh = window.innerHeight || 900;
-    for (const entry of flbGrid3d.cards.values()) {
-      const rect = entry.wrapEl.getBoundingClientRect?.();
-      if (rect && rect.width > 0 && rect.height > 0 && rect.bottom >= -220 && rect.top <= vh + 220) {
-        entry.intersecting = true;
-        void ensureGridCardMounted(entry);
-      }
-    }
   } else {
+    let mounted = 0;
     for (const entry of flbGrid3d.cards.values()) {
+      if (mounted >= MAX_MOUNTED_GRID_3D) break;
       entry.intersecting = true;
+      mounted++;
       void ensureGridCardMounted(entry);
     }
   }

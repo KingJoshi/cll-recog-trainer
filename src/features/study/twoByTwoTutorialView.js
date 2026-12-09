@@ -42,7 +42,7 @@ export {
 
 export const DEFAULT_222_TUTORIAL_SCRAMBLE = "R U' F2 U2 R' F U R2";
 
-const cubeManager222 = createInlineCubeManager({ maxLive: 12 });
+const cubeManager222 = createInlineCubeManager({ maxLive: 6 });
 
 export function createTwoByTwoTutorialState() {
   return {
