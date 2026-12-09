@@ -1013,6 +1013,7 @@
               <div class="settings-events-actions">
                 <button type="button" id="settingsNewSessionBtn" class="btn btn-xs btn-primary">+ New Session</button>
                 <button type="button" id="settingsSessionsMergeBtn" class="btn btn-xs">Merge…</button>
+                <button type="button" id="settingsSessionsRestructureBtn" class="btn btn-xs">Split Mixed…</button>
                 <button type="button" id="settingsSessionsShowAllBtn" class="btn btn-xs">Show All</button>
                 <button type="button" id="settingsSessionsHideEmptyBtn" class="btn btn-xs">Hide Empty</button>
                 <button type="button" id="settingsSessionsDeleteEmptyBtn" class="btn btn-xs btn-danger">Delete All Empty</button>
@@ -1020,10 +1021,16 @@
             </div>
 
             <div class="settings-sessions-toolbar">
-              <label class="settings-sessions-filter-label" for="settingsSessionsPuzzleFilter">
-                <span>Puzzle:</span>
-                <select id="settingsSessionsPuzzleFilter" class="sim-select" aria-label="Filter sessions by puzzle"></select>
-              </label>
+              <div class="settings-sessions-filters">
+                <label class="settings-sessions-filter-label" for="settingsSessionsPuzzleFilter">
+                  <span>Puzzle:</span>
+                  <select id="settingsSessionsPuzzleFilter" class="sim-select" aria-label="Filter sessions by puzzle"></select>
+                </label>
+                <label class="settings-sessions-filter-label" for="settingsSessionsTargetFilter">
+                  <span>Target:</span>
+                  <select id="settingsSessionsTargetFilter" class="sim-select" aria-label="Filter sessions by target"></select>
+                </label>
+              </div>
               <span id="settingsSessionsCountHint" class="settings-section-desc"></span>
             </div>
 
@@ -1098,6 +1105,33 @@
               <div class="settings-session-editor-actions">
                 <button type="button" id="settingsMergeConfirmBtn" class="btn btn-xs btn-primary" disabled>Merge Sessions</button>
                 <button type="button" id="settingsMergeCancelBtn" class="btn btn-xs">Cancel</button>
+              </div>
+            </div>
+
+            <div id="settingsSessionsRestructurePanel" class="settings-session-editor" hidden>
+              <div class="settings-session-editor-head">
+                <strong>Split Mixed &amp; Mismatched Sessions by Target</strong>
+              </div>
+              <div class="settings-session-editor-grid">
+                <label class="settings-session-field">
+                  <span>Destination Mode</span>
+                  <select id="settingsRestructureModeSelect" class="sim-select">
+                    <option value="merge">Merge moved solves into matching sessions (create if needed)</option>
+                    <option value="create">Create new dedicated sessions for each moved target</option>
+                  </select>
+                </label>
+              </div>
+              <div class="settings-toggles-list" style="margin-top: 8px;">
+                <label class="solve-toggle-label">
+                  <input type="checkbox" id="settingsRestructureAllPuzzlesCb">
+                  <span>Include mixed sessions across all puzzles (ignore current filter)</span>
+                </label>
+              </div>
+              <div id="settingsRestructurePreviewList" class="settings-merge-sources-list" style="margin-top: 8px;"></div>
+              <p id="settingsRestructureSummaryHint" class="hint" style="margin: 6px 0 0; font-size: 0.78rem;"></p>
+              <div class="settings-session-editor-actions">
+                <button type="button" id="settingsRestructureConfirmBtn" class="btn btn-xs btn-primary" disabled>Restructure Sessions</button>
+                <button type="button" id="settingsRestructureCancelBtn" class="btn btn-xs">Cancel</button>
               </div>
             </div>
 

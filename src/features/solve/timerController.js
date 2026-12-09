@@ -501,6 +501,15 @@ export function createTimerController({
 
     solveInspectionStart = 0;
     solvePenalty = null;
+    // Ensure active session matches puzzle/target before recording solve so targets never mix
+    const activeSess = appStore.getActiveSession?.();
+    if (
+      activeSess &&
+      ((activeSess.puzzle || "222") !== (lastSolve.puzzle || s.currentPuzzle || "222") ||
+        (activeSess.target || "full") !== (lastSolve.target || "full"))
+    ) {
+      appStore.selectOrCreateSessionForTarget?.(lastSolve.target || "full");
+    }
     s.lastSolve = lastSolve;
     resetTimerPhaseTracking();
     ensureSolveCfop(lastSolve, metricOpts);

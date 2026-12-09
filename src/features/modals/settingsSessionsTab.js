@@ -7,7 +7,8 @@ import {
   getDropdownSessionsForPuzzle,
   getSessionLastUsedAt,
   mergeMultipleSessions,
-  planSessionSplitByTarget
+  planSessionSplitByTarget,
+  planRestructureSessionsByTarget
 } from '../../state/sessionStore.js';
 import { recordTombstone } from '../../services/syncStorage.js';
 import { escapeHtml, formatSolveDate } from '../../services/htmlUtils.js';
@@ -16,15 +17,19 @@ import { showToast } from '../../ui/toastService.js';
 export function renderSessionsManagerListHtml({
   sessions = [],
   activeSessionId = "",
-  puzzleFilter = "all"
+  puzzleFilter = "all",
+  targetFilter = "all"
 } = {}) {
   const all = Array.isArray(sessions) ? sessions : [];
-  const filtered = puzzleFilter && puzzleFilter !== "all"
-    ? all.filter(s => s && (s.puzzle || "222") === puzzleFilter)
-    : all.filter(Boolean);
+  const filtered = all.filter(s => {
+    if (!s) return false;
+    if (puzzleFilter && puzzleFilter !== "all" && (s.puzzle || "222") !== puzzleFilter) return false;
+    if (targetFilter && targetFilter !== "all" && (s.target || "full") !== targetFilter) return false;
+    return true;
+  });
 
   if (filtered.length === 0) {
-    return `<div class="settings-custom-events-empty">No sessions for this puzzle filter yet. Click <strong>+ New Session</strong> to create one.</div>`;
+    return `<div class="settings-custom-events-empty">No sessions match this filter yet. Click <strong>+ New Session</strong> or adjust the Puzzle/Target filter.</div>`;
   }
 
   const origIdx = new Map(filtered.map((s, i) => [s, i]));
@@ -47,7 +52,9 @@ export function renderSessionsManagerListHtml({
     const lastUsedTs = getSessionLastUsedAt(sess);
     const lastUsedStr = lastUsedTs > 0 ? formatSolveDate(lastUsedTs) : "Unused";
     const samePuzzleCount = all.filter(x => x && (x.puzzle || "222") === pid).length;
-    const isMixed = planSessionSplitByTarget(all, sess.id).canSplit;
+    const splitPlan = planSessionSplitByTarget(all, sess.id);
+    const isMixed = splitPlan.canSplit;
+    const isMismatchOnly = Boolean(splitPlan.needsRetargetOnly);
 
     return `
       <div class="settings-session-item ${isActive ? "active" : ""} ${!isVisible ? "is-hidden-dropdown" : ""}" data-session-id="${escapeHtml(sess.id)}">
@@ -59,7 +66,7 @@ export function renderSessionsManagerListHtml({
             <strong>${escapeHtml(sess.name || "Session")}</strong>
             ${isActive ? '<span class="badge badge-primary">Active</span>' : ""}
             ${!isVisible ? '<span class="badge badge-subtle">Hidden</span>' : ""}
-            ${isMixed ? '<span class="badge badge-subtle" title="Contains solves from multiple targets or puzzles">Mixed</span>' : ""}
+            ${isMixed ? `<span class="badge badge-subtle" title="${isMismatchOnly ? "All solves belong to a different puzzle or target than this session's header" : "Contains solves from multiple targets or puzzles"}">${isMismatchOnly ? "Target Mismatch" : "Mixed"}</span>` : ""}
           </div>
           <div class="settings-session-badges">
             <span class="settings-custom-event-badge">${escapeHtml(puzzleName)}</span>
@@ -70,7 +77,7 @@ export function renderSessionsManagerListHtml({
         </div>
         <div class="settings-session-actions">
           <button type="button" class="btn btn-xs" data-session-select-id="${escapeHtml(sess.id)}" ${isActive ? "disabled" : ""}>${isActive ? "Active" : "Select"}</button>
-          ${isMixed ? `<button type="button" class="btn btn-xs" data-session-split-id="${escapeHtml(sess.id)}" title="Split mixed solves into dedicated sessions per puzzle/target">Split</button>` : ""}
+          ${isMixed ? `<button type="button" class="btn btn-xs" data-session-split-id="${escapeHtml(sess.id)}" title="${isMismatchOnly ? "Fix session target metadata to match its solves" : "Split mixed solves into dedicated sessions per puzzle/target"}">${isMismatchOnly ? "Fix Target" : "Split"}</button>` : ""}
           <button type="button" class="btn btn-xs" data-session-edit-id="${escapeHtml(sess.id)}">Edit</button>
           <button type="button" class="btn btn-xs btn-danger" data-session-delete-id="${escapeHtml(sess.id)}" ${samePuzzleCount <= 1 ? 'disabled title="At least one session is required per puzzle"' : ""} aria-label="Delete ${escapeHtml(sess.name || "session")}">&times;</button>
         </div>
@@ -89,10 +96,12 @@ export function createSettingsSessionsTab({
   renderToggles
 } = {}) {
   const settingsSessionsPuzzleFilter = typeof document !== "undefined" ? document.getElementById("settingsSessionsPuzzleFilter") : null;
+  const settingsSessionsTargetFilter = typeof document !== "undefined" ? document.getElementById("settingsSessionsTargetFilter") : null;
   const settingsSessionsCountHint = typeof document !== "undefined" ? document.getElementById("settingsSessionsCountHint") : null;
   const settingsSessionsList = typeof document !== "undefined" ? document.getElementById("settingsSessionsList") : null;
   const settingsNewSessionBtn = typeof document !== "undefined" ? document.getElementById("settingsNewSessionBtn") : null;
   const settingsSessionsMergeBtn = typeof document !== "undefined" ? document.getElementById("settingsSessionsMergeBtn") : null;
+  const settingsSessionsRestructureBtn = typeof document !== "undefined" ? document.getElementById("settingsSessionsRestructureBtn") : null;
   const settingsSessionsShowAllBtn = typeof document !== "undefined" ? document.getElementById("settingsSessionsShowAllBtn") : null;
   const settingsSessionsHideEmptyBtn = typeof document !== "undefined" ? document.getElementById("settingsSessionsHideEmptyBtn") : null;
   const settingsSessionsDeleteEmptyBtn = typeof document !== "undefined" ? document.getElementById("settingsSessionsDeleteEmptyBtn") : null;
@@ -117,9 +126,17 @@ export function createSettingsSessionsTab({
   const settingsMergeSummaryHint = typeof document !== "undefined" ? document.getElementById("settingsMergeSummaryHint") : null;
   const settingsMergeConfirmBtn = typeof document !== "undefined" ? document.getElementById("settingsMergeConfirmBtn") : null;
   const settingsMergeCancelBtn = typeof document !== "undefined" ? document.getElementById("settingsMergeCancelBtn") : null;
+  const settingsSessionsRestructurePanel = typeof document !== "undefined" ? document.getElementById("settingsSessionsRestructurePanel") : null;
+  const settingsRestructureModeSelect = typeof document !== "undefined" ? document.getElementById("settingsRestructureModeSelect") : null;
+  const settingsRestructureAllPuzzlesCb = typeof document !== "undefined" ? document.getElementById("settingsRestructureAllPuzzlesCb") : null;
+  const settingsRestructurePreviewList = typeof document !== "undefined" ? document.getElementById("settingsRestructurePreviewList") : null;
+  const settingsRestructureSummaryHint = typeof document !== "undefined" ? document.getElementById("settingsRestructureSummaryHint") : null;
+  const settingsRestructureConfirmBtn = typeof document !== "undefined" ? document.getElementById("settingsRestructureConfirmBtn") : null;
+  const settingsRestructureCancelBtn = typeof document !== "undefined" ? document.getElementById("settingsRestructureCancelBtn") : null;
 
   let editingSessionId = null;
   let sessionFilterValue = "";
+  let targetFilterValue = "all";
   const mergeSelectedSourceIds = new Set();
 
   function populateSessionEditorTargets(puzzleId, selectedTarget = "full") {
@@ -153,6 +170,42 @@ export function createSettingsSessionsTab({
       : (includeAll ? "all" : (puzzleIds[0] || "222"));
   }
 
+  function populateSessionTargetFilter(puzzleFilter = "all", selectedTarget = "all") {
+    if (!settingsSessionsTargetFilter) return;
+    const s = appStore.state;
+    const targetsById = new Map();
+    const puzzlePool = puzzleFilter && puzzleFilter !== "all"
+      ? [puzzleFilter]
+      : Object.keys(PUZZLES).filter(pid => isPuzzleEnabled(s, pid));
+
+    for (const pid of puzzlePool) {
+      for (const t of getSolveTargetsForPuzzle(pid)) {
+        if (!t?.id || !isTrackEnabled(s, pid, t.id)) continue;
+        if (!targetsById.has(t.id)) {
+          targetsById.set(t.id, t.name || getSolveTargetLabel(pid, t.id));
+        }
+      }
+    }
+
+    for (const sess of (s.sessions || [])) {
+      if (!sess) continue;
+      const pid = sess.puzzle || "222";
+      if (puzzleFilter && puzzleFilter !== "all" && pid !== puzzleFilter) continue;
+      const tid = sess.target || "full";
+      if (!targetsById.has(tid)) {
+        targetsById.set(tid, getSolveTargetLabel(pid, tid));
+      }
+    }
+
+    const opts = [`<option value="all">All Targets</option>`];
+    for (const [tid, label] of targetsById.entries()) {
+      opts.push(`<option value="${escapeHtml(tid)}">${escapeHtml(label)}</option>`);
+    }
+    settingsSessionsTargetFilter.innerHTML = opts.join("");
+    const nextVal = selectedTarget === "all" || targetsById.has(selectedTarget) ? selectedTarget : "all";
+    settingsSessionsTargetFilter.value = nextVal;
+  }
+
   function closeSessionEditor() {
     editingSessionId = null;
     if (settingsSessionEditor) settingsSessionEditor.hidden = true;
@@ -161,6 +214,74 @@ export function createSettingsSessionsTab({
   function closeMergePanel() {
     mergeSelectedSourceIds.clear();
     if (settingsSessionsMergePanel) settingsSessionsMergePanel.hidden = true;
+  }
+
+  function closeRestructurePanel() {
+    if (settingsSessionsRestructurePanel) settingsSessionsRestructurePanel.hidden = true;
+  }
+
+  function getRestructurePlanPreview() {
+    const s = appStore.state;
+    const includeAllPuzzles = Boolean(settingsRestructureAllPuzzlesCb?.checked);
+    const destinationMode = settingsRestructureModeSelect?.value === "create" ? "create" : "merge";
+    return planRestructureSessionsByTarget(s.sessions, {
+      puzzleFilter: includeAllPuzzles ? "all" : (sessionFilterValue || "all"),
+      targetFilter: includeAllPuzzles ? "all" : (targetFilterValue || "all"),
+      destinationMode,
+      getPuzzleShortName: (pid) => PUZZLES[pid]?.shortName || pid,
+      getTargetLabel: (t, pid) => getSolveTargetLabel(pid || s.currentPuzzle || "222", t)
+    });
+  }
+
+  function renderRestructurePreview() {
+    if (!settingsRestructurePreviewList) return;
+    const preview = getRestructurePlanPreview();
+    if (settingsRestructureConfirmBtn) {
+      settingsRestructureConfirmBtn.disabled = preview.totalMixedSessions === 0;
+      settingsRestructureConfirmBtn.textContent = preview.totalMixedSessions > 0
+        ? `Restructure ${preview.totalMixedSessions} Session${preview.totalMixedSessions === 1 ? "" : "s"}`
+        : "Restructure Sessions";
+    }
+    if (preview.totalMixedSessions === 0) {
+      settingsRestructurePreviewList.innerHTML = `<div class="hint" style="font-size: 0.8rem;">No mixed or mismatched sessions found for this scope. Every session already contains a single puzzle and solve target.</div>`;
+      if (settingsRestructureSummaryHint) {
+        settingsRestructureSummaryHint.textContent = "All matching sessions are already separated by target.";
+      }
+      return;
+    }
+
+    settingsRestructurePreviewList.innerHTML = preview.plans.map(plan => {
+      const pLabel = PUZZLES[plan.puzzle]?.shortName || plan.puzzle;
+      const head = plan.needsRetargetOnly
+        ? `<strong>${escapeHtml(plan.sourceSessionName)}</strong> (${escapeHtml(pLabel)}): retag ${plan.keepCount} solve${plan.keepCount === 1 ? "" : "s"} → <strong>${escapeHtml(plan.keepTargetLabel)}</strong>`
+        : `<strong>${escapeHtml(plan.sourceSessionName)}</strong>: keep ${plan.keepCount} "${escapeHtml(plan.keepTargetLabel)}", move ${plan.movedCount} solve${plan.movedCount === 1 ? "" : "s"}`;
+      const destLines = plan.destinations.map(d =>
+        `<div class="settings-restructure-dest">&rarr; ${d.count} ${d.puzzleLabel ? `${escapeHtml(d.puzzleLabel)} ` : ""}${escapeHtml(d.targetLabel)} solve${d.count === 1 ? "" : "s"} into ${d.action === "merge" ? "existing" : "new"} <strong>${escapeHtml(d.sessionName)}</strong></div>`
+      ).join("");
+      return `<div class="settings-restructure-item"><div>${head}</div>${destLines}</div>`;
+    }).join("");
+
+    if (settingsRestructureSummaryHint) {
+      settingsRestructureSummaryHint.textContent = `${preview.totalMixedSessions} session${preview.totalMixedSessions === 1 ? "" : "s"} need cleanup (${preview.totalMovedSolves} solve${preview.totalMovedSolves === 1 ? "" : "s"} moved${preview.totalRetargetedSessions > 0 ? `, ${preview.totalRetargetedSessions} session target fixed` : ""}). Existing solves inside sessions will also be stamped with normalized puzzle/target tags.`;
+    }
+  }
+
+  function openRestructurePanel() {
+    if (!settingsSessionsRestructurePanel) return;
+    closeSessionEditor();
+    closeMergePanel();
+    if (settingsRestructureAllPuzzlesCb) {
+      const s = appStore.state;
+      const scopedPlan = planRestructureSessionsByTarget(s.sessions, {
+        puzzleFilter: sessionFilterValue || "all",
+        targetFilter: targetFilterValue || "all",
+        getPuzzleShortName: (pid) => PUZZLES[pid]?.shortName || pid,
+        getTargetLabel: (t, pid) => getSolveTargetLabel(pid || s.currentPuzzle || "222", t)
+      });
+      settingsRestructureAllPuzzlesCb.checked = scopedPlan.totalMixedSessions === 0;
+    }
+    renderRestructurePreview();
+    settingsSessionsRestructurePanel.hidden = false;
   }
 
   function getMergeablePuzzleIds(sessions = []) {
@@ -277,6 +398,7 @@ export function createSettingsSessionsTab({
     if (mergeablePuzzles.length === 0) return;
 
     closeSessionEditor();
+    closeRestructurePanel();
     mergeSelectedSourceIds.clear();
 
     if (settingsMergePuzzleSelect) {
@@ -300,15 +422,17 @@ export function createSettingsSessionsTab({
   function openSessionEditor(sess = null) {
     if (!settingsSessionEditor) return;
     closeMergePanel();
+    closeRestructurePanel();
     const s = appStore.state;
     const isEdit = Boolean(sess);
+    const hasSolves = isEdit && Array.isArray(sess.solves) && sess.solves.length > 0;
     editingSessionId = isEdit ? sess.id : null;
     const defaultPid = isEdit
       ? (sess.puzzle || "222")
       : (sessionFilterValue && sessionFilterValue !== "all" ? sessionFilterValue : (s.currentPuzzle || "222"));
 
     populateSessionPuzzleSelect(settingsSessionPuzzleSelect, false, defaultPid);
-    if (settingsSessionPuzzleSelect) settingsSessionPuzzleSelect.disabled = false;
+    if (settingsSessionPuzzleSelect) settingsSessionPuzzleSelect.disabled = hasSolves;
 
     const chosenPid = settingsSessionPuzzleSelect?.value || defaultPid;
     const defaultShowCube = Boolean(s.globalSolveShowCube ?? s.solveShowCube ?? true);
@@ -326,14 +450,21 @@ export function createSettingsSessionsTab({
         settingsSessionNameInput.value = `${chosenPid === "222" ? "Session" : `${pShort} Session`} ${count + 1}`;
       }
     }
-    populateSessionEditorTargets(chosenPid, isEdit ? (sess.target || "full") : "full");
+    const defaultTarget = isEdit
+      ? (sess.target || "full")
+      : (targetFilterValue && targetFilterValue !== "all" ? targetFilterValue : "full");
+    populateSessionEditorTargets(chosenPid, defaultTarget);
+    if (settingsSessionTargetSelect) settingsSessionTargetSelect.disabled = hasSolves;
     if (settingsSessionVisibleCb) settingsSessionVisibleCb.checked = isEdit ? !sess.hiddenFromDropdown : true;
     if (settingsSessionShowCubeCb) settingsSessionShowCubeCb.checked = isEdit ? (sess.showCube ?? defaultShowCube) : defaultShowCube;
     if (settingsSessionInspectionCb) settingsSessionInspectionCb.checked = isEdit ? (sess.inspection ?? defaultInspection) : defaultInspection;
     if (settingsSessionEditorScopeHint) {
-      settingsSessionEditorScopeHint.textContent = s.allowSessionOverrides
+      const baseHint = s.allowSessionOverrides
         ? "Per-session overrides are active — 3D Cube and Inspection apply to this session."
         : "Saved on this session. Enable Per-Session Overrides in Solve & Timer to apply per-session 3D Cube / Inspection.";
+      settingsSessionEditorScopeHint.textContent = hasSolves
+        ? `${baseHint} Puzzle & target are locked because this session already has solves (use Split / Fix Target instead).`
+        : baseHint;
     }
     settingsSessionEditor.hidden = false;
     settingsSessionNameInput?.focus?.();
@@ -345,13 +476,19 @@ export function createSettingsSessionsTab({
     const s = appStore.state;
     if (resetFilterToCurrent || !sessionFilterValue) {
       sessionFilterValue = s.currentPuzzle || "all";
+      targetFilterValue = "all";
     }
     populateSessionPuzzleSelect(settingsSessionsPuzzleFilter, true, sessionFilterValue);
     sessionFilterValue = settingsSessionsPuzzleFilter?.value || sessionFilterValue || "all";
+    populateSessionTargetFilter(sessionFilterValue, targetFilterValue);
+    targetFilterValue = settingsSessionsTargetFilter?.value || targetFilterValue || "all";
 
-    const matching = sessionFilterValue === "all"
-      ? (s.sessions || [])
-      : (s.sessions || []).filter(x => (x.puzzle || "222") === sessionFilterValue);
+    const matching = (s.sessions || []).filter(x => {
+      if (!x) return false;
+      if (sessionFilterValue !== "all" && (x.puzzle || "222") !== sessionFilterValue) return false;
+      if (targetFilterValue !== "all" && (x.target || "full") !== targetFilterValue) return false;
+      return true;
+    });
     const shownCount = matching.filter(x => !x.hiddenFromDropdown || x.id === s.activeSessionId).length;
     if (settingsSessionsCountHint) {
       settingsSessionsCountHint.textContent = `${matching.length} session${matching.length === 1 ? "" : "s"} · ${shownCount} shown in dropdown`;
@@ -359,6 +496,7 @@ export function createSettingsSessionsTab({
     if (settingsSessionsDeleteEmptyBtn) {
       const deletableEmpty = collectDeletableEmptySessions(s.sessions, {
         puzzleFilter: sessionFilterValue,
+        targetFilter: targetFilterValue,
         activeSessionId: s.activeSessionId
       });
       settingsSessionsDeleteEmptyBtn.disabled = deletableEmpty.length === 0;
@@ -373,10 +511,26 @@ export function createSettingsSessionsTab({
         : mergeable.includes(sessionFilterValue);
       settingsSessionsMergeBtn.disabled = !canMerge;
     }
+    if (settingsSessionsRestructureBtn) {
+      const globalMixed = planRestructureSessionsByTarget(s.sessions, {
+        puzzleFilter: "all",
+        targetFilter: "all",
+        getPuzzleShortName: (pid) => PUZZLES[pid]?.shortName || pid,
+        getTargetLabel: (t, pid) => getSolveTargetLabel(pid || s.currentPuzzle || "222", t)
+      });
+      settingsSessionsRestructureBtn.disabled = globalMixed.totalMixedSessions === 0;
+      settingsSessionsRestructureBtn.textContent = globalMixed.totalMixedSessions > 0
+        ? `Split Mixed (${globalMixed.totalMixedSessions})…`
+        : "Split Mixed…";
+    }
+    if (settingsSessionsRestructurePanel && !settingsSessionsRestructurePanel.hidden) {
+      renderRestructurePreview();
+    }
     settingsSessionsList.innerHTML = renderSessionsManagerListHtml({
       sessions: s.sessions,
       activeSessionId: s.activeSessionId,
-      puzzleFilter: sessionFilterValue
+      puzzleFilter: sessionFilterValue,
+      targetFilter: targetFilterValue
     });
   }
 
@@ -400,7 +554,9 @@ export function createSettingsSessionsTab({
   function resetOnOpen() {
     closeSessionEditor();
     closeMergePanel();
+    closeRestructurePanel();
     sessionFilterValue = appStore?.state?.currentPuzzle || "all";
+    targetFilterValue = "all";
   }
 
   function hasSessionFilterValue() {
@@ -409,6 +565,13 @@ export function createSettingsSessionsTab({
 
   settingsSessionsPuzzleFilter?.addEventListener("change", () => {
     sessionFilterValue = settingsSessionsPuzzleFilter.value || "all";
+    targetFilterValue = "all";
+    closeSessionEditor();
+    renderSessionsManager();
+  });
+
+  settingsSessionsTargetFilter?.addEventListener("change", () => {
+    targetFilterValue = settingsSessionsTargetFilter.value || "all";
     closeSessionEditor();
     renderSessionsManager();
   });
@@ -439,9 +602,13 @@ export function createSettingsSessionsTab({
       const targetSess = s.sessions.find(x => x.id === editingSessionId);
       if (!targetSess) return;
       const prevPuzzle = targetSess.puzzle || "222";
+      const prevTarget = targetSess.target || "full";
+      const hasSolves = Array.isArray(targetSess.solves) && targetSess.solves.length > 0;
+      const nextPid = hasSolves ? prevPuzzle : pid;
+      const nextTarget = hasSolves ? prevTarget : target;
       targetSess.name = name;
-      targetSess.puzzle = pid;
-      targetSess.target = target;
+      targetSess.puzzle = nextPid;
+      targetSess.target = nextTarget;
       targetSess.hiddenFromDropdown = !visible;
       targetSess.showCube = showCube;
       targetSess.inspection = inspection;
@@ -449,13 +616,13 @@ export function createSettingsSessionsTab({
       targetSess.lastUsedAt = Math.max(Number(targetSess.lastUsedAt || 0), now);
       let switchedPuzzle = false;
       if (targetSess.id === s.activeSessionId) {
-        if (pid !== s.currentPuzzle) {
-          getNavCtrl()?.setPuzzle?.(pid);
+        if (nextPid !== s.currentPuzzle) {
+          getNavCtrl()?.setPuzzle?.(nextPid);
           switchedPuzzle = true;
         }
         s.activeSessionId = targetSess.id;
-        s.solveTarget = target;
-      } else if (pid !== prevPuzzle) {
+        s.solveTarget = nextTarget;
+      } else if (nextPid !== prevPuzzle) {
         switchedPuzzle = true;
       }
       closeSessionEditor();
@@ -502,6 +669,7 @@ export function createSettingsSessionsTab({
     let changed = 0;
     for (const sess of (s.sessions || [])) {
       if (sessionFilterValue !== "all" && (sess.puzzle || "222") !== sessionFilterValue) continue;
+      if (targetFilterValue !== "all" && (sess.target || "full") !== targetFilterValue) continue;
       if (sess.hiddenFromDropdown) {
         sess.hiddenFromDropdown = false;
         sess.updatedAt = now;
@@ -517,6 +685,7 @@ export function createSettingsSessionsTab({
     let changed = 0;
     for (const sess of (s.sessions || [])) {
       if (sessionFilterValue !== "all" && (sess.puzzle || "222") !== sessionFilterValue) continue;
+      if (targetFilterValue !== "all" && (sess.target || "full") !== targetFilterValue) continue;
       const count = Array.isArray(sess.solves) ? sess.solves.length : 0;
       if (sess.id !== s.activeSessionId && count === 0 && !sess.hiddenFromDropdown) {
         sess.hiddenFromDropdown = true;
@@ -531,14 +700,19 @@ export function createSettingsSessionsTab({
     const s = appStore.state;
     const deletable = collectDeletableEmptySessions(s.sessions, {
       puzzleFilter: sessionFilterValue,
+      targetFilter: targetFilterValue,
       activeSessionId: s.activeSessionId
     });
     if (deletable.length === 0) return;
 
     const noun = deletable.length === 1 ? "session" : "sessions";
-    const scopeLabel = sessionFilterValue === "all"
+    const puzzleScope = sessionFilterValue === "all"
       ? "across all puzzles"
       : `for ${PUZZLES[sessionFilterValue]?.shortName || PUZZLES[sessionFilterValue]?.name || sessionFilterValue}`;
+    const targetScope = targetFilterValue !== "all"
+      ? ` (${getSolveTargetLabel(sessionFilterValue === "all" ? (s.currentPuzzle || "222") : sessionFilterValue, targetFilterValue)})`
+      : "";
+    const scopeLabel = `${puzzleScope}${targetScope}`;
     const ok = await modalManager.confirmDialog({
       title: `Delete ${deletable.length} Empty ${deletable.length === 1 ? "Session" : "Sessions"}`,
       message: `Permanently delete ${deletable.length} empty ${noun} (0 solves) ${scopeLabel}? At least one session is kept per puzzle.`,
@@ -578,6 +752,48 @@ export function createSettingsSessionsTab({
     } else {
       openMergePanel();
     }
+  });
+
+  settingsSessionsRestructureBtn?.addEventListener("click", () => {
+    if (settingsSessionsRestructurePanel && !settingsSessionsRestructurePanel.hidden) {
+      closeRestructurePanel();
+    } else {
+      openRestructurePanel();
+    }
+  });
+
+  settingsRestructureCancelBtn?.addEventListener("click", closeRestructurePanel);
+  settingsRestructureModeSelect?.addEventListener("change", renderRestructurePreview);
+  settingsRestructureAllPuzzlesCb?.addEventListener("change", renderRestructurePreview);
+
+  settingsRestructureConfirmBtn?.addEventListener("click", async () => {
+    const preview = getRestructurePlanPreview();
+    if (preview.totalMixedSessions === 0) return;
+
+    const includeAllPuzzles = Boolean(settingsRestructureAllPuzzlesCb?.checked);
+    const destinationMode = settingsRestructureModeSelect?.value === "create" ? "create" : "merge";
+
+    const ok = await modalManager.confirmDialog({
+      title: `Restructure ${preview.totalMixedSessions} Session${preview.totalMixedSessions === 1 ? "" : "s"}`,
+      message: `Separate ${preview.totalMixedSessions} mixed or mismatched session${preview.totalMixedSessions === 1 ? "" : "s"} by target (${preview.totalMovedSolves} solve${preview.totalMovedSolves === 1 ? "" : "s"} moved${preview.totalRetargetedSessions > 0 ? `, ${preview.totalRetargetedSessions} session target fixed` : ""})? Every session will contain solves from a single puzzle and target.`,
+      confirmLabel: `Restructure ${preview.totalMixedSessions} Session${preview.totalMixedSessions === 1 ? "" : "s"}`
+    });
+    if (!ok) return;
+
+    const res = appStore.restructureSessionsByTarget?.({
+      puzzleFilter: includeAllPuzzles ? "all" : (sessionFilterValue || "all"),
+      targetFilter: includeAllPuzzles ? "all" : (targetFilterValue || "all"),
+      destinationMode
+    });
+    if (!res?.changed) return;
+
+    closeRestructurePanel();
+    syncAfterSessionChange({ switchedPuzzle: false });
+    showToast(
+      `Restructured ${res.restructuredCount} session${res.restructuredCount === 1 ? "" : "s"} (${res.movedCount} solve${res.movedCount === 1 ? "" : "s"} moved, ${res.createdSessions.length} new session${res.createdSessions.length === 1 ? "" : "s"}).`,
+      "success",
+      3600
+    );
   });
 
   settingsMergeCancelBtn?.addEventListener("click", closeMergePanel);
@@ -720,19 +936,28 @@ export function createSettingsSessionsTab({
         getTargetLabel: (t, pid) => getSolveTargetLabel(pid || puzzle, t)
       });
       if (!plan.canSplit) return;
-      const destLines = plan.destinations
-        .map(d => `- Move ${d.count} ${d.puzzleLabel ? `${d.puzzleLabel} ` : ""}"${d.targetLabel}" solve${d.count === 1 ? "" : "s"} -> ${d.action === "merge" ? "existing session" : "new session"} "${d.sessionName}"`)
-        .join("\n");
-      const ok = await modalManager.confirmDialog({
-        title: "Split Mixed Session",
-        message: `"${sess.name}" contains solves from multiple puzzles or solve targets.\n\nKeep ${plan.keepCount} "${plan.keepTargetLabel}" solve${plan.keepCount === 1 ? "" : "s"} in "${sess.name}":\n${destLines}`,
-        confirmLabel: `Split ${plan.movedCount} Solve${plan.movedCount === 1 ? "" : "s"}`
-      });
+      const ok = plan.needsRetargetOnly
+        ? await modalManager.confirmDialog({
+            title: "Fix Session Target",
+            message: `"${sess.name}" is labeled ${PUZZLES[puzzle]?.shortName || puzzle} ${getSolveTargetLabel(puzzle, sess.target || "full")}, but all ${plan.keepCount} solve${plan.keepCount === 1 ? "" : "s"} belong to ${PUZZLES[plan.keepPuzzle]?.shortName || plan.keepPuzzle} "${plan.keepTargetLabel}".\n\nUpdate this session's target and normalize its solves?`,
+            confirmLabel: "Fix Session Target"
+          })
+        : await modalManager.confirmDialog({
+            title: "Split Mixed Session",
+            message: `"${sess.name}" contains solves from multiple puzzles or solve targets.\n\nKeep ${plan.keepCount} "${plan.keepTargetLabel}" solve${plan.keepCount === 1 ? "" : "s"} in "${sess.name}":\n${plan.destinations.map(d => `- Move ${d.count} ${d.puzzleLabel ? `${d.puzzleLabel} ` : ""}"${d.targetLabel}" solve${d.count === 1 ? "" : "s"} -> ${d.action === "merge" ? "existing session" : "new session"} "${d.sessionName}"`).join("\n")}`,
+            confirmLabel: `Split ${plan.movedCount} Solve${plan.movedCount === 1 ? "" : "s"}`
+          });
       if (!ok) return;
       const res = appStore.splitSessionByTarget(sess.id);
       if (!res?.canSplit) return;
       syncAfterSessionChange({ switchedPuzzle: false });
-      showToast(`Split ${res.movedCount} solve${res.movedCount === 1 ? "" : "s"} into ${res.destinations.length} session${res.destinations.length === 1 ? "" : "s"}.`, "success", 3200);
+      showToast(
+        res.needsRetargetOnly
+          ? `Updated "${sess.name}" target to ${res.keepTargetLabel}.`
+          : `Split ${res.movedCount} solve${res.movedCount === 1 ? "" : "s"} into ${res.destinations.length} session${res.destinations.length === 1 ? "" : "s"}.`,
+        "success",
+        3200
+      );
       return;
     }
 

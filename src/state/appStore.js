@@ -42,6 +42,7 @@ import {
   setActiveSessionId,
   resolveSessionForTarget,
   splitSessionByTarget,
+  restructureSessionsByTarget,
   pickMostRecentSession
 } from './sessionStore.js';
 import { isIndexedDbAvailable } from './indexedDbStore.js';
@@ -679,6 +680,30 @@ export class AppStore {
       s.lastSolve = solves.length ? solves[solves.length - 1] : null;
       s.sessionLogPage = 1;
     }
+    this.saveSessions();
+    this.saveSettings();
+    return result;
+  }
+
+  restructureSessionsByTarget(opts = {}) {
+    const s = this.state;
+    const result = restructureSessionsByTarget(s.sessions, {
+      ...opts,
+      getPuzzleShortName: (pid) => PUZZLES[pid]?.shortName || pid,
+      getTargetLabel: (t, pid) => getSolveTargetLabel(pid || s.currentPuzzle || "222", t)
+    });
+    if (!result.changed) return result;
+    s.sessions = result.sessions;
+    const active = s.sessions.find(item => item && item.id === s.activeSessionId) || s.sessions[0] || null;
+    if (active) {
+      s.activeSessionId = active.id;
+      if ((active.puzzle || "222") === (s.currentPuzzle || "222")) {
+        s.solveTarget = active.target || "full";
+      }
+      const solves = Array.isArray(active.solves) ? active.solves : [];
+      s.lastSolve = solves.length ? solves[solves.length - 1] : null;
+    }
+    this.syncEffectiveSolveOptions?.();
     this.saveSessions();
     this.saveSettings();
     return result;

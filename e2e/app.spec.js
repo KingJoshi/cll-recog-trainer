@@ -149,6 +149,13 @@ test.describe("Cubing.cc production E2E verification", () => {
 
     await page.click('#settingsModal [data-settings-tab="sessions"]');
     await expect(page.locator('#settingsModal [data-settings-panel="sessions"]')).toBeVisible();
+    const targetFilter = page.locator("#settingsSessionsTargetFilter");
+    await expect(targetFilter).toBeVisible();
+    await expect(targetFilter).toHaveValue("all");
+    await targetFilter.selectOption("full");
+    await expect(targetFilter).toHaveValue("full");
+    await targetFilter.selectOption("all");
+    await expect(page.locator("#settingsSessionsRestructureBtn")).toBeVisible();
 
     await page.click('#settingsModal [data-settings-tab="sync"]');
     await expect(page.locator('#settingsModal [data-settings-panel="sync"]')).toBeVisible();

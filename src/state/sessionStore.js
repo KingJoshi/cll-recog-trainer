@@ -561,51 +561,113 @@ export function getDropdownSessionsForPuzzle(sessions = [], puzzle = "222", acti
   });
 }
 
+const KNOWN_CASE_TARGETS = new Set([
+  "cll", "pll", "oll", "f2l", "ortega", "eg1", "eg2",
+  "lbl", "coll", "cmll", "wv", "parity", "timer-drill"
+]);
+
+const KNOWN_PLL_IDS = new Set([
+  "Aa", "Ab", "E", "F", "Ga", "Gb", "Gc", "Gd",
+  "H", "Ja", "Jb", "Na", "Nb", "Ra", "Rb", "T", "Ua", "Ub", "V", "Y", "Z"
+]);
+
 /**
- * Returns zero-solve sessions eligible for bulk deletion under `puzzleFilter`,
+ * Resolve canonical `{ puzzle, target, inferredFromLegacy }` for a solve record,
+ * handling legacy solves that omitted `sv.target` or `sv.puzzle` ("bad" / incomplete history).
+ */
+export function inferSolvePuzzleAndTarget(sv, fallbackPuzzle = "222", fallbackTarget = "full") {
+  const puzzle = (typeof sv?.puzzle === "string" && sv.puzzle.trim())
+    ? sv.puzzle.trim()
+    : (fallbackPuzzle || "222");
+
+  const explicitTarget = typeof sv?.target === "string" ? sv.target.trim() : "";
+  if (explicitTarget) {
+    return {
+      puzzle,
+      target: explicitTarget,
+      inferredFromLegacy: !(typeof sv?.puzzle === "string" && sv.puzzle.trim())
+    };
+  }
+
+  let inferredTarget = "";
+  const track = typeof sv?.track === "string" ? sv.track.trim() : "";
+  if (track && KNOWN_CASE_TARGETS.has(track)) {
+    inferredTarget = track;
+  } else if (typeof sv?.id === "string" && sv.id.trim()) {
+    const cid = sv.id.trim();
+    if (/^EG1-/i.test(cid)) inferredTarget = "eg1";
+    else if (/^EG2-/i.test(cid)) inferredTarget = "eg2";
+    else if (/^ortega-/i.test(cid)) inferredTarget = "ortega";
+    else if (/^lbl-/i.test(cid)) inferredTarget = "lbl";
+    else if (/^oll-/i.test(cid)) inferredTarget = "oll";
+    else if (/^f2l-/i.test(cid)) inferredTarget = "f2l";
+    else if (/^coll-/i.test(cid)) inferredTarget = "coll";
+    else if (/^cmll-/i.test(cid)) inferredTarget = "cmll";
+    else if (/^wv-/i.test(cid)) inferredTarget = "wv";
+    else if (/^parity-/i.test(cid)) inferredTarget = "parity";
+    else if ((puzzle === "333" || puzzle === "333oh") && KNOWN_PLL_IDS.has(cid)) inferredTarget = "pll";
+    else if (puzzle === "222" && /^[AHLPSTU][1-6]$/i.test(cid)) inferredTarget = "cll";
+  }
+
+  return {
+    puzzle,
+    target: inferredTarget || fallbackTarget || "full",
+    inferredFromLegacy: true
+  };
+}
+
+/**
+ * Returns zero-solve sessions eligible for bulk deletion under `puzzleFilter` and `targetFilter`,
  * guaranteeing at least one session remains for every puzzle group.
  */
-export function collectDeletableEmptySessions(sessions = [], { puzzleFilter = "all", activeSessionId = "" } = {}) {
-  const list = Array.isArray(sessions) ? sessions : [];
-  const filtered = list.filter(
-    sess => sess && (puzzleFilter === "all" || (sess.puzzle || "222") === puzzleFilter)
-  );
+export function collectDeletableEmptySessions(
+  sessions = [],
+  { puzzleFilter = "all", targetFilter = "all", activeSessionId = "" } = {}
+) {
+  const list = Array.isArray(sessions) ? sessions.filter(Boolean) : [];
   const byPuzzle = new Map();
-  for (const sess of filtered) {
+  for (const sess of list) {
     const puzzle = sess.puzzle || "222";
     if (!byPuzzle.has(puzzle)) byPuzzle.set(puzzle, []);
     byPuzzle.get(puzzle).push(sess);
   }
 
+  const matchesFilters = (sess) => (
+    (puzzleFilter === "all" || (sess.puzzle || "222") === puzzleFilter) &&
+    (targetFilter === "all" || (sess.target || "full") === targetFilter)
+  );
+
   const deletableIds = new Set();
   for (const group of byPuzzle.values()) {
-    const empty = group.filter(sess => !Array.isArray(sess.solves) || sess.solves.length === 0);
-    if (empty.length === 0) continue;
+    const candidateEmpty = group.filter(
+      sess => matchesFilters(sess) && (!Array.isArray(sess.solves) || sess.solves.length === 0)
+    );
+    if (candidateEmpty.length === 0) continue;
 
-    if (empty.length < group.length) {
-      for (const sess of empty) deletableIds.add(sess.id);
+    if (candidateEmpty.length < group.length) {
+      for (const sess of candidateEmpty) deletableIds.add(sess.id);
       continue;
     }
 
-    // All sessions in this puzzle group are empty: keep active if present, else most recently used.
-    let keep = empty.find(sess => sess.id === activeSessionId);
+    // All sessions in this puzzle group are empty and matched by filters: preserve active (or MRU).
+    let keep = candidateEmpty.find(sess => sess.id === activeSessionId);
     if (!keep) {
-      keep = empty[0];
+      keep = candidateEmpty[0];
       let bestTs = getSessionLastUsedAt(keep);
-      for (let i = 1; i < empty.length; i++) {
-        const ts = getSessionLastUsedAt(empty[i]);
+      for (let i = 1; i < candidateEmpty.length; i++) {
+        const ts = getSessionLastUsedAt(candidateEmpty[i]);
         if (ts > bestTs) {
-          keep = empty[i];
+          keep = candidateEmpty[i];
           bestTs = ts;
         }
       }
     }
-    for (const sess of empty) {
+    for (const sess of candidateEmpty) {
       if (sess !== keep) deletableIds.add(sess.id);
     }
   }
 
-  return filtered.filter(sess => deletableIds.has(sess.id));
+  return list.filter(sess => matchesFilters(sess) && deletableIds.has(sess.id));
 }
 
 /**
@@ -797,32 +859,59 @@ export function resolveSessionForTarget(
 }
 
 /**
- * Compute a dry-run plan for splitting a mixed-puzzle / mixed-target session into dedicated sessions.
+ * Compute a dry-run plan for splitting a mixed-puzzle / mixed-target session (or fixing a single-target mismatch)
+ * into dedicated target-pure sessions.
  */
 export function planSessionSplitByTarget(
   sessions = [],
   sessionId = "",
-  { puzzleShortName = "", getPuzzleShortName = null, getTargetLabel = (t) => t || "Full Solve" } = {}
+  {
+    puzzleShortName = "",
+    getPuzzleShortName = null,
+    getTargetLabel = (t) => t || "Full Solve",
+    destinationMode = "merge",
+    reservedSessions = null
+  } = {}
 ) {
   const list = Array.isArray(sessions) ? sessions : [];
   const sess = list.find(s => s && s.id === sessionId) || null;
   if (!sess || !Array.isArray(sess.solves) || sess.solves.length === 0) {
-    return { canSplit: false, movedCount: 0, destinations: [] };
+    return { canSplit: false, needsRetargetOnly: false, movedCount: 0, legacyUntaggedCount: 0, destinations: [] };
   }
 
   const sessPuzzle = sess.puzzle || "222";
   const sessTarget = sess.target || "full";
   const byGroup = new Map();
+  let legacyUntaggedCount = 0;
+
   for (const sv of sess.solves) {
-    const p = sv?.puzzle || sessPuzzle;
-    const t = sv?.target || "full";
+    const { puzzle: p, target: t, inferredFromLegacy } = inferSolvePuzzleAndTarget(sv, sessPuzzle, sessTarget);
+    if (inferredFromLegacy) legacyUntaggedCount += 1;
     const key = `${p}::${t}`;
     if (!byGroup.has(key)) byGroup.set(key, { puzzle: p, target: t, solves: [] });
     byGroup.get(key).solves.push(sv);
   }
 
-  if (byGroup.size < 2) {
-    return { canSplit: false, movedCount: 0, destinations: [] };
+  if (byGroup.size === 1) {
+    const [onlyGroup] = byGroup.values();
+    if (onlyGroup.puzzle === sessPuzzle && onlyGroup.target === sessTarget) {
+      return { canSplit: false, needsRetargetOnly: false, movedCount: 0, legacyUntaggedCount, destinations: [] };
+    }
+    return {
+      canSplit: true,
+      needsRetargetOnly: true,
+      sourceSessionId: sess.id,
+      sourceSessionName: sess.name,
+      puzzle: sessPuzzle,
+      keepPuzzle: onlyGroup.puzzle,
+      keepTarget: onlyGroup.target,
+      keepTargetLabel: getTargetLabel(onlyGroup.target, onlyGroup.puzzle),
+      keepSolves: onlyGroup.solves,
+      keepCount: onlyGroup.solves.length,
+      movedCount: 0,
+      legacyUntaggedCount,
+      destinations: []
+    };
   }
 
   const homeKey = `${sessPuzzle}::${sessTarget}`;
@@ -840,16 +929,18 @@ export function planSessionSplitByTarget(
   }
   const keepGroup = byGroup.get(keepKey);
 
-  const reservedNames = [...list];
+  const reservedNames = Array.isArray(reservedSessions) ? reservedSessions : [...list];
   const destinations = [];
   let movedCount = 0;
 
   for (const [key, grp] of byGroup.entries()) {
     if (key === keepKey) continue;
     movedCount += grp.solves.length;
-    const matches = list.filter(
-      s => s && s.id !== sess.id && (s.puzzle || "222") === grp.puzzle && (s.target || "full") === grp.target
-    );
+    const matches = destinationMode === "create"
+      ? []
+      : list.filter(
+          s => s && s.id !== sess.id && (s.puzzle || "222") === grp.puzzle && (s.target || "full") === grp.target
+        );
     const existingDest = matches.length > 0 ? rankBestMatchingSession(matches) : null;
     const pShort = typeof getPuzzleShortName === "function"
       ? getPuzzleShortName(grp.puzzle)
@@ -887,6 +978,7 @@ export function planSessionSplitByTarget(
 
   return {
     canSplit: destinations.length > 0,
+    needsRetargetOnly: false,
     sourceSessionId: sess.id,
     sourceSessionName: sess.name,
     puzzle: sessPuzzle,
@@ -896,13 +988,20 @@ export function planSessionSplitByTarget(
     keepSolves: keepGroup.solves,
     keepCount: keepGroup.solves.length,
     movedCount,
+    legacyUntaggedCount,
     destinations
   };
 }
 
+function stampSolvePuzzleTarget(sv, puzzle, target) {
+  if (!sv || typeof sv !== "object") return sv;
+  if (sv.puzzle === puzzle && sv.target === target) return sv;
+  return { ...sv, puzzle, target };
+}
+
 /**
- * Execute a puzzle/target split on `sessionId`, keeping `keepTarget` in `sess` and moving other groups
- * into existing matching sessions or newly created dedicated sessions.
+ * Execute a puzzle/target split (or single-target mismatch fix) on `sessionId`,
+ * stamping normalized `puzzle` and `target` on kept and moved solves so sessions stay unmixed.
  */
 export function splitSessionByTarget(
   sessions = [],
@@ -916,34 +1015,43 @@ export function splitSessionByTarget(
 
   const list = Array.isArray(sessions) ? sessions : [];
   const sess = list.find(s => s && s.id === sessionId);
-  const now = Date.now();
+  if (!sess) {
+    return { canSplit: false, needsRetargetOnly: false, movedCount: 0, destinations: [], createdSessions: [], modifiedSessions: [] };
+  }
+  const now = Number(opts?.now) || Date.now();
   const createdSessions = [];
   const modifiedSessions = [];
 
-  sess.puzzle = plan.keepPuzzle || plan.puzzle;
-  sess.target = plan.keepTarget;
-  sess.solves = [...plan.keepSolves];
+  const finalKeepPuzzle = plan.keepPuzzle || plan.puzzle;
+  const finalKeepTarget = plan.keepTarget || "full";
+  sess.puzzle = finalKeepPuzzle;
+  sess.target = finalKeepTarget;
+  sess.solves = plan.keepSolves.map(sv => stampSolvePuzzleTarget(sv, finalKeepPuzzle, finalKeepTarget));
   sess.updatedAt = now;
   modifiedSessions.push(sess);
 
   for (const dest of plan.destinations) {
+    const destPuzzle = dest.puzzle || plan.puzzle;
+    const destTarget = dest.target || "full";
+    const stampedSolves = dest.solves.map(sv => stampSolvePuzzleTarget(sv, destPuzzle, destTarget));
+
     if (dest.action === "merge") {
       const targetSess = list.find(s => s && s.id === dest.sessionId);
       if (targetSess) {
-        targetSess.solves = mergeSolveLists(targetSess.solves || [], dest.solves);
+        targetSess.solves = mergeSolveLists(targetSess.solves || [], stampedSolves);
         targetSess.updatedAt = now;
         modifiedSessions.push(targetSess);
       }
     } else {
       const newSession = {
         id: "session-" + now + "-" + Math.random().toString(36).slice(2, 7),
-        puzzle: dest.puzzle || plan.puzzle,
+        puzzle: destPuzzle,
         name: dest.sessionName,
-        target: dest.target,
+        target: destTarget,
         size: sess.size || "medium",
         showCube: sess.showCube ?? true,
         inspection: sess.inspection ?? true,
-        solves: mergeSolveLists([], dest.solves),
+        solves: mergeSolveLists([], stampedSolves),
         updatedAt: now
       };
       dest.sessionId = newSession.id;
@@ -955,5 +1063,124 @@ export function splitSessionByTarget(
     ...plan,
     createdSessions,
     modifiedSessions
+  };
+}
+
+/**
+ * Dry-run preview of bulk-splitting / restructuring all mixed or target-mismatched sessions
+ * matching `puzzleFilter` and `targetFilter`.
+ */
+export function planRestructureSessionsByTarget(
+  sessions = [],
+  {
+    puzzleFilter = "all",
+    targetFilter = "all",
+    destinationMode = "merge",
+    getPuzzleShortName = null,
+    getTargetLabel = (t) => t || "Full Solve"
+  } = {}
+) {
+  const list = Array.isArray(sessions) ? sessions.filter(Boolean) : [];
+  const reservedSessions = list.map(s => ({ name: s.name || "" }));
+  const plans = [];
+  let totalMovedSolves = 0;
+  let totalRetargetedSessions = 0;
+
+  for (const sess of list) {
+    const pid = sess.puzzle || "222";
+    const tgt = sess.target || "full";
+    if (puzzleFilter !== "all" && pid !== puzzleFilter) continue;
+    if (targetFilter !== "all" && tgt !== targetFilter) continue;
+
+    const pShort = typeof getPuzzleShortName === "function" ? getPuzzleShortName(pid) : pid;
+    const plan = planSessionSplitByTarget(list, sess.id, {
+      puzzleShortName: pShort,
+      getPuzzleShortName,
+      getTargetLabel,
+      destinationMode,
+      reservedSessions
+    });
+    if (!plan.canSplit) continue;
+    plans.push(plan);
+    totalMovedSolves += plan.movedCount;
+    if (plan.needsRetargetOnly) totalRetargetedSessions += 1;
+  }
+
+  return {
+    totalMixedSessions: plans.length,
+    totalMovedSolves,
+    totalRetargetedSessions,
+    plans
+  };
+}
+
+/**
+ * Bulk split/restructure every mixed or mismatched session matching `(puzzleFilter, targetFilter)`
+ * into clean single-target sessions.
+ */
+export function restructureSessionsByTarget(
+  sessions = [],
+  {
+    puzzleFilter = "all",
+    targetFilter = "all",
+    destinationMode = "merge",
+    getPuzzleShortName = null,
+    getTargetLabel = (t) => t || "Full Solve",
+    now = Date.now()
+  } = {}
+) {
+  const working = Array.isArray(sessions) ? sessions.filter(Boolean).map(s => ({ ...s, solves: Array.isArray(s.solves) ? [...s.solves] : [] })) : [];
+  const candidateIds = working
+    .filter(sess => (
+      (puzzleFilter === "all" || (sess.puzzle || "222") === puzzleFilter) &&
+      (targetFilter === "all" || (sess.target || "full") === targetFilter)
+    ))
+    .map(s => s.id);
+
+  let restructuredCount = 0;
+  let movedCount = 0;
+  let retargetedCount = 0;
+  const createdSessions = [];
+  const modifiedIds = new Set();
+  const plans = [];
+
+  for (let i = 0; i < candidateIds.length; i++) {
+    const id = candidateIds[i];
+    const sess = working.find(s => s.id === id);
+    if (!sess) continue;
+    const pid = sess.puzzle || "222";
+    const pShort = typeof getPuzzleShortName === "function" ? getPuzzleShortName(pid) : pid;
+
+    const res = splitSessionByTarget(working, id, {
+      puzzleShortName: pShort,
+      getPuzzleShortName,
+      getTargetLabel,
+      destinationMode,
+      now: now + i
+    });
+    if (!res.canSplit) continue;
+
+    if (res.createdSessions.length > 0) {
+      working.push(...res.createdSessions);
+      createdSessions.push(...res.createdSessions);
+    }
+    for (const ms of res.modifiedSessions) {
+      if (ms?.id) modifiedIds.add(ms.id);
+    }
+    restructuredCount += 1;
+    movedCount += res.movedCount;
+    if (res.needsRetargetOnly) retargetedCount += 1;
+    plans.push(res);
+  }
+
+  return {
+    changed: restructuredCount > 0,
+    restructuredCount,
+    movedCount,
+    retargetedCount,
+    createdSessions,
+    modifiedSessions: working.filter(s => modifiedIds.has(s.id)),
+    plans,
+    sessions: working
   };
 }

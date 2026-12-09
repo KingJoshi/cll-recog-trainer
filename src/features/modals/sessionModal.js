@@ -81,10 +81,26 @@ export function createSessionModalController({
     if (mode === "edit" || mode === "rename") {
       if (titleEl) titleEl.textContent = "Edit Session Settings";
       if (nameInput) nameInput.value = current.name;
+      const hasSolves = Array.isArray(current?.solves) && current.solves.length > 0;
+      if (defaultTarget) {
+        defaultTarget.disabled = hasSolves;
+        if (hasSolves) {
+          defaultTarget.title = "Solve target is locked once a session has recorded solves so targets never mix.";
+        } else {
+          defaultTarget.removeAttribute("title");
+        }
+      }
+      if (hasSolves && optionsScopeHint) {
+        optionsScopeHint.textContent = `${optionsScopeHint.textContent} Solve target is locked while this session has recorded solves.`;
+      }
       if (showCubeCheckbox) showCubeCheckbox.checked = current.showCube ?? defaultShowCube;
       if (inspectionCheckbox) inspectionCheckbox.checked = current.inspection ?? defaultInspection;
       if (showInDropdownCheckbox) showInDropdownCheckbox.checked = !current.hiddenFromDropdown;
     } else {
+      if (defaultTarget) {
+        defaultTarget.disabled = false;
+        defaultTarget.removeAttribute("title");
+      }
       const pName = PUZZLES[s.currentPuzzle]?.shortName || PUZZLES[s.currentPuzzle]?.name || s.currentPuzzle;
       if (titleEl) titleEl.textContent = `New ${pName} Session`;
       const matching = s.sessions.filter(sess => (sess.puzzle || "222") === s.currentPuzzle);
@@ -166,8 +182,11 @@ export function createSessionModalController({
 
     if (sessionModalMode === "edit" || sessionModalMode === "rename") {
       const sess = appStore.getActiveSession();
+      const hasSolves = Array.isArray(sess?.solves) && sess.solves.length > 0;
       sess.name = name;
-      sess.target = target;
+      if (!hasSolves) {
+        sess.target = target;
+      }
       sess.showCube = showCube;
       sess.inspection = inspection;
       sess.hiddenFromDropdown = hiddenFromDropdown;

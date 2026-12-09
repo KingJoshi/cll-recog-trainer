@@ -6,8 +6,11 @@ import {
   getSessionLastUsedAt,
   getDropdownSessionsForPuzzle,
   getSessionsForPuzzle,
+  inferSolvePuzzleAndTarget,
   mergeMultipleSessions,
   mergeSessionLists,
+  planRestructureSessionsByTarget,
+  restructureSessionsByTarget,
   splitSessionByTarget
 } from '../src/state/sessionStore.js';
 import { mergeSyncPayloads } from '../src/services/syncMerge.js';
@@ -194,11 +197,14 @@ test('collectDeletableEmptySessions deletes all empty sessions when puzzle has n
   assert.deepStrictEqual(onlySkewb, ['empty-newer-skewb']);
 });
 
-test('Settings Sessions panel includes Delete All Empty and Merge controls', () => {
+test('Settings Sessions panel includes Delete All Empty, Merge, Target filter, and Split Mixed controls', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   assert.ok(html.includes('id="settingsSessionsDeleteEmptyBtn"'));
   assert.ok(html.includes('id="settingsSessionsMergeBtn"'));
   assert.ok(html.includes('id="settingsSessionsMergePanel"'));
+  assert.ok(html.includes('id="settingsSessionsTargetFilter"'));
+  assert.ok(html.includes('id="settingsSessionsRestructureBtn"'));
+  assert.ok(html.includes('id="settingsSessionsRestructurePanel"'));
 });
 
 test('mergeMultipleSessions merges multiple same-puzzle sessions chronologically with deduplication', () => {
@@ -311,4 +317,195 @@ test('splitSessionByTarget separates mixed puzzles and mixed targets, and Settin
   assert.ok(html.includes('data-session-split-id="m1"'));
   assert.ok(!html.includes('data-session-split-id="c1"'));
   assert.ok(html.includes('Mixed'));
+});
+
+test('inferSolvePuzzleAndTarget handles explicit targets, legacy case IDs, and fallback defaults', () => {
+  assert.deepStrictEqual(
+    inferSolvePuzzleAndTarget({ puzzle: '222', target: 'face', id: 'H1' }, '222', 'full'),
+    { puzzle: '222', target: 'face', inferredFromLegacy: false }
+  );
+  assert.deepStrictEqual(
+    inferSolvePuzzleAndTarget({ id: 'EG1-H1' }, '222', 'full'),
+    { puzzle: '222', target: 'eg1', inferredFromLegacy: true }
+  );
+  assert.deepStrictEqual(
+    inferSolvePuzzleAndTarget({ id: 'oll-27' }, '333', 'full'),
+    { puzzle: '333', target: 'oll', inferredFromLegacy: true }
+  );
+  assert.deepStrictEqual(
+    inferSolvePuzzleAndTarget({ id: 'Jb' }, '333', 'full'),
+    { puzzle: '333', target: 'pll', inferredFromLegacy: true }
+  );
+  assert.deepStrictEqual(
+    inferSolvePuzzleAndTarget({ id: 'H1' }, '222', 'full'),
+    { puzzle: '222', target: 'cll', inferredFromLegacy: true }
+  );
+  assert.deepStrictEqual(
+    inferSolvePuzzleAndTarget({ ms: 1200 }, '222', 'layer'),
+    { puzzle: '222', target: 'layer', inferredFromLegacy: true }
+  );
+});
+
+test('renderSessionsManagerListHtml filters by targetFilter and detects single-target mismatches', () => {
+  const sessions = [
+    {
+      id: 's-face',
+      puzzle: '222',
+      target: 'face',
+      name: '2x2 Face Session',
+      solves: [{ uid: 'f1', puzzle: '222', target: 'face', ms: 900, at: 100 }]
+    },
+    {
+      id: 's-full',
+      puzzle: '222',
+      target: 'full',
+      name: '2x2 Full Session',
+      solves: [{ uid: 'u1', puzzle: '222', target: 'full', ms: 2100, at: 200 }]
+    },
+    {
+      id: 's-mismatch',
+      puzzle: '222',
+      target: 'full',
+      name: 'Mismatched Layer',
+      solves: [{ uid: 'l1', puzzle: '222', target: 'layer', ms: 1200, at: 300 }]
+    }
+  ];
+
+  const faceHtml = renderSessionsManagerListHtml({
+    sessions,
+    activeSessionId: 's-face',
+    puzzleFilter: '222',
+    targetFilter: 'face'
+  });
+  assert.ok(faceHtml.includes('2x2 Face Session'));
+  assert.ok(!faceHtml.includes('2x2 Full Session'));
+  assert.ok(!faceHtml.includes('Mismatched Layer'));
+
+  const fullHtml = renderSessionsManagerListHtml({
+    sessions,
+    activeSessionId: 's-face',
+    puzzleFilter: '222',
+    targetFilter: 'full'
+  });
+  assert.ok(fullHtml.includes('2x2 Full Session'));
+  assert.ok(fullHtml.includes('Mismatched Layer'));
+  assert.ok(fullHtml.includes('Target Mismatch'));
+  assert.ok(fullHtml.includes('Fix Target'));
+});
+
+test('collectDeletableEmptySessions scopes by targetFilter while keeping one session per puzzle', () => {
+  const sessions = [
+    { id: '222-full-empty', puzzle: '222', target: 'full', lastUsedAt: 10, solves: [] },
+    { id: '222-face-empty-1', puzzle: '222', target: 'face', lastUsedAt: 20, solves: [] },
+    { id: '222-face-empty-2', puzzle: '222', target: 'face', lastUsedAt: 30, solves: [] },
+    { id: '333-only-empty', puzzle: '333', target: 'full', lastUsedAt: 40, solves: [] }
+  ];
+
+  const faceDeletable = collectDeletableEmptySessions(sessions, {
+    puzzleFilter: '222',
+    targetFilter: 'face',
+    activeSessionId: '222-full-empty'
+  }).map(s => s.id);
+  // Since 222-full-empty remains, BOTH empty face sessions can be deleted safely
+  assert.deepStrictEqual(faceDeletable, ['222-face-empty-1', '222-face-empty-2']);
+
+  const all333Deletable = collectDeletableEmptySessions(sessions, {
+    puzzleFilter: '333',
+    targetFilter: 'full',
+    activeSessionId: '222-full-empty'
+  });
+  assert.deepStrictEqual(all333Deletable, []);
+});
+
+test('planRestructureSessionsByTarget & restructureSessionsByTarget clean mixed, legacy-untagged, and mismatched sessions', () => {
+  const sessions = [
+    {
+      id: 'layer-mixed',
+      puzzle: '222',
+      target: 'layer',
+      name: '1st Layer Practice',
+      solves: [
+        { uid: 'l-1', ms: 1400, at: 100 }, // inherits session target 'layer' and gets stamped!
+        { uid: 'f-1', puzzle: '222', target: 'face', ms: 850, at: 200 },
+        { uid: 'c-1', ms: 2200, at: 250, id: 'H1' } // legacy untagged CLL solve!
+      ]
+    },
+    {
+      id: 'mismatch-only',
+      puzzle: '222',
+      target: 'full',
+      name: 'Wrong Header Session',
+      solves: [
+        { uid: 'f-2', puzzle: '222', target: 'face', ms: 920, at: 300 }
+      ]
+    }
+  ];
+
+  const preview = planRestructureSessionsByTarget(sessions, {
+    puzzleFilter: '222',
+    targetFilter: 'all',
+    destinationMode: 'merge',
+    getPuzzleShortName: () => '2x2',
+    getTargetLabel: (t) => t
+  });
+  assert.strictEqual(preview.totalMixedSessions, 2);
+  assert.strictEqual(preview.totalMovedSolves, 2);
+  assert.strictEqual(preview.totalRetargetedSessions, 1);
+
+  const res = restructureSessionsByTarget(sessions, {
+    puzzleFilter: '222',
+    targetFilter: 'all',
+    destinationMode: 'merge',
+    getPuzzleShortName: () => '2x2',
+    getTargetLabel: (t) => t,
+    now: 50000
+  });
+  assert.strictEqual(res.changed, true);
+  assert.strictEqual(res.restructuredCount, 2);
+  assert.strictEqual(res.movedCount, 2);
+  assert.strictEqual(res.retargetedCount, 1);
+
+  // Check every session is now strictly target-pure with normalized puzzle/target on every solve
+  for (const sess of res.sessions) {
+    assert.strictEqual(
+      planRestructureSessionsByTarget(res.sessions, { puzzleFilter: sess.puzzle, targetFilter: sess.target }).totalMixedSessions,
+      0
+    );
+    for (const sv of sess.solves) {
+      assert.strictEqual(sv.puzzle, sess.puzzle);
+      assert.strictEqual(sv.target, sess.target);
+    }
+  }
+
+  // Test destinationMode: 'create' creates new dedicated sessions even when matching target sessions exist
+  const singleMixed = [
+    {
+      id: 'existing-face',
+      puzzle: '222',
+      target: 'face',
+      name: 'Existing Face',
+      solves: [{ uid: 'ef-1', puzzle: '222', target: 'face', ms: 900, at: 50 }]
+    },
+    {
+      id: 'm2',
+      puzzle: '222',
+      target: 'full',
+      name: 'Full With Face',
+      solves: [
+        { uid: 'fu-1', puzzle: '222', target: 'full', ms: 2000, at: 100 },
+        { uid: 'ef-2', puzzle: '222', target: 'face', ms: 950, at: 150 }
+      ]
+    }
+  ];
+  const createRes = restructureSessionsByTarget(singleMixed, {
+    puzzleFilter: '222',
+    destinationMode: 'create',
+    getPuzzleShortName: () => '2x2',
+    getTargetLabel: (t) => t,
+    now: 60000
+  });
+  assert.strictEqual(createRes.createdSessions.length, 1);
+  assert.strictEqual(singleMixed[0].solves.length, 1); // Untouched because destinationMode === 'create'
+  assert.strictEqual(createRes.createdSessions[0].solves.length, 1);
+  assert.strictEqual(createRes.createdSessions[0].target, 'face');
 });
