@@ -210,7 +210,8 @@ test('GoogleDriveSyncService: initial upload, second-machine reload, concurrent 
       loadGis: gisA.loadGis,
       getClientId: () => "test-client-id.apps.googleusercontent.com",
       nowFn: () => ++clock,
-      autoAttachBrowserListeners: false
+      autoAttachBrowserListeners: false,
+      useShardedSync: false
     });
 
     const signInRes = await syncA.signIn({ interactive: true });
@@ -250,7 +251,8 @@ test('GoogleDriveSyncService: initial upload, second-machine reload, concurrent 
       getClientId: () => "test-client-id.apps.googleusercontent.com",
       onDataHydrated: () => { hydratedCount++; },
       nowFn: () => ++clock,
-      autoAttachBrowserListeners: false
+      autoAttachBrowserListeners: false,
+      useShardedSync: false
     });
 
     const signInResB = await syncB.signIn({ interactive: true });
@@ -454,7 +456,8 @@ test('GoogleDriveSyncService flushes pending settings on tab hide and pulls on w
       loadGis: gis.loadGis,
       getClientId: () => "test-client-id.apps.googleusercontent.com",
       nowFn: () => clock,
-      autoAttachBrowserListeners: true
+      autoAttachBrowserListeners: true,
+      useShardedSync: false
     });
 
     await sync.signIn({ interactive: true });

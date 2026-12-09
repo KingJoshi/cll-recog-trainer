@@ -1,0 +1,683 @@
+// Sharded, gzip-compressed Google Drive appDataFolder storage with SHA-256 verification and rotating manifest backup.
+
+import { SYNC_SCHEMA_VERSION, mergeSyncPayloads } from './syncMerge.js';
+import {
+  SYNC_MANIFEST_VERSION,
+  ShardCorruptionError,
+  gzipJson,
+  gunzipJson,
+  wrapVerifiedEnvelope,
+  unwrapVerifiedEnvelope,
+  sanitizeSessionFileKey,
+  splitPayloadIntoShards,
+  reassembleShardsToPayload,
+  diffManifestShards
+} from './syncShards.js';
+
+export const DRIVE_FILES_URL = "https://www.googleapis.com/drive/v3/files";
+export const DRIVE_UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files";
+export const LEGACY_DRIVE_SYNC_FILENAME = "speedcube-trainer-sync.json";
+export const DRIVE_MANIFEST_FILENAME = "cubing-sync-manifest.json";
+export const DRIVE_MANIFEST_BACKUP_FILENAME = "cubing-sync-manifest.prev.json";
+export const DRIVE_SETTINGS_SHARD_PREFIX = "cubing-sync-settings";
+export const DRIVE_STATS_SHARD_PREFIX = "cubing-sync-stats";
+export const DRIVE_SESSION_SHARD_PREFIX = "cubing-sync-session-";
+
+function buildBinaryMultipartBody(metadata, dataBytes, dataMimeType) {
+  const boundary = `sync_${Math.random().toString(36).slice(2)}_${Date.now()}`;
+  const encoder = new TextEncoder();
+  const headerPart = encoder.encode(
+    `--${boundary}\r\n` +
+    `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+    `${JSON.stringify(metadata)}\r\n` +
+    `--${boundary}\r\n` +
+    `Content-Type: ${dataMimeType}\r\n\r\n`
+  );
+  const payloadBytes = dataBytes instanceof Uint8Array
+    ? dataBytes
+    : (dataBytes instanceof ArrayBuffer ? new Uint8Array(dataBytes) : encoder.encode(String(dataBytes ?? "")));
+  const closingPart = encoder.encode(`\r\n--${boundary}--`);
+
+  const body = new Uint8Array(headerPart.byteLength + payloadBytes.byteLength + closingPart.byteLength);
+  body.set(headerPart, 0);
+  body.set(payloadBytes, headerPart.byteLength);
+  body.set(closingPart, headerPart.byteLength + payloadBytes.byteLength);
+  return {
+    contentType: `multipart/related; boundary=${boundary}`,
+    body
+  };
+}
+
+async function runBounded(items, limit, worker) {
+  const results = new Array(items.length);
+  let cursor = 0;
+  const count = Math.max(1, Math.min(limit, items.length || 1));
+  const runners = Array.from({ length: count }, async () => {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      results[idx] = await worker(items[idx], idx);
+    }
+  });
+  await Promise.all(runners);
+  return results;
+}
+
+export async function listAppDataFiles(driveFetch, accessToken) {
+  const url = `${DRIVE_FILES_URL}?spaces=appDataFolder&pageSize=1000&fields=${encodeURIComponent("files(id,name,modifiedTime,size,md5Checksum)")}&orderBy=${encodeURIComponent("modifiedTime desc")}`;
+  const res = await driveFetch(url, accessToken, { method: "GET" });
+  const json = await res.json();
+  return Array.isArray(json?.files) ? json.files : [];
+}
+
+export async function findDriveFileByName(driveFetch, accessToken, name) {
+  const query = `name='${name}' and trashed=false`;
+  const url = `${DRIVE_FILES_URL}?spaces=appDataFolder&fields=${encodeURIComponent("files(id,name,modifiedTime,size,md5Checksum)")}&orderBy=${encodeURIComponent("modifiedTime desc")}&q=${encodeURIComponent(query)}`;
+  const res = await driveFetch(url, accessToken, { method: "GET" });
+  const json = await res.json();
+  const files = Array.isArray(json?.files) ? json.files : [];
+  return files[0] || null;
+}
+
+export async function downloadDriveBinary(driveFetch, fileId, accessToken) {
+  const url = `${DRIVE_FILES_URL}/${encodeURIComponent(fileId)}?alt=media`;
+  const res = await driveFetch(url, accessToken, { method: "GET" });
+  if (typeof res.arrayBuffer === "function") {
+    return new Uint8Array(await res.arrayBuffer());
+  }
+  return await res.text();
+}
+
+export async function createDriveBinaryFile(driveFetch, { name, mimeType, bytes }, accessToken) {
+  const { contentType, body } = buildBinaryMultipartBody(
+    {
+      name,
+      parents: ["appDataFolder"],
+      mimeType
+    },
+    bytes,
+    mimeType
+  );
+  const url = `${DRIVE_UPLOAD_URL}?uploadType=multipart&fields=${encodeURIComponent("id,modifiedTime,size,md5Checksum")}`;
+  const res = await driveFetch(url, accessToken, {
+    method: "POST",
+    headers: { "Content-Type": contentType },
+    body
+  });
+  return res.json();
+}
+
+export async function updateDriveMediaFile(driveFetch, fileId, { mimeType, bytes }, accessToken, { unload = false } = {}) {
+  const body = bytes instanceof Uint8Array
+    ? bytes
+    : (bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : String(bytes ?? ""));
+  const url = `${DRIVE_UPLOAD_URL}/${encodeURIComponent(fileId)}?uploadType=media&fields=${encodeURIComponent("id,modifiedTime,size,md5Checksum")}`;
+  const fetchOpts = {
+    method: "PATCH",
+    headers: { "Content-Type": mimeType },
+    body
+  };
+  const byteLen = typeof body === "string" ? body.length : body.byteLength;
+  if (unload && byteLen < 60000) {
+    fetchOpts.keepalive = true;
+  }
+  const res = await driveFetch(url, accessToken, fetchOpts);
+  return res.json();
+}
+
+export async function deleteDriveFile(driveFetch, fileId, accessToken) {
+  if (!fileId) return;
+  const url = `${DRIVE_FILES_URL}/${encodeURIComponent(fileId)}`;
+  try {
+    await driveFetch(url, accessToken, { method: "DELETE" });
+  } catch (err) {
+    if (err?.status !== 404) {
+      // Deletion is post-commit GC only; ignore transient cleanup errors
+    }
+  }
+}
+
+async function tryLoadManifestFile(driveFetch, file, accessToken) {
+  if (!file?.id) return null;
+  try {
+    const raw = await downloadDriveBinary(driveFetch, file.id, accessToken);
+    const parsed = await gunzipJson(raw);
+    const manifest = await unwrapVerifiedEnvelope(parsed, "manifest");
+    if (!manifest || typeof manifest !== "object" || manifest.v !== SYNC_MANIFEST_VERSION) {
+      return null;
+    }
+    return manifest;
+  } catch {
+    return null;
+  }
+}
+
+async function loadVerifiedShardWithBackup(driveFetch, kind, entry, accessToken) {
+  if (!entry?.fileId) return { ok: false, data: null, corrupted: false, recoveredFromBackup: false };
+  try {
+    const raw = await downloadDriveBinary(driveFetch, entry.fileId, accessToken);
+    const parsed = await gunzipJson(raw);
+    const data = await unwrapVerifiedEnvelope(parsed, kind, entry.sha256);
+    return { ok: true, data, corrupted: false, recoveredFromBackup: false };
+  } catch (primaryErr) {
+    if (entry.prevFileId) {
+      try {
+        const backupRaw = await downloadDriveBinary(driveFetch, entry.prevFileId, accessToken);
+        const backupParsed = await gunzipJson(backupRaw);
+        const backupData = await unwrapVerifiedEnvelope(backupParsed, kind, entry.prevSha256 || null);
+        return { ok: true, data: backupData, corrupted: true, recoveredFromBackup: true };
+      } catch {}
+    }
+    return { ok: false, data: null, corrupted: true, recoveredFromBackup: false, error: primaryErr };
+  }
+}
+
+export async function loadRemoteShardedState(driveFetch, accessToken) {
+  const files = await listAppDataFiles(driveFetch, accessToken);
+  const byName = new Map();
+  for (const f of files) {
+    if (f?.name && !byName.has(f.name)) {
+      byName.set(f.name, f);
+    }
+  }
+
+  const manifestFile = byName.get(DRIVE_MANIFEST_FILENAME) || null;
+  const backupManifestFile = byName.get(DRIVE_MANIFEST_BACKUP_FILENAME) || null;
+  const legacyFile = byName.get(LEGACY_DRIVE_SYNC_FILENAME) || null;
+
+  let manifest = await tryLoadManifestFile(driveFetch, manifestFile, accessToken);
+  let recoveredFromBackup = false;
+
+  if (!manifest && backupManifestFile) {
+    manifest = await tryLoadManifestFile(driveFetch, backupManifestFile, accessToken);
+    if (manifest) {
+      recoveredFromBackup = true;
+    }
+  }
+
+  if (!manifest) {
+    if (legacyFile?.id) {
+      const legacyRaw = await downloadDriveBinary(driveFetch, legacyFile.id, accessToken);
+      const legacyPayload = await gunzipJson(legacyRaw);
+      if (legacyPayload && typeof legacyPayload === "object") {
+        return {
+          mode: "legacy",
+          manifest: null,
+          manifestFile,
+          backupManifestFile,
+          legacyFile,
+          payload: legacyPayload,
+          recoveredFromBackup: false,
+          corruptedShards: [],
+          files
+        };
+      }
+    }
+    return {
+      mode: "empty",
+      manifest: null,
+      manifestFile,
+      backupManifestFile,
+      legacyFile,
+      payload: null,
+      recoveredFromBackup: false,
+      corruptedShards: [],
+      files
+    };
+  }
+
+  const corruptedShards = [];
+  const [settingsRes, statsRes] = await Promise.all([
+    loadVerifiedShardWithBackup(driveFetch, "settings", manifest.settings, accessToken),
+    loadVerifiedShardWithBackup(driveFetch, "stats", manifest.stats, accessToken)
+  ]);
+
+  if (settingsRes.corrupted) {
+    corruptedShards.push({ kind: "settings", recoveredFromBackup: settingsRes.recoveredFromBackup });
+  }
+  if (statsRes.corrupted) {
+    corruptedShards.push({ kind: "stats", recoveredFromBackup: statsRes.recoveredFromBackup });
+  }
+
+  // If primary manifest settings could not load at all, try backup manifest as last resort
+  if (!settingsRes.ok && !recoveredFromBackup && backupManifestFile) {
+    const fallbackManifest = await tryLoadManifestFile(driveFetch, backupManifestFile, accessToken);
+    if (fallbackManifest) {
+      manifest = fallbackManifest;
+      recoveredFromBackup = true;
+      const retrySettings = await loadVerifiedShardWithBackup(driveFetch, "settings", manifest.settings, accessToken);
+      if (retrySettings.ok) {
+        Object.assign(settingsRes, retrySettings);
+      }
+    }
+  }
+
+  const sessionEntries = Object.entries(manifest.sessions || {});
+  const sessionShards = {};
+  await runBounded(sessionEntries, 6, async ([sessionId, entry]) => {
+    const res = await loadVerifiedShardWithBackup(driveFetch, "session", entry, accessToken);
+    if (res.corrupted) {
+      corruptedShards.push({ kind: "session", sessionId, recoveredFromBackup: res.recoveredFromBackup });
+    }
+    if (res.ok && res.data && typeof res.data === "object") {
+      sessionShards[sessionId] = res.data;
+    }
+  });
+
+  const payload = reassembleShardsToPayload({
+    manifest,
+    settingsShard: settingsRes.ok ? settingsRes.data : {},
+    statsShard: statsRes.ok ? statsRes.data : { stats: {} },
+    sessionShards
+  });
+
+  return {
+    mode: "sharded",
+    manifest,
+    manifestFile,
+    backupManifestFile,
+    legacyFile,
+    payload,
+    recoveredFromBackup,
+    corruptedShards,
+    files
+  };
+}
+
+function makeShardFilename(prefix, key, compressed) {
+  return `${prefix}${key}.${compressed ? "json.gz" : "json"}`;
+}
+
+async function uploadEncodedEnvelope(driveFetch, { filename, kind, data, nowMs }, accessToken) {
+  const { envelope, sha256 } = await wrapVerifiedEnvelope(kind, data, nowMs);
+  const encoded = await gzipJson(envelope);
+  const created = await createDriveBinaryFile(driveFetch, {
+    name: filename,
+    mimeType: encoded.mimeType,
+    bytes: encoded.bytes
+  }, accessToken);
+  return {
+    fileId: created?.id || "",
+    modifiedTime: created?.modifiedTime || "",
+    sha256,
+    compressed: encoded.compressed,
+    byteLength: encoded.bytes.byteLength,
+    rawByteLength: encoded.rawByteLength,
+    solveCount: kind === "session" && Array.isArray(data?.solves) ? data.solves.length : undefined
+  };
+}
+
+async function writeManifestFile(driveFetch, existingFile, defaultName, envelope, accessToken, { unload = false } = {}) {
+  const jsonText = JSON.stringify(envelope);
+  const bytes = new TextEncoder().encode(jsonText);
+  const mimeType = "application/json; charset=UTF-8";
+
+  if (existingFile?.id) {
+    try {
+      const updated = await updateDriveMediaFile(
+        driveFetch,
+        existingFile.id,
+        { mimeType, bytes },
+        accessToken,
+        { unload }
+      );
+      return { id: updated?.id || existingFile.id, modifiedTime: updated?.modifiedTime || "" };
+    } catch (err) {
+      if (err?.status !== 404) throw err;
+    }
+  }
+
+  const created = await createDriveBinaryFile(driveFetch, {
+    name: defaultName,
+    mimeType,
+    bytes
+  }, accessToken);
+  return { id: created?.id || "", modifiedTime: created?.modifiedTime || "" };
+}
+
+export async function commitShardedState(driveFetch, {
+  mergedPayload,
+  prevManifest = null,
+  manifestFile = null,
+  backupManifestFile = null,
+  accessToken,
+  nowMs = Date.now(),
+  unload = false
+}) {
+  const { settingsShard, statsShard, sessionShards } = splitPayloadIntoShards(mergedPayload);
+
+  const [settingsWrapped, statsWrapped, sessionWrappedList] = await Promise.all([
+    wrapVerifiedEnvelope("settings", settingsShard, nowMs),
+    wrapVerifiedEnvelope("stats", statsShard, nowMs),
+    Promise.all(
+      Object.entries(sessionShards).map(async ([sessionId, sess]) => {
+        const wrapped = await wrapVerifiedEnvelope("session", sess, nowMs);
+        return { sessionId, sess, ...wrapped };
+      })
+    )
+  ]);
+
+  const sessionHashes = {};
+  const sessionDataMap = new Map();
+  for (const item of sessionWrappedList) {
+    sessionHashes[item.sessionId] = item.sha256;
+    sessionDataMap.set(item.sessionId, item);
+  }
+
+  const diff = diffManifestShards(prevManifest, {
+    settingsSha256: settingsWrapped.sha256,
+    statsSha256: statsWrapped.sha256,
+    sessionHashes
+  });
+
+  if (!diff.hasAnyChange && manifestFile?.id) {
+    return {
+      manifest: prevManifest,
+      manifestFileId: manifestFile.id,
+      uploadedShards: { settings: false, stats: false, sessions: [] },
+      skippedSessions: Object.keys(sessionHashes)
+    };
+  }
+
+  const stamp = `${nowMs}`;
+  const cleanupFileIds = new Set();
+
+  let nextSettingsEntry;
+  if (diff.settingsDirty) {
+    const encoded = await gzipJson(settingsWrapped.envelope);
+    const created = await createDriveBinaryFile(driveFetch, {
+      name: makeShardFilename(DRIVE_SETTINGS_SHARD_PREFIX, `-${stamp}`, encoded.compressed),
+      mimeType: encoded.mimeType,
+      bytes: encoded.bytes
+    }, accessToken);
+    if (prevManifest?.settings?.prevFileId) {
+      cleanupFileIds.add(prevManifest.settings.prevFileId);
+    }
+    nextSettingsEntry = {
+      fileId: created?.id || "",
+      sha256: settingsWrapped.sha256,
+      prevFileId: prevManifest?.settings?.fileId || "",
+      prevSha256: prevManifest?.settings?.sha256 || "",
+      updatedAt: nowMs
+    };
+  } else {
+    nextSettingsEntry = { ...prevManifest.settings };
+  }
+
+  let nextStatsEntry;
+  if (diff.statsDirty) {
+    const encoded = await gzipJson(statsWrapped.envelope);
+    const created = await createDriveBinaryFile(driveFetch, {
+      name: makeShardFilename(DRIVE_STATS_SHARD_PREFIX, `-${stamp}`, encoded.compressed),
+      mimeType: encoded.mimeType,
+      bytes: encoded.bytes
+    }, accessToken);
+    if (prevManifest?.stats?.prevFileId) {
+      cleanupFileIds.add(prevManifest.stats.prevFileId);
+    }
+    nextStatsEntry = {
+      fileId: created?.id || "",
+      sha256: statsWrapped.sha256,
+      prevFileId: prevManifest?.stats?.fileId || "",
+      prevSha256: prevManifest?.stats?.sha256 || "",
+      updatedAt: nowMs
+    };
+  } else {
+    nextStatsEntry = { ...prevManifest.stats };
+  }
+
+  const nextSessions = {};
+  const uploadedSessionIds = [];
+  const skippedSessions = [];
+
+  for (const [sessionId, item] of sessionDataMap.entries()) {
+    const prevEntry = prevManifest?.sessions?.[sessionId];
+    if (!diff.dirtySessionIds.includes(sessionId) && prevEntry?.fileId) {
+      nextSessions[sessionId] = { ...prevEntry };
+      skippedSessions.push(sessionId);
+    }
+  }
+
+  if (diff.dirtySessionIds.length > 0) {
+    await runBounded(diff.dirtySessionIds, 4, async (sessionId) => {
+      const item = sessionDataMap.get(sessionId);
+      const prevEntry = prevManifest?.sessions?.[sessionId];
+      const safeKey = sanitizeSessionFileKey(sessionId);
+      const encoded = await gzipJson(item.envelope);
+      const created = await createDriveBinaryFile(driveFetch, {
+        name: makeShardFilename(DRIVE_SESSION_SHARD_PREFIX, `${safeKey}-${stamp}`, encoded.compressed),
+        mimeType: encoded.mimeType,
+        bytes: encoded.bytes
+      }, accessToken);
+      if (prevEntry?.prevFileId) {
+        cleanupFileIds.add(prevEntry.prevFileId);
+      }
+      nextSessions[sessionId] = {
+        fileId: created?.id || "",
+        sha256: item.sha256,
+        prevFileId: prevEntry?.fileId || "",
+        prevSha256: prevEntry?.sha256 || "",
+        solveCount: Array.isArray(item.sess?.solves) ? item.sess.solves.length : 0,
+        updatedAt: Number(item.sess?.updatedAt || nowMs),
+        deltas: []
+      };
+      uploadedSessionIds.push(sessionId);
+    });
+  }
+
+  for (const removedId of diff.removedSessionIds) {
+    const oldEntry = prevManifest?.sessions?.[removedId];
+    if (oldEntry?.fileId) cleanupFileIds.add(oldEntry.fileId);
+    if (oldEntry?.prevFileId) cleanupFileIds.add(oldEntry.prevFileId);
+  }
+
+  const nextManifest = {
+    v: SYNC_MANIFEST_VERSION,
+    schemaVersion: mergedPayload.schemaVersion ?? SYNC_SCHEMA_VERSION,
+    updatedAt: nowMs,
+    settings: nextSettingsEntry,
+    stats: nextStatsEntry,
+    sessions: nextSessions
+  };
+
+  // Write rotating backup of previous manifest BEFORE updating primary manifest
+  if (prevManifest && typeof prevManifest === "object") {
+    const { envelope: backupEnv } = await wrapVerifiedEnvelope("manifest", prevManifest, nowMs);
+    await writeManifestFile(
+      driveFetch,
+      backupManifestFile,
+      DRIVE_MANIFEST_BACKUP_FILENAME,
+      backupEnv,
+      accessToken,
+      { unload: false }
+    );
+  }
+
+  const { envelope: nextManifestEnv } = await wrapVerifiedEnvelope("manifest", nextManifest, nowMs);
+  const writtenManifest = await writeManifestFile(
+    driveFetch,
+    manifestFile,
+    DRIVE_MANIFEST_FILENAME,
+    nextManifestEnv,
+    accessToken,
+    { unload }
+  );
+
+  // Never delete any file still referenced in nextManifest or backup manifest
+  const liveIds = new Set([
+    writtenManifest.id,
+    backupManifestFile?.id,
+    nextSettingsEntry.fileId,
+    nextSettingsEntry.prevFileId,
+    nextStatsEntry.fileId,
+    nextStatsEntry.prevFileId
+  ].filter(Boolean));
+  for (const sessEntry of Object.values(nextSessions)) {
+    if (sessEntry?.fileId) liveIds.add(sessEntry.fileId);
+    if (sessEntry?.prevFileId) liveIds.add(sessEntry.prevFileId);
+  }
+
+  const toDelete = [...cleanupFileIds].filter(id => id && !liveIds.has(id));
+  if (toDelete.length > 0 && !unload) {
+    void Promise.all(toDelete.map(id => deleteDriveFile(driveFetch, id, accessToken)));
+  }
+
+  return {
+    manifest: nextManifest,
+    manifestFileId: writtenManifest.id || manifestFile?.id || "",
+    uploadedShards: {
+      settings: diff.settingsDirty,
+      stats: diff.statsDirty,
+      sessions: uploadedSessionIds
+    },
+    skippedSessions
+  };
+}
+
+export async function performShardedDriveSync({
+  driveFetch,
+  accessToken,
+  appStore,
+  accountKey = "",
+  reason = "manual",
+  nowFn = () => Date.now(),
+  loadBaseSnapshot,
+  saveBaseSnapshot,
+  exportLocalPayload,
+  applyMergedPayload,
+  onDataHydrated,
+  countTotalSolves,
+  isStaleSession
+}) {
+  let remoteState = await loadRemoteShardedState(driveFetch, accessToken);
+  if (isStaleSession()) return { aborted: true };
+
+  const localPayload = exportLocalPayload(appStore);
+  const baseSnapshot = loadBaseSnapshot(accountKey);
+
+  let merged;
+  let summary;
+  let localChanged = false;
+  let remoteChanged = false;
+  let fileId = remoteState.manifestFile?.id || "";
+
+  const hasRemoteData = remoteState.mode !== "empty" && remoteState.payload && typeof remoteState.payload === "object";
+
+  if (hasRemoteData) {
+    const mergeResult = mergeSyncPayloads(localPayload, remoteState.payload, baseSnapshot, nowFn());
+    merged = mergeResult.merged;
+    summary = mergeResult.summary;
+    localChanged = mergeResult.localChanged;
+    remoteChanged = mergeResult.remoteChanged || remoteState.mode === "legacy";
+
+    if (localChanged) {
+      applyMergedPayload(appStore, merged);
+      onDataHydrated?.(summary, merged, reason);
+    }
+
+    if (remoteChanged) {
+      // Optimistic concurrency check on manifest before committing
+      if (remoteState.manifestFile?.id && remoteState.manifestFile?.modifiedTime) {
+        const latestManifestFile = await findDriveFileByName(driveFetch, accessToken, DRIVE_MANIFEST_FILENAME);
+        if (isStaleSession()) return { aborted: true };
+        if (
+          latestManifestFile &&
+          latestManifestFile.id === remoteState.manifestFile.id &&
+          latestManifestFile.modifiedTime &&
+          latestManifestFile.modifiedTime !== remoteState.manifestFile.modifiedTime
+        ) {
+          remoteState = await loadRemoteShardedState(driveFetch, accessToken);
+          if (isStaleSession()) return { aborted: true };
+          if (remoteState.payload && typeof remoteState.payload === "object") {
+            const freshLocal = exportLocalPayload(appStore);
+            const remerge = mergeSyncPayloads(freshLocal, remoteState.payload, baseSnapshot, nowFn());
+            merged = remerge.merged;
+            summary = remerge.summary;
+            localChanged = localChanged || remerge.localChanged;
+            remoteChanged = remerge.remoteChanged || remoteState.mode === "legacy";
+            if (remerge.localChanged) {
+              applyMergedPayload(appStore, merged);
+              onDataHydrated?.(summary, merged, reason);
+            }
+          }
+        }
+      }
+
+      if (remoteChanged) {
+        const isUnload = reason === "unload" || reason === "hide";
+        const commitRes = await commitShardedState(driveFetch, {
+          mergedPayload: merged,
+          prevManifest: remoteState.manifest,
+          manifestFile: remoteState.manifestFile,
+          backupManifestFile: remoteState.backupManifestFile,
+          accessToken,
+          nowMs: nowFn(),
+          unload: isUnload
+        });
+        fileId = commitRes.manifestFileId || fileId;
+      }
+    }
+  } else {
+    const normalizedSessions = (Array.isArray(localPayload.sessions) ? localPayload.sessions : [])
+      .filter(sess => sess && sess.id)
+      .map(sess => {
+        const out = {
+          id: sess.id,
+          name: sess.name || "Session",
+          puzzle: sess.puzzle || undefined,
+          target: sess.target || "full",
+          size: sess.size || sess.widgetSize || "medium",
+          showCube: sess.showCube !== false,
+          inspection: sess.inspection !== false,
+          hiddenFromDropdown: Boolean(sess.hiddenFromDropdown),
+          solves: Array.isArray(sess.solves) ? sess.solves : []
+        };
+        if (Number(sess.updatedAt || 0) > 0) out.updatedAt = Number(sess.updatedAt);
+        if (Number(sess.lastUsedAt || 0) > 0) out.lastUsedAt = Number(sess.lastUsedAt);
+        return out;
+      });
+    merged = {
+      ...localPayload,
+      schemaVersion: SYNC_SCHEMA_VERSION,
+      hasLocalSettings: true,
+      sessions: normalizedSessions
+    };
+    const isUnload = reason === "unload" || reason === "hide";
+    const commitRes = await commitShardedState(driveFetch, {
+      mergedPayload: merged,
+      prevManifest: null,
+      manifestFile: remoteState.manifestFile,
+      backupManifestFile: remoteState.backupManifestFile,
+      accessToken,
+      nowMs: nowFn(),
+      unload: isUnload
+    });
+    fileId = commitRes.manifestFileId || "";
+    localChanged = false;
+    remoteChanged = true;
+    summary = {
+      addedSolves: 0,
+      uploadedSolves: countTotalSolves(merged),
+      addedSessions: 0,
+      updatedSettings: 0,
+      mergedStatsCases: 0,
+      mergedTags: 0,
+      mergedLabels: 0,
+      mergedPreferredAlgs: 0
+    };
+  }
+
+  if (isStaleSession()) return { aborted: true };
+
+  saveBaseSnapshot(merged, accountKey);
+
+  return {
+    aborted: false,
+    merged,
+    summary,
+    localChanged,
+    remoteChanged,
+    fileId,
+    recoveredFromBackup: Boolean(remoteState.recoveredFromBackup),
+    corruptedShards: remoteState.corruptedShards || []
+  };
+}

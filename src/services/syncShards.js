@@ -205,7 +205,6 @@ export function splitPayloadIntoShards(fullPayload) {
 
   const settingsShard = {
     schemaVersion: clean.schemaVersion ?? SYNC_SCHEMA_VERSION,
-    updatedAt: clean.updatedAt ?? 0,
     hasLocalSettings: Boolean(clean.hasLocalSettings),
     settings: clean.settings && typeof clean.settings === "object" ? clean.settings : {},
     caseTags: clean.caseTags && typeof clean.caseTags === "object" ? clean.caseTags : {},
@@ -231,6 +230,7 @@ export function splitPayloadIntoShards(fullPayload) {
 }
 
 export function reassembleShardsToPayload({
+  manifest = null,
   settingsShard = {},
   statsShard = {},
   sessionShards = {}
@@ -262,7 +262,7 @@ export function reassembleShardsToPayload({
 
   return {
     schemaVersion: meta.schemaVersion ?? SYNC_SCHEMA_VERSION,
-    updatedAt: meta.updatedAt ?? 0,
+    updatedAt: Number(manifest?.updatedAt ?? meta.updatedAt ?? 0),
     hasLocalSettings: Boolean(meta.hasLocalSettings),
     settings: meta.settings && typeof meta.settings === "object" ? meta.settings : {},
     sessions,

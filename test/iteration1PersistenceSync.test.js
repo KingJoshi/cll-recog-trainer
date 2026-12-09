@@ -500,7 +500,8 @@ test('GoogleDriveSyncService re-downloads and re-merges when remote modifiedTime
     appStore,
     fetchImpl: fetchMock,
     getClientId: () => 'client-opt',
-    autoAttachBrowserListeners: false
+    autoAttachBrowserListeners: false,
+    useShardedSync: false
   });
 
   try {

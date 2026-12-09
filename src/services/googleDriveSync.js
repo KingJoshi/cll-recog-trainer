@@ -21,6 +21,7 @@ import {
   exportLocalSyncPayload,
   applyMergedSyncPayload
 } from './syncStorage.js';
+import { performShardedDriveSync } from './driveShardStore.js';
 
 export const DRIVE_SYNC_FILENAME = "speedcube-trainer-sync.json";
 export const GOOGLE_SCOPES = "https://www.googleapis.com/auth/drive.appdata openid email profile";
@@ -150,7 +151,8 @@ export class GoogleDriveSyncService {
     onDataHydrated = null,
     nowFn = () => Date.now(),
     autoAttachBrowserListeners = true,
-    tokenTimeoutMs = 120000
+    tokenTimeoutMs = 120000,
+    useShardedSync = true
   } = {}) {
     this.appStore = appStore;
     this.fetchImpl = fetchImpl;
@@ -159,6 +161,7 @@ export class GoogleDriveSyncService {
     this.onDataHydrated = onDataHydrated;
     this.nowFn = nowFn;
     this.tokenTimeoutMs = Number(tokenTimeoutMs) > 0 ? Number(tokenTimeoutMs) : 120000;
+    this.useShardedSync = useShardedSync !== false;
 
     this.listeners = new Set();
     this.meta = loadSyncMeta();
@@ -703,6 +706,43 @@ export class GoogleDriveSyncService {
 
   async _performDriveSync(accessToken, reason = "manual", epoch = this._syncEpoch) {
     const isStaleSession = () => epoch !== this._syncEpoch || !this.isSignedIn();
+    if (this.useShardedSync) {
+      const accountKey = this.meta?.sub || this.meta?.email || "";
+      const shardedRes = await performShardedDriveSync({
+        driveFetch: (url, tok, opts) => this._driveFetch(url, tok, opts),
+        accessToken,
+        appStore: this.appStore,
+        accountKey,
+        reason,
+        nowFn: this.nowFn,
+        loadBaseSnapshot: loadSyncBaseSnapshot,
+        saveBaseSnapshot: saveSyncBaseSnapshot,
+        exportLocalPayload: exportLocalSyncPayload,
+        applyMergedPayload: applyMergedSyncPayload,
+        onDataHydrated: this.onDataHydrated,
+        countTotalSolves,
+        isStaleSession
+      });
+      if (shardedRes?.aborted || isStaleSession()) return { aborted: true };
+
+      const syncedAt = this.nowFn();
+      this.meta = {
+        ...this.meta,
+        fileId: shardedRes.fileId || this.meta.fileId || "",
+        lastSyncedAt: syncedAt
+      };
+      saveSyncMeta(this.meta);
+
+      return {
+        ok: true,
+        localChanged: shardedRes.localChanged,
+        remoteChanged: shardedRes.remoteChanged,
+        summary: shardedRes.summary,
+        fileId: shardedRes.fileId,
+        lastSyncedAt: syncedAt
+      };
+    }
+
     let remoteFile = await this._findDriveSyncFile(accessToken);
     if (isStaleSession()) return { aborted: true };
     let remotePayload = null;
