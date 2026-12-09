@@ -5,17 +5,20 @@ import { getTrack, getPreferredAlg, getCustomAlgsForCase } from './data/algRegis
 import { getEffectiveAlgsForCase } from './cube/algMirror.js';
 import { computeExpectedPostAuf, isAufQuizTrackSupported } from './cube/customAlgVerifier.js';
 import { findCrossSolutionsAsync, findLayerSolutionsAsync, findFaceSolutionsAsync } from './workers/solverWorkerClient.js';
-import { ICON_POPUP_SIM } from './ui/transportIcons.js';
 import { BldMemoTrainer } from './features/practice/bldMemoTrainer.js';
 import { renderBottomLayerPickerHtml, bindBottomLayerPickerEvents } from './ui/bottomLayerPicker.js';
-
-function escapeHtmlAttr(val) {
-  return String(val ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
+import {
+  renderInspectionScrambleBox as renderInspectionScrambleBoxHtml,
+  renderInspectionDrill as renderInspectionDrillHtml,
+  renderTimedInspectionDrill as renderTimedInspectionDrillHtml,
+  renderInspectionSolutionsList as renderInspectionSolutionsListHtml,
+  renderCasualRecognitionDrill as renderCasualRecognitionDrillHtml,
+  renderSprintSetup as renderSprintSetupHtml,
+  renderActiveSprint as renderActiveSprintHtml,
+  renderSprintSummary as renderSprintSummaryHtml,
+  getCllKeypadMeta,
+  renderKeypadForTrack as renderKeypadForTrackHtml
+} from './features/practice/practiceViewRenderers.js';
 
 export class PracticeView {
   constructor(options) {
@@ -332,223 +335,35 @@ export class PracticeView {
   }
 
   renderInspectionScrambleBox() {
-    if (!this.inspectionScramble) return '';
-    return `
-      <div class="inspection-scramble-box">
-        <span class="inspection-scramble-lbl">Scramble:</span>
-        <code class="inspection-scramble-code">${escapeHtmlAttr(this.inspectionScramble)}</code>
-      </div>
-    `;
+    return renderInspectionScrambleBoxHtml(this.inspectionScramble);
   }
 
   // ---------------------------------------------------------------------------
-  // Casual Inspection Drill (White Cross / 1st Layer)
+  // Casual & Timed Inspection Drills (White Cross / 1st Layer)
   // ---------------------------------------------------------------------------
   renderInspectionDrill() {
-    const is3x3 = this.currentPuzzle === "333" || this.currentPuzzle === "333oh";
-    return `
-      <div class="inspection-drill-card">
-        <div class="inspection-timer-box">
-          <div class="inspection-clock ${this.inspectionSeconds <= 3 ? 'danger' : this.inspectionSeconds <= 7 ? 'warning' : ''}">
-            ${this.inspectionSeconds}s
-          </div>
-          <span class="inspection-clock-label">${this.inspectionRunning ? 'Inspection time remaining' : 'Ready'}</span>
-        </div>
-
-        ${this.renderInspectionScrambleBox()}
-
-        <div class="inspection-actions-row">
-          <button type="button" id="startInspectionBtn" class="btn btn-primary" ${this.inspectionRunning ? 'disabled' : ''}>
-            ${this.inspectionRunning ? 'Inspecting...' : 'Start 15s Inspection'}
-          </button>
-          <button type="button" id="newDrillScrambleBtn" class="btn btn-small">New Scramble</button>
-          <button type="button" id="revealSolutionsBtn" class="btn btn-small ${this.solutionRevealed ? 'active' : ''}" aria-pressed="${Boolean(this.solutionRevealed)}">
-            ${this.solutionRevealed ? 'Hide Solutions' : 'Reveal Optimal Solutions'}
-          </button>
-        </div>
-
-        ${this.solutionRevealed ? this.renderInspectionSolutionsList(is3x3) : ''}
-      </div>
-    `;
+    return renderInspectionDrillHtml(this);
   }
 
-  // ---------------------------------------------------------------------------
-  // Timed Inspection Drill (Sprint through scrambles with automatic 15s timer)
-  // ---------------------------------------------------------------------------
   renderTimedInspectionDrill() {
-    const is3x3 = this.currentPuzzle === "333" || this.currentPuzzle === "333oh";
-    return `
-      <div class="inspection-drill-card">
-        <div class="inspection-timer-box">
-          <div class="inspection-clock ${this.inspectionSeconds <= 3 ? 'danger' : this.inspectionSeconds <= 7 ? 'warning' : ''}">
-            ${this.inspectionSeconds}s
-          </div>
-          <span class="inspection-clock-label">${this.inspectionRunning ? 'WCA Inspection in progress' : 'Ready for next inspection'}</span>
-        </div>
-
-        ${this.renderInspectionScrambleBox()}
-
-        <div class="inspection-actions-row">
-          <button type="button" id="startInspectionBtn" class="btn btn-primary" ${this.inspectionRunning ? 'disabled' : ''}>
-            ${this.inspectionRunning ? 'Inspecting...' : 'Start 15s Timer'}
-          </button>
-          <button type="button" id="newDrillScrambleBtn" class="btn btn-small">Next Scramble</button>
-          <button type="button" id="revealSolutionsBtn" class="btn btn-small ${this.solutionRevealed ? 'active' : ''}" aria-pressed="${Boolean(this.solutionRevealed)}">
-            ${this.solutionRevealed ? 'Hide Solutions' : 'Done & Reveal Solutions'}
-          </button>
-        </div>
-
-        ${this.solutionRevealed ? this.renderInspectionSolutionsList(is3x3) : ''}
-      </div>
-    `;
+    return renderTimedInspectionDrillHtml(this);
   }
 
   renderInspectionSolutionsList(is3x3) {
-    const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : 'White';
-    const heading = is3x3
-      ? 'Optimal Cross Solutions:'
-      : (this.currentTrackId === 'face' ? 'Optimal 1st Face (Ortega / EG) Solutions:' : 'Optimal 1st Layer Solutions:');
-    return `
-      <div class="inspection-solutions-reveal">
-        <h4 class="inspection-reveal-title">
-          ${heading}
-        </h4>
-        <div class="inspection-solutions-list">
-          ${this.inspectionSolutions.length === 0
-            ? `<p class="hint" style="margin: 6px 0 0;">No optimal solutions found within search depth for the selected target color(s).</p>`
-            : this.inspectionSolutions.map((sol, idx) => `
-            <div class="inspection-sol-item">
-              <div class="inspection-sol-head">
-                <span class="face-badge face-badge-${sol.face || 'white'}">${cap(sol.face || 'white')}</span>
-                <span class="sol-badge">#${idx + 1} (${sol.moveCount} moves)</span>
-                <span class="sol-insp">Inspection: <strong>${sol.insp || 'none'}</strong></span>
-                ${sol.bottomPerm ? `<span class="sol-chip chip-perm">D: ${sol.bottomPerm}</span>` : ''}
-                ${sol.crossPlus1?.hasPair ? `<span class="sol-chip chip-cross1">${sol.crossPlus1.description}</span>` : ''}
-                ${sol.eoSummary ? `<span class="sol-chip chip-eo">${sol.eoSummary.note}</span>` : ''}
-                ${this.onQuickSimSolutions ? `<button type="button" class="btn btn-xs inspection-sol-sim-btn" data-idx="${idx}" data-tooltip="Simulate this solution in an interactive 3D popup" aria-label="Simulate solution ${idx + 1} in 3D popup">${ICON_POPUP_SIM}<span>Sim</span></button>` : ''}
-              </div>
-              <div class="inspection-sol-moves">${sol.moves || '(already solved)'}</div>
-            </div>
-          `).join('')}
-        </div>
-      </div>
-    `;
+    return renderInspectionSolutionsListHtml(this, is3x3);
   }
 
   // ---------------------------------------------------------------------------
-  // Casual Recognition Drill
+  // Casual & Timed Recognition Drills
   // ---------------------------------------------------------------------------
   renderCasualRecognitionDrill() {
     const track = getTrack(this.currentPuzzle, this.currentTrackId);
-    const is3x3Recog = (this.currentPuzzle === "333" || this.currentPuzzle === "333oh") && ["pll", "oll"].includes(this.currentTrackId);
-    const supportsAufQuiz = this.isAufQuizSupported();
-    const aufActive = this.isAufQuizActive();
     if (this.currentCase && !this.answered && this.caseShownAt == null) {
       this.caseShownAt = this.nowMs();
     }
-    const avgLatencyMs = this.sessionLatencies.length
-      ? Math.round(this.sessionLatencies.reduce((a, b) => a + b, 0) / this.sessionLatencies.length)
-      : null;
-
-    let feedbackHtml = '';
-    if (this.lastResult) {
-      const latencyBadge = this.lastResult.latencyMs != null
-        ? ` <span class="recog-feedback-latency">(${this.lastResult.latencyMs} ms)</span>`
-        : '';
-      if (this.lastResult.aufUsed) {
-        const expLabel = this.formatAufLabel(this.lastResult.expectedAuf);
-        const algHint = this.lastResult.algUsed
-          ? `<div class="recog-auf-alg-hint">Ref alg: <code>${escapeHtmlAttr(this.lastResult.algUsed)}</code>${this.lastResult.preAuf ? ` (pre-AUF <b>${escapeHtmlAttr(this.lastResult.preAuf)}</b>)` : ''}</div>`
-          : '';
-        if (this.lastResult.isCorrect) {
-          feedbackHtml = `🎉 <strong>Correct!</strong> ${escapeHtmlAttr(this.lastResult.name)} · Post-AUF: <strong>${expLabel}</strong>.${latencyBadge}${algHint}`;
-        } else if (this.lastResult.caseMatch && !this.lastResult.aufMatch) {
-          const guessedLabel = this.formatAufLabel(this.lastResult.guessedAuf);
-          feedbackHtml = `❌ <strong>Case right (${escapeHtmlAttr(this.lastResult.name)}), wrong AUF.</strong> Expected <strong>${expLabel}</strong> (you picked ${guessedLabel}).${latencyBadge}${algHint}`;
-        } else {
-          feedbackHtml = `❌ <strong>Incorrect.</strong> Case was <strong>${escapeHtmlAttr(this.lastResult.name)}</strong> · Post-AUF: <strong>${expLabel}</strong>.${latencyBadge}${algHint}`;
-        }
-      } else {
-        feedbackHtml = this.lastResult.isCorrect
-          ? `🎉 <strong>Correct!</strong> That is ${escapeHtmlAttr(this.lastResult.name)}.${latencyBadge}`
-          : `❌ <strong>Incorrect.</strong> The case was <strong>${escapeHtmlAttr(this.lastResult.name)}</strong>.${latencyBadge}`;
-      }
-    } else if (this.selectWarning) {
-      feedbackHtml = `⚠️ <strong>${escapeHtmlAttr(this.selectWarningMsg || 'Please select a case above')}</strong> before clicking Verify.`;
-    }
-
-    return `
-      <div class="recognition-drill-card">
-        <div class="recognition-status-bar">
-          <div class="recognition-score-item">
-            <span class="score-label">Streak:</span>
-            <span class="score-value" id="practiceStreakVal">${this.streak}</span>
-          </div>
-          <div class="recognition-score-item">
-            <span class="score-label">Score:</span>
-            <span class="score-value" id="practiceScoreVal">${this.score}</span>
-          </div>
-          <div class="recognition-score-item">
-            <span class="score-label">Latency:</span>
-            <span class="score-value" id="practiceLatencyVal">${this.lastLatencyMs != null ? `${this.lastLatencyMs} ms` : '—'}${avgLatencyMs != null ? ` <small class="recog-latency-avg">(avg ${avgLatencyMs} ms)</small>` : ''}</span>
-          </div>
-          ${(is3x3Recog || supportsAufQuiz) ? `
-            <div class="recognition-mode-toggle-wrap" style="margin-left: auto;">
-              ${supportsAufQuiz ? `
-                <button type="button" class="btn btn-xs btn-auf-quiz-toggle ${this.aufQuizMode ? 'active' : ''}" id="toggleAufQuizModeBtn" data-tooltip="Also predict the final post-alg U-layer AUF (No AUF, U, U', U2) for your preferred algorithm">
-                  🎯 AUF Quiz: <strong>${this.aufQuizMode ? 'ON' : 'OFF'}</strong>
-                </button>
-              ` : ''}
-              ${is3x3Recog ? `
-                <button type="button" class="btn btn-xs btn-twosided-toggle ${this.twoSidedMode ? 'active' : ''}" id="toggleTwoSidedModeBtn" data-tooltip="Lock the 3D cube camera to Front + Right faces to train fast 2-sided recognition without cube rotations">
-                  👀 2-Sided Recog: <strong>${this.twoSidedMode ? 'ON' : 'OFF'}</strong>
-                </button>
-              ` : ''}
-            </div>
-          ` : ''}
-        </div>
-
-        ${is3x3Recog && this.twoSidedMode ? `
-          <div class="twosided-banner">
-            <span class="twosided-banner-icon">👀</span>
-            <span><strong>2-Sided Recognition Drill Active:</strong> Identify the ${this.currentTrackId.toUpperCase()} case looking only at the <strong>Front and Right</strong> faces without rotating the cube!</span>
-          </div>
-        ` : ''}
-
-        <div class="recognition-keypad-box" id="recognitionKeypad">
-          ${this.renderKeypadForTrack(track)}
-          ${aufActive ? `
-            <div class="recognition-auf-picker" role="group" aria-label="Expected Post-Alg AUF">
-              <span class="auf-picker-label">Post-Alg AUF:</span>
-              <div class="auf-picker-buttons">
-                ${[
-                  { val: "", label: "No AUF" },
-                  { val: "U", label: "U" },
-                  { val: "U'", label: "U'" },
-                  { val: "U2", label: "U2" }
-                ].map(opt => `
-                  <button type="button" class="btn-recog-auf ${this.guessAuf === opt.val ? 'active' : ''}" data-auf="${escapeHtmlAttr(opt.val)}">${opt.label}</button>
-                `).join('')}
-              </div>
-            </div>
-          ` : ''}
-        </div>
-
-        <div id="recognitionFeedback" class="recognition-feedback ${this.lastResult ? (this.lastResult.isCorrect ? 'correct' : 'incorrect') : (this.selectWarning ? 'warning' : '')}" ${this.lastResult || this.selectWarning ? '' : 'hidden'}>
-          ${feedbackHtml}
-        </div>
-
-        <div class="recognition-actions">
-          <button type="button" id="verifyRecognitionBtn" class="btn btn-primary" ${this.answered ? 'disabled' : ''}>Verify</button>
-          <button type="button" id="nextRecognitionScrambleBtn" class="btn btn-small">Next Scramble</button>
-        </div>
-      </div>
-    `;
+    return renderCasualRecognitionDrillHtml(this, track);
   }
 
-  // ---------------------------------------------------------------------------
-  // Timed Recognition Sprint (Merged from former Timed tab)
-  // ---------------------------------------------------------------------------
   renderTimedRecognitionDrill() {
     if (!this.sprintRunning && !this.sprintSummary) {
       return this.renderSprintSetup();
@@ -560,223 +375,23 @@ export class PracticeView {
   }
 
   renderSprintSetup() {
-    return `
-      <div class="timed-setup">
-        <p class="timed-title">Timed Recognition Sprint</p>
-        <p class="hint">Answers are checked instantly as you select them, and the next case appears right away.</p>
-        <div class="minutes-row">
-          <button type="button" id="sprintDecBtn" class="btn" aria-label="One minute less">&minus;</button>
-          <label class="minutes-field">
-            <input type="number" id="sprintMinInput" min="1" max="60" step="1" inputmode="numeric" value="${this.sprintMinutes}" aria-label="Minutes">
-            <span>min</span>
-          </label>
-          <button type="button" id="sprintIncBtn" class="btn" aria-label="One minute more">+</button>
-        </div>
-        <button type="button" id="startSprintBtn" class="btn btn-primary btn-block">Start Sprint</button>
-      </div>
-    `;
+    return renderSprintSetupHtml(this.sprintMinutes);
   }
 
   renderActiveSprint() {
-    const track = getTrack(this.currentPuzzle, this.currentTrackId);
-    const is3x3Recog = (this.currentPuzzle === "333" || this.currentPuzzle === "333oh") && ["pll", "oll"].includes(this.currentTrackId);
-    const remaining = Math.max(0, this.sprintSession.endTime - Date.now());
-    const pct = Math.max(0, Math.min(100, (remaining / this.sprintSession.durationMs) * 100));
-
-    return `
-      <div class="recognition-drill-card">
-        <div class="timed-bar">
-          <div class="timed-bar-row">
-            <span id="sprintCountdown" class="countdown ${remaining <= 10000 ? 'urgent' : ''}" role="timer">${this.formatTime(remaining)}</span>
-            <span id="sprintLiveTally" class="live-tally">
-              ${this.sprintSession.attempts
-                ? `${this.sprintSession.correct} / ${this.sprintSession.attempts} correct`
-                : 'Select an answer to begin'}
-            </span>
-            ${is3x3Recog ? `
-              <button type="button" class="btn btn-xs btn-twosided-toggle ${this.twoSidedMode ? 'active' : ''}" id="toggleTwoSidedModeBtn">
-                👀 2-Sided: <strong>${this.twoSidedMode ? 'ON' : 'OFF'}</strong>
-              </button>
-            ` : ''}
-            <button type="button" id="endSprintBtn" class="btn btn-small">End</button>
-          </div>
-          <div class="timed-progress">
-            <div id="sprintProgress" class="timed-progress-fill" style="width: ${pct}%"></div>
-          </div>
-        </div>
-
-        ${is3x3Recog && this.twoSidedMode ? `
-          <div class="twosided-banner">
-            <span class="twosided-banner-icon">👀</span>
-            <span><strong>2-Sided Recognition Drill Active:</strong> Identify the ${this.currentTrackId.toUpperCase()} case looking only at the <strong>Front and Right</strong> faces without rotating the cube!</span>
-          </div>
-        ` : ''}
-
-        ${this.sprintSession.lastResult ? `
-          <div class="recognition-feedback ${this.sprintSession.lastResult.isCorrect ? 'correct' : 'incorrect'}">
-            ${this.sprintSession.lastResult.isCorrect
-              ? `✓ <strong>Correct!</strong> ${this.sprintSession.lastResult.correctId}`
-              : `✗ <strong>Wrong:</strong> It was <strong>${this.sprintSession.lastResult.correctId}</strong> (you said ${this.sprintSession.lastResult.guessedId})`}
-          </div>
-        ` : ''}
-
-        <div class="recognition-keypad-box" id="recognitionKeypad">
-          ${this.renderKeypadForTrack(track)}
-        </div>
-      </div>
-    `;
+    return renderActiveSprintHtml(this, getTrack(this.currentPuzzle, this.currentTrackId));
   }
 
   renderSprintSummary() {
-    const s = this.sprintSummary;
-    const accuracy = s.attempts ? Math.round((100 * s.correct) / s.attempts) : 0;
-    const pace = s.attempts ? (s.elapsedMs / s.attempts / 1000).toFixed(1) + "s" : "–";
-    const timedOut = s.elapsedMs >= s.durationMs;
-
-    const groupKeys = Object.keys(s.perGroup);
-    const groupsHtml = groupKeys.length > 0 ? groupKeys.map(g =>
-      `<span class="summary-group"><b>${g}</b> ${s.perGroup[g].correct}/${s.perGroup[g].attempts}</span>`
-    ).join(' ') : '';
-
-    return `
-      <div class="timed-summary" role="status">
-        <p class="summary-title">${timedOut ? "Time's up!" : "Sprint ended"} <span class="summary-time">${this.formatTime(s.elapsedMs)}</span></p>
-        <div class="summary-stats">
-          <div class="stat"><b>${s.attempts}</b><span>answered</span></div>
-          <div class="stat stat-correct"><b>${s.correct}</b><span>correct</span></div>
-          <div class="stat stat-incorrect"><b>${s.wrong}</b><span>wrong</span></div>
-          <div class="stat"><b>${accuracy}%</b><span>accuracy</span></div>
-          <div class="stat"><b>${pace}</b><span>per case</span></div>
-        </div>
-        ${groupsHtml ? `<div class="summary-groups" style="margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center;">${groupsHtml}</div>` : ''}
-        <div style="margin-top: 14px; display: flex; gap: 8px;">
-          <button type="button" id="sprintAgainBtn" class="btn btn-primary" style="flex: 1;">Start Another Sprint</button>
-          <button type="button" id="sprintDoneBtn" class="btn" style="flex: 1;">Done</button>
-        </div>
-      </div>
-    `;
+    return renderSprintSummaryHtml(this.sprintSummary, (ms) => this.formatTime(ms));
   }
 
   getCllKeypadMeta(track) {
-    const cases = track?.cases || [];
-    const groupCasesMap = new Map();
-    const allNums = new Set();
-    for (const c of cases) {
-      const m = String(c.id || "").match(/^(?:EG[12]-)?([A-Z]+)(\d+)$/i);
-      const grp = m ? m[1].toUpperCase() : String(c.group || c.id || "").charAt(0).toUpperCase();
-      const num = m ? m[2] : "";
-      if (!grp) continue;
-      if (!groupCasesMap.has(grp)) groupCasesMap.set(grp, new Set());
-      if (num) {
-        groupCasesMap.get(grp).add(num);
-        allNums.add(num);
-      }
-    }
-    const preferredOrder = ["H", "P", "U", "T", "L", "S", "A"];
-    const groups = [
-      ...preferredOrder.filter(g => groupCasesMap.has(g)),
-      ...[...groupCasesMap.keys()].filter(g => !preferredOrder.includes(g))
-    ];
-    const numbers = [...allNums].sort((a, b) => Number(a) - Number(b));
-    return { groups, numbers, groupCasesMap };
+    return getCllKeypadMeta(track);
   }
 
   renderKeypadForTrack(track) {
-    if (!track) return '';
-
-    if (track.id === "parity") {
-      const parityCases = track.cases || [];
-      return `
-        <p class="guess-label">Which ${this.currentPuzzle === "444" ? "4x4" : "5x5"} Parity is it?</p>
-        <div class="ortega-pill-row" style="flex-wrap: wrap; gap: 8px;">
-          ${parityCases.map(c => `
-            <button type="button" class="btn-recog-key ${this.guessCase === c.id ? 'active' : ''}" data-case="${c.id}">${c.shortName || c.name}</button>
-          `).join('')}
-        </div>
-      `;
-    }
-
-    if (track.id === "pll") {
-      const pllCases = track.cases || [];
-      return `
-        <p class="guess-label">Which PLL is it?</p>
-        <div class="pll-keypad-grid">
-          ${pllCases.map(c => `
-            <button type="button" class="btn-recog-key pll-key ${this.guessCase === c.id ? 'active' : ''}" data-case="${c.id}">${c.id}</button>
-          `).join('')}
-        </div>
-      `;
-    }
-
-    if (track.id === "ortega" || track.id === "lbl") {
-      const groups = track.groups || [];
-      const cases = track.cases || [];
-      const title = track.id === "lbl" ? "Select the LBL case:" : "Select the Ortega case:";
-      return `
-        <p class="guess-label">${title}</p>
-        <div class="ortega-keypad-sections">
-          ${groups.map((g, idx) => {
-            const sectionLabel = g.split(" ")[0] || g;
-            const groupCases = cases.filter(c => c.group === g);
-            return `
-              <div class="ortega-keypad-group" ${idx > 0 ? 'style="margin-top: 8px;"' : ''}>
-                <span class="ortega-group-label">${sectionLabel}:</span>
-                <div class="ortega-pill-row">
-                  ${groupCases.map(c => {
-                    const label = (c.shortName || String(c.name || c.id).replace(/^(Ortega|LBL) (OLL|PBL|PLL):\s*/i, "").replace(/\s*\([^)]*\)$/, "") || c.id).replace(/^(OLL|PLL):\s*/i, "");
-                    return `<button type="button" class="btn-recog-key ${this.guessCase === c.id ? 'active' : ''}" data-case="${c.id}">${label}</button>`;
-                  }).join('')}
-                </div>
-              </div>
-            `;
-          }).join('')}
-        </div>
-      `;
-    }
-
-    if (track.id === "oll") {
-      const allOlls = (track.cases || []).slice().sort((a, b) => (a.number || 0) - (b.number || 0));
-      return `
-        <p class="guess-label">Which OLL case is it?</p>
-        <div class="pll-keypad-grid">
-          ${allOlls.map(c => {
-            const lbl = c.drillLabel || String(c.number || c.id.replace(/^oll-/, "")).padStart(2, "0");
-            return `<button type="button" class="btn-recog-key pll-key ${this.guessCase === c.id ? 'active' : ''}" data-case="${c.id}">${lbl}</button>`;
-          }).join('')}
-        </div>
-      `;
-    }
-
-    if (track.id === "f2l") {
-      const allF2l = (track.cases || []).slice().sort((a, b) => (a.number || 0) - (b.number || 0));
-      return `
-        <p class="guess-label">Which F2L case is it?</p>
-        <div class="pll-keypad-grid">
-          ${allF2l.map(c => {
-            const lbl = String(c.number || c.id.replace(/^f2l-/, "")).padStart(2, "0");
-            return `<button type="button" class="btn-recog-key pll-key ${this.guessCase === c.id ? 'active' : ''}" data-case="${c.id}">${lbl}</button>`;
-          }).join('')}
-        </div>
-      `;
-    }
-
-    // Default CLL: Group buttons + dynamic valid case number buttons
-    const { groups, numbers, groupCasesMap } = this.getCllKeypadMeta(track);
-    const validForSelectedGroup = this.guessGroup ? groupCasesMap.get(this.guessGroup) : null;
-    return `
-      <p class="guess-label">Which case is it?</p>
-      <div class="seg seg-group" role="group" aria-label="Guess the group">
-        ${groups.map(g => `
-          <button type="button" class="group-btn ${this.guessGroup === g ? 'active' : ''}" data-group="${g}">${g}</button>
-        `).join('')}
-      </div>
-      <div class="seg seg-case" role="group" aria-label="Guess the case number">
-        ${numbers.map(n => {
-          const disabled = validForSelectedGroup ? !validForSelectedGroup.has(n) : false;
-          return `<button type="button" class="case-btn ${this.guessCase === String(n) ? 'active' : ''}" data-case="${n}" ${disabled ? 'disabled aria-disabled="true"' : ''}>${n}</button>`;
-        }).join('')}
-      </div>
-    `;
+    return renderKeypadForTrackHtml(track, this);
   }
 
   // ---------------------------------------------------------------------------
