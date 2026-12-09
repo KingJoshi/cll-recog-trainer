@@ -157,27 +157,43 @@ async function tryLoadManifestFile(driveFetch, file, accessToken) {
   }
 }
 
-async function loadVerifiedShardWithBackup(driveFetch, kind, entry, accessToken) {
-  if (!entry?.fileId) return { ok: false, data: null, corrupted: false, recoveredFromBackup: false };
+async function loadVerifiedShardWithBackup(driveFetch, kind, entry, accessToken, cacheCtx = null) {
+  if (!entry?.fileId) return { ok: false, data: null, corrupted: false, recoveredFromBackup: false, fromCache: false };
+  if (cacheCtx?.shardCache && cacheCtx?.cacheState) {
+    const cached = cacheCtx.shardCache.getVerifiedEntry(cacheCtx.cacheState, entry.fileId, entry.sha256, kind);
+    if (cached !== null) {
+      return { ok: true, data: cached, corrupted: false, recoveredFromBackup: false, fromCache: true };
+    }
+  }
   try {
     const raw = await downloadDriveBinary(driveFetch, entry.fileId, accessToken);
     const parsed = await gunzipJson(raw);
     const data = await unwrapVerifiedEnvelope(parsed, kind, entry.sha256);
-    return { ok: true, data, corrupted: false, recoveredFromBackup: false };
+    if (cacheCtx?.shardCache && cacheCtx?.cacheState) {
+      cacheCtx.shardCache.setEntry(cacheCtx.cacheState, {
+        fileId: entry.fileId,
+        sha256: entry.sha256,
+        kind,
+        data,
+        nowMs: cacheCtx.nowMs
+      });
+      cacheCtx.cacheDirty = true;
+    }
+    return { ok: true, data, corrupted: false, recoveredFromBackup: false, fromCache: false };
   } catch (primaryErr) {
     if (entry.prevFileId) {
       try {
         const backupRaw = await downloadDriveBinary(driveFetch, entry.prevFileId, accessToken);
         const backupParsed = await gunzipJson(backupRaw);
         const backupData = await unwrapVerifiedEnvelope(backupParsed, kind, entry.prevSha256 || null);
-        return { ok: true, data: backupData, corrupted: true, recoveredFromBackup: true };
+        return { ok: true, data: backupData, corrupted: true, recoveredFromBackup: true, fromCache: false };
       } catch {}
     }
-    return { ok: false, data: null, corrupted: true, recoveredFromBackup: false, error: primaryErr };
+    return { ok: false, data: null, corrupted: true, recoveredFromBackup: false, fromCache: false, error: primaryErr };
   }
 }
 
-export async function loadRemoteShardedState(driveFetch, accessToken) {
+export async function loadRemoteShardedState(driveFetch, accessToken, { shardCache = null, nowFn = () => Date.now() } = {}) {
   const files = await listAppDataFiles(driveFetch, accessToken);
   const byName = new Map();
   for (const f of files) {
@@ -231,11 +247,16 @@ export async function loadRemoteShardedState(driveFetch, accessToken) {
     };
   }
 
+  const cacheState = shardCache ? await shardCache.load() : null;
+  const cacheCtx = shardCache && cacheState ? { shardCache, cacheState, nowMs: nowFn(), cacheDirty: false } : null;
+
   const corruptedShards = [];
   const [settingsRes, statsRes] = await Promise.all([
-    loadVerifiedShardWithBackup(driveFetch, "settings", manifest.settings, accessToken),
-    loadVerifiedShardWithBackup(driveFetch, "stats", manifest.stats, accessToken)
+    loadVerifiedShardWithBackup(driveFetch, "settings", manifest.settings, accessToken, cacheCtx),
+    loadVerifiedShardWithBackup(driveFetch, "stats", manifest.stats, accessToken, cacheCtx)
   ]);
+  let cacheHits = (settingsRes.fromCache ? 1 : 0) + (statsRes.fromCache ? 1 : 0);
+  let downloadedCount = (!settingsRes.fromCache && manifest.settings?.fileId ? 1 : 0) + (!statsRes.fromCache && manifest.stats?.fileId ? 1 : 0);
 
   if (settingsRes.corrupted) {
     corruptedShards.push({ kind: "settings", recoveredFromBackup: settingsRes.recoveredFromBackup });
@@ -250,7 +271,7 @@ export async function loadRemoteShardedState(driveFetch, accessToken) {
     if (fallbackManifest) {
       manifest = fallbackManifest;
       recoveredFromBackup = true;
-      const retrySettings = await loadVerifiedShardWithBackup(driveFetch, "settings", manifest.settings, accessToken);
+      const retrySettings = await loadVerifiedShardWithBackup(driveFetch, "settings", manifest.settings, accessToken, cacheCtx);
       if (retrySettings.ok) {
         Object.assign(settingsRes, retrySettings);
       }
@@ -260,7 +281,9 @@ export async function loadRemoteShardedState(driveFetch, accessToken) {
   const sessionEntries = Object.entries(manifest.sessions || {});
   const sessionShards = {};
   await runBounded(sessionEntries, 6, async ([sessionId, entry]) => {
-    const res = await loadVerifiedShardWithBackup(driveFetch, "session", entry, accessToken);
+    const res = await loadVerifiedShardWithBackup(driveFetch, "session", entry, accessToken, cacheCtx);
+    if (res.fromCache) cacheHits += 1;
+    else if (entry?.fileId) downloadedCount += 1;
     if (res.corrupted) {
       corruptedShards.push({ kind: "session", sessionId, recoveredFromBackup: res.recoveredFromBackup });
     }
@@ -272,19 +295,42 @@ export async function loadRemoteShardedState(driveFetch, accessToken) {
     const deltasList = Array.isArray(entry.deltas) ? entry.deltas : [];
     if (deltasList.length > 0 && !res.recoveredFromBackup) {
       const deltaResults = await runBounded(deltasList, 4, async (deltaEntry) => {
-        if (!deltaEntry?.fileId) return { ok: false, corrupted: true, fileId: "" };
+        if (!deltaEntry?.fileId) return { ok: false, corrupted: true, fileId: "", fromCache: false };
+        if (cacheCtx) {
+          const cachedDelta = cacheCtx.shardCache.getVerifiedEntry(
+            cacheCtx.cacheState,
+            deltaEntry.fileId,
+            deltaEntry.sha256,
+            "session-delta"
+          );
+          if (cachedDelta !== null) {
+            return { ok: true, delta: cachedDelta, fromCache: true };
+          }
+        }
         try {
           const raw = await downloadDriveBinary(driveFetch, deltaEntry.fileId, accessToken);
           const parsed = await gunzipJson(raw);
           const delta = await unwrapVerifiedEnvelope(parsed, "session-delta", deltaEntry.sha256 || null);
-          return { ok: true, delta };
+          if (cacheCtx) {
+            cacheCtx.shardCache.setEntry(cacheCtx.cacheState, {
+              fileId: deltaEntry.fileId,
+              sha256: deltaEntry.sha256,
+              kind: "session-delta",
+              data: delta,
+              nowMs: cacheCtx.nowMs
+            });
+            cacheCtx.cacheDirty = true;
+          }
+          return { ok: true, delta, fromCache: false };
         } catch {
-          return { ok: false, corrupted: true, fileId: deltaEntry.fileId };
+          return { ok: false, corrupted: true, fileId: deltaEntry.fileId, fromCache: false };
         }
       });
 
       const validDeltas = [];
       for (const dr of deltaResults) {
+        if (dr.fromCache) cacheHits += 1;
+        else downloadedCount += 1;
         if (dr.ok && dr.delta) {
           validDeltas.push(dr.delta);
         } else if (dr.corrupted) {
@@ -299,6 +345,14 @@ export async function loadRemoteShardedState(driveFetch, accessToken) {
 
     sessionShards[sessionId] = materialized;
   });
+
+  if (cacheCtx) {
+    const liveIds = collectManifestLiveFileIds(manifest);
+    const pruned = cacheCtx.shardCache.pruneToLiveIds(cacheCtx.cacheState, liveIds);
+    if (cacheCtx.cacheDirty || pruned) {
+      await cacheCtx.shardCache.save(cacheCtx.cacheState);
+    }
+  }
 
   const payload = reassembleShardsToPayload({
     manifest,
@@ -317,6 +371,8 @@ export async function loadRemoteShardedState(driveFetch, accessToken) {
     remoteSessionShards: sessionShards,
     recoveredFromBackup,
     corruptedShards,
+    cacheHits,
+    downloadedCount,
     files
   };
 }
@@ -372,6 +428,25 @@ async function writeManifestFile(driveFetch, existingFile, defaultName, envelope
   return { id: created?.id || "", modifiedTime: created?.modifiedTime || "" };
 }
 
+function collectManifestLiveFileIds(manifest) {
+  const liveIds = new Set();
+  if (!manifest || typeof manifest !== "object") return liveIds;
+  if (manifest.settings?.fileId) liveIds.add(manifest.settings.fileId);
+  if (manifest.settings?.prevFileId) liveIds.add(manifest.settings.prevFileId);
+  if (manifest.stats?.fileId) liveIds.add(manifest.stats.fileId);
+  if (manifest.stats?.prevFileId) liveIds.add(manifest.stats.prevFileId);
+  for (const sessEntry of Object.values(manifest.sessions || {})) {
+    if (sessEntry?.fileId) liveIds.add(sessEntry.fileId);
+    if (sessEntry?.prevFileId) liveIds.add(sessEntry.prevFileId);
+    if (Array.isArray(sessEntry?.deltas)) {
+      for (const d of sessEntry.deltas) {
+        if (d?.fileId) liveIds.add(d.fileId);
+      }
+    }
+  }
+  return liveIds;
+}
+
 export async function commitShardedState(driveFetch, {
   mergedPayload,
   prevManifest = null,
@@ -381,7 +456,8 @@ export async function commitShardedState(driveFetch, {
   accessToken,
   nowMs = Date.now(),
   unload = false,
-  deltaConfig = null
+  deltaConfig = null,
+  shardCache = null
 }) {
   const { settingsShard, statsShard, sessionShards } = splitPayloadIntoShards(mergedPayload);
 
@@ -420,6 +496,7 @@ export async function commitShardedState(driveFetch, {
 
   const stamp = `${nowMs}`;
   const cleanupFileIds = new Set();
+  const newlyCachedEntries = [];
 
   let nextSettingsEntry;
   if (diff.settingsDirty) {
@@ -431,6 +508,14 @@ export async function commitShardedState(driveFetch, {
     }, accessToken);
     if (prevManifest?.settings?.prevFileId) {
       cleanupFileIds.add(prevManifest.settings.prevFileId);
+    }
+    if (created?.id) {
+      newlyCachedEntries.push({
+        fileId: created.id,
+        sha256: settingsWrapped.sha256,
+        kind: "settings",
+        data: settingsShard
+      });
     }
     nextSettingsEntry = {
       fileId: created?.id || "",
@@ -453,6 +538,14 @@ export async function commitShardedState(driveFetch, {
     }, accessToken);
     if (prevManifest?.stats?.prevFileId) {
       cleanupFileIds.add(prevManifest.stats.prevFileId);
+    }
+    if (created?.id) {
+      newlyCachedEntries.push({
+        fileId: created.id,
+        sha256: statsWrapped.sha256,
+        kind: "stats",
+        data: statsShard
+      });
     }
     nextStatsEntry = {
       fileId: created?.id || "",
@@ -503,6 +596,15 @@ export async function commitShardedState(driveFetch, {
           bytes: encodedDelta.bytes
         }, accessToken);
 
+        if (createdDelta?.id) {
+          newlyCachedEntries.push({
+            fileId: createdDelta.id,
+            sha256: deltaWrapped.sha256,
+            kind: "session-delta",
+            data: delta
+          });
+        }
+
         nextSessions[sessionId] = {
           ...prevEntry,
           effectiveSha256: item.sha256,
@@ -536,6 +638,14 @@ export async function commitShardedState(driveFetch, {
         for (const oldDelta of prevEntry.deltas) {
           if (oldDelta?.fileId) cleanupFileIds.add(oldDelta.fileId);
         }
+      }
+      if (created?.id) {
+        newlyCachedEntries.push({
+          fileId: created.id,
+          sha256: item.sha256,
+          kind: "session",
+          data: item.sess
+        });
       }
       nextSessions[sessionId] = {
         fileId: created?.id || "",
@@ -595,27 +705,25 @@ export async function commitShardedState(driveFetch, {
   );
 
   // Never delete any file still referenced in nextManifest or backup manifest
+  const manifestLiveIds = collectManifestLiveFileIds(nextManifest);
   const liveIds = new Set([
     writtenManifest.id,
     backupManifestFile?.id,
-    nextSettingsEntry.fileId,
-    nextSettingsEntry.prevFileId,
-    nextStatsEntry.fileId,
-    nextStatsEntry.prevFileId
+    ...manifestLiveIds
   ].filter(Boolean));
-  for (const sessEntry of Object.values(nextSessions)) {
-    if (sessEntry?.fileId) liveIds.add(sessEntry.fileId);
-    if (sessEntry?.prevFileId) liveIds.add(sessEntry.prevFileId);
-    if (Array.isArray(sessEntry?.deltas)) {
-      for (const d of sessEntry.deltas) {
-        if (d?.fileId) liveIds.add(d.fileId);
-      }
-    }
-  }
 
   const toDelete = [...cleanupFileIds].filter(id => id && !liveIds.has(id));
   if (toDelete.length > 0 && !unload) {
     void Promise.all(toDelete.map(id => deleteDriveFile(driveFetch, id, accessToken)));
+  }
+
+  if (shardCache) {
+    const cacheState = await shardCache.load();
+    for (const entry of newlyCachedEntries) {
+      shardCache.setEntry(cacheState, { ...entry, nowMs });
+    }
+    shardCache.pruneToLiveIds(cacheState, manifestLiveIds);
+    await shardCache.save(cacheState);
   }
 
   return {
@@ -645,9 +753,10 @@ export async function performShardedDriveSync({
   onDataHydrated,
   countTotalSolves,
   isStaleSession,
-  deltaConfig = null
+  deltaConfig = null,
+  shardCache = null
 }) {
-  let remoteState = await loadRemoteShardedState(driveFetch, accessToken);
+  let remoteState = await loadRemoteShardedState(driveFetch, accessToken, { shardCache, nowFn });
   if (isStaleSession()) return { aborted: true };
 
   const localPayload = exportLocalPayload(appStore);
@@ -684,7 +793,7 @@ export async function performShardedDriveSync({
           latestManifestFile.modifiedTime &&
           latestManifestFile.modifiedTime !== remoteState.manifestFile.modifiedTime
         ) {
-          remoteState = await loadRemoteShardedState(driveFetch, accessToken);
+          remoteState = await loadRemoteShardedState(driveFetch, accessToken, { shardCache, nowFn });
           if (isStaleSession()) return { aborted: true };
           if (remoteState.payload && typeof remoteState.payload === "object") {
             const freshLocal = exportLocalPayload(appStore);
@@ -712,7 +821,8 @@ export async function performShardedDriveSync({
           accessToken,
           nowMs: nowFn(),
           unload: isUnload,
-          deltaConfig
+          deltaConfig,
+          shardCache
         });
         fileId = commitRes.manifestFileId || fileId;
       }
@@ -750,7 +860,8 @@ export async function performShardedDriveSync({
       backupManifestFile: remoteState.backupManifestFile,
       accessToken,
       nowMs: nowFn(),
-      unload: isUnload
+      unload: isUnload,
+      shardCache
     });
     fileId = commitRes.manifestFileId || "";
     localChanged = false;
@@ -779,6 +890,8 @@ export async function performShardedDriveSync({
     remoteChanged,
     fileId,
     recoveredFromBackup: Boolean(remoteState.recoveredFromBackup),
-    corruptedShards: remoteState.corruptedShards || []
+    corruptedShards: remoteState.corruptedShards || [],
+    cacheHits: remoteState.cacheHits || 0,
+    downloadedCount: remoteState.downloadedCount || 0
   };
 }

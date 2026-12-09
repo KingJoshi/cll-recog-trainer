@@ -22,6 +22,7 @@ import {
   applyMergedSyncPayload
 } from './syncStorage.js';
 import { performShardedDriveSync } from './driveShardStore.js';
+import { createSyncShardCache } from './syncShardCache.js';
 
 export const DRIVE_SYNC_FILENAME = "speedcube-trainer-sync.json";
 export const GOOGLE_SCOPES = "https://www.googleapis.com/auth/drive.appdata openid email profile";
@@ -153,7 +154,8 @@ export class GoogleDriveSyncService {
     autoAttachBrowserListeners = true,
     tokenTimeoutMs = 120000,
     useShardedSync = true,
-    deltaConfig = null
+    deltaConfig = null,
+    shardCache = null
   } = {}) {
     this.appStore = appStore;
     this.fetchImpl = fetchImpl;
@@ -164,6 +166,9 @@ export class GoogleDriveSyncService {
     this.tokenTimeoutMs = Number(tokenTimeoutMs) > 0 ? Number(tokenTimeoutMs) : 120000;
     this.useShardedSync = useShardedSync !== false;
     this.deltaConfig = deltaConfig;
+    this._customShardCache = shardCache;
+    this._shardCache = null;
+    this._shardCacheAccountKey = null;
 
     this.listeners = new Set();
     this.meta = loadSyncMeta();
@@ -569,10 +574,25 @@ export class GoogleDriveSyncService {
     };
   }
 
+  _getShardCache(accountKey = "") {
+    if (this._customShardCache) return this._customShardCache;
+    const key = String(accountKey || "");
+    if (!this._shardCache || this._shardCacheAccountKey !== key) {
+      this._shardCache = createSyncShardCache(key);
+      this._shardCacheAccountKey = key;
+    }
+    return this._shardCache;
+  }
+
   async signOut() {
     this._syncEpoch += 1;
     clearTimeout(this.autoSyncTimer);
     this.autoSyncTimer = 0;
+    const prevAccountKey = this.meta?.sub || this.meta?.email || "";
+    const cacheToClear = this._customShardCache || this._shardCache || createSyncShardCache(prevAccountKey);
+    this._shardCache = null;
+    this._shardCacheAccountKey = null;
+    try { await cacheToClear?.clear?.(); } catch {}
     const activeToken = this.token?.accessToken;
     this.token = null;
     clearSessionToken();
@@ -724,7 +744,8 @@ export class GoogleDriveSyncService {
         onDataHydrated: this.onDataHydrated,
         countTotalSolves,
         isStaleSession,
-        deltaConfig: this.deltaConfig
+        deltaConfig: this.deltaConfig,
+        shardCache: this._getShardCache(accountKey)
       });
       if (shardedRes?.aborted || isStaleSession()) return { aborted: true };
 
