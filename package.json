@@ -8,9 +8,12 @@
     "preview": "vite preview",
     "test": "node --test test/**/*.test.js",
     "test:algs": "node --test test/allAlgorithmsAudit.test.js",
+    "test:e2e": "playwright test",
+    "verify": "npm test && npm run build && npm run test:e2e",
     "postinstall": "node scripts/patch-smartcube.js"
   },
   "devDependencies": {
+    "@playwright/test": "^1.56.0",
     "vite": "^5.0.0",
     "vite-plugin-pwa": "^0.17.0"
   },
