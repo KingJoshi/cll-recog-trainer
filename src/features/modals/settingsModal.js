@@ -1,26 +1,13 @@
 // Unified Settings Modal (Theme, Orientation/AUF/Hint toggles, 2x2 Layer & 3x3 Cross Faces, Color Palette, Bluetooth reset)
 
 import {
-  DEFAULT_CUBE_COLORS,
-  CUBE_COLORS,
-  setCustomCubeColors,
-  applyCubeColorsToCss,
   clearSvgCache,
   applyColorsTo3DCube
 } from '../../caseVisualizer.js';
-import { PUZZLES, CUSTOM_EVENT_SCRAMBLE_LABELS, getSolveTargetsForPuzzle, getSolveTargetLabel } from '../../data/algRegistry.js';
-import { sanitizeHexColor, isTimerViewMode, DEFAULT_VISIBLE_EVENTS, ALL_BUILTIN_EVENT_IDS, isBetaPuzzle, isExperimentalEnabled, isTrackEnabled, isPuzzleEnabled, sanitizePostSolveCooldownSec } from '../../state/appStore.js';
+import { PUZZLES, CUSTOM_EVENT_SCRAMBLE_LABELS } from '../../data/algRegistry.js';
+import { isTimerViewMode, DEFAULT_VISIBLE_EVENTS, ALL_BUILTIN_EVENT_IDS, isBetaPuzzle, isExperimentalEnabled, sanitizePostSolveCooldownSec } from '../../state/appStore.js';
 import { sanitizeTurnMetric, sanitizeDoubleTurnDelayMs } from '../../services/solveStats.js';
-import { collectDeletableEmptySessions, getDropdownSessionsForPuzzle, getSessionLastUsedAt, mergeMultipleSessions, planSessionSplitByTarget } from '../../state/sessionStore.js';
-import { recordTombstone } from '../../services/syncStorage.js';
-import {
-  DEFAULT_THEME_COLORS,
-  THEME_COLOR_FIELDS,
-  THEME_COLOR_PRESETS,
-  sanitizeThemeHex,
-  sanitizeThemeColors
-} from '../../services/themeColors.js';
-import { escapeHtml, formatSolveDate } from '../../services/htmlUtils.js';
+import { escapeHtml } from '../../services/htmlUtils.js';
 import { ALL_SOLVER_FACES } from '../solve/solverWidgetsView.js';
 import { ALL_BOTTOM_FACES } from '../../services/scrambleService.js';
 import { renderBottomLayerPickerHtml, bindBottomLayerPickerEvents } from '../../ui/bottomLayerPicker.js';
@@ -31,104 +18,10 @@ import {
   requestPersistentStorage,
   formatBytes
 } from '../../state/indexedDbStore.js';
+import { createSettingsColorTab } from './settingsColorTab.js';
+import { renderSessionsManagerListHtml, createSettingsSessionsTab } from './settingsSessionsTab.js';
 
-const COLOR_CONFIG = [
-  { key: "yellow", label: "Yellow (Top)" },
-  { key: "white",  label: "White (Bottom)" },
-  { key: "green",  label: "Green (Front)" },
-  { key: "blue",   label: "Blue (Back)" },
-  { key: "red",    label: "Red (Right)" },
-  { key: "orange", label: "Orange (Left)" },
-  { key: "slate",  label: "Neutral Slate (OLL/Mask)" }
-];
-
-const COLOR_PRESETS = {
-  bright: { ...DEFAULT_CUBE_COLORS },
-  fluro: {
-    white:  "#ffffff",
-    yellow: "#ffea00",
-    green:  "#00ff66",
-    blue:   "#0070f3",
-    red:    "#ff1744",
-    orange: "#ff6600",
-    slate:  "#374151"
-  },
-  matte: {
-    white:  "#ffffff",
-    yellow: "#ffd500",
-    green:  "#009b48",
-    blue:   "#0046ad",
-    red:    "#b71234",
-    orange: "#ff5800",
-    slate:  "#374151"
-  }
-};
-
-export function renderSessionsManagerListHtml({
-  sessions = [],
-  activeSessionId = "",
-  puzzleFilter = "all"
-} = {}) {
-  const all = Array.isArray(sessions) ? sessions : [];
-  const filtered = puzzleFilter && puzzleFilter !== "all"
-    ? all.filter(s => s && (s.puzzle || "222") === puzzleFilter)
-    : all.filter(Boolean);
-
-  if (filtered.length === 0) {
-    return `<div class="settings-custom-events-empty">No sessions for this puzzle filter yet. Click <strong>+ New Session</strong> to create one.</div>`;
-  }
-
-  const origIdx = new Map(filtered.map((s, i) => [s, i]));
-  const lastUsedMap = new Map(filtered.map(s => [s, getSessionLastUsedAt(s)]));
-  const ordered = [...filtered].sort((a, b) => {
-    const diff = (lastUsedMap.get(b) || 0) - (lastUsedMap.get(a) || 0);
-    if (diff !== 0) return diff;
-    if (a.id === activeSessionId && b.id !== activeSessionId) return -1;
-    if (b.id === activeSessionId && a.id !== activeSessionId) return 1;
-    return (origIdx.get(a) ?? 0) - (origIdx.get(b) ?? 0);
-  });
-
-  return ordered.map(sess => {
-    const pid = sess.puzzle || "222";
-    const puzzleName = PUZZLES[pid]?.shortName || pid;
-    const targetName = getSolveTargetLabel(pid, sess.target || "full");
-    const solveCount = Array.isArray(sess.solves) ? sess.solves.length : 0;
-    const isActive = sess.id === activeSessionId;
-    const isVisible = !sess.hiddenFromDropdown;
-    const lastUsedTs = getSessionLastUsedAt(sess);
-    const lastUsedStr = lastUsedTs > 0 ? formatSolveDate(lastUsedTs) : "Unused";
-    const samePuzzleCount = all.filter(x => x && (x.puzzle || "222") === pid).length;
-    const isMixed = planSessionSplitByTarget(all, sess.id).canSplit;
-
-    return `
-      <div class="settings-session-item ${isActive ? "active" : ""} ${!isVisible ? "is-hidden-dropdown" : ""}" data-session-id="${escapeHtml(sess.id)}">
-        <label class="settings-session-check" title="Include this session in the Solve session dropdown">
-          <input type="checkbox" data-session-visible-id="${escapeHtml(sess.id)}" ${isVisible ? "checked" : ""}>
-        </label>
-        <div class="settings-session-meta">
-          <div class="settings-session-title-row">
-            <strong>${escapeHtml(sess.name || "Session")}</strong>
-            ${isActive ? '<span class="badge badge-primary">Active</span>' : ""}
-            ${!isVisible ? '<span class="badge badge-subtle">Hidden</span>' : ""}
-            ${isMixed ? '<span class="badge badge-subtle" title="Contains solves from multiple targets or puzzles">Mixed</span>' : ""}
-          </div>
-          <div class="settings-session-badges">
-            <span class="settings-custom-event-badge">${escapeHtml(puzzleName)}</span>
-            <span class="settings-custom-event-badge">${escapeHtml(targetName)}</span>
-            <span class="settings-custom-event-badge">${solveCount} solve${solveCount === 1 ? "" : "s"}</span>
-            <span class="settings-session-opts-meta">${sess.showCube !== false ? "3D" : "No 3D"} &middot; ${sess.inspection !== false ? "Insp" : "No Insp"} &middot; ${escapeHtml(lastUsedStr)}</span>
-          </div>
-        </div>
-        <div class="settings-session-actions">
-          <button type="button" class="btn btn-xs" data-session-select-id="${escapeHtml(sess.id)}" ${isActive ? "disabled" : ""}>${isActive ? "Active" : "Select"}</button>
-          ${isMixed ? `<button type="button" class="btn btn-xs" data-session-split-id="${escapeHtml(sess.id)}" title="Split mixed solves into dedicated sessions per puzzle/target">Split</button>` : ""}
-          <button type="button" class="btn btn-xs" data-session-edit-id="${escapeHtml(sess.id)}">Edit</button>
-          <button type="button" class="btn btn-xs btn-danger" data-session-delete-id="${escapeHtml(sess.id)}" ${samePuzzleCount <= 1 ? 'disabled title="At least one session is required per puzzle"' : ""} aria-label="Delete ${escapeHtml(sess.name || "session")}">&times;</button>
-        </div>
-      </div>
-    `;
-  }).join("");
-}
+export { renderSessionsManagerListHtml };
 
 export function createSettingsModalController({
   appStore,
@@ -152,16 +45,6 @@ export function createSettingsModalController({
   const settingsBtn = typeof document !== "undefined" ? document.getElementById("settingsBtn") : null;
   const closeBtn = typeof document !== "undefined" ? document.getElementById("settingsModalCloseBtn") : null;
   const doneBtn = typeof document !== "undefined" ? document.getElementById("settingsDoneBtn") : null;
-  const colorPickerGrid = typeof document !== "undefined" ? document.getElementById("colorPickerGrid") : null;
-  const lightThemeColorGrid = typeof document !== "undefined" ? document.getElementById("lightThemeColorGrid") : null;
-  const darkThemeColorGrid = typeof document !== "undefined" ? document.getElementById("darkThemeColorGrid") : null;
-  const bldColorGrid = typeof document !== "undefined" ? document.getElementById("bldColorGrid") : null;
-  const resetColorsBtn = typeof document !== "undefined" ? document.getElementById("resetColorsBtn") : null;
-  const resetLightThemeBtn = typeof document !== "undefined" ? document.getElementById("resetLightThemeBtn") : null;
-  const resetDarkThemeBtn = typeof document !== "undefined" ? document.getElementById("resetDarkThemeBtn") : null;
-  const resetBldColorsBtn = typeof document !== "undefined" ? document.getElementById("resetBldColorsBtn") : null;
-  const previewLightThemeBtn = typeof document !== "undefined" ? document.getElementById("previewLightThemeBtn") : null;
-  const previewDarkThemeBtn = typeof document !== "undefined" ? document.getElementById("previewDarkThemeBtn") : null;
   const openWizardBtn = typeof document !== "undefined" ? document.getElementById("settingsOpenWizardBtn") : null;
   const openShortcutsBtn = typeof document !== "undefined" ? document.getElementById("settingsOpenShortcutsBtn") : null;
 
@@ -212,60 +95,12 @@ export function createSettingsModalController({
   const settingsCustomEventScramble = typeof document !== "undefined" ? document.getElementById("settingsCustomEventScramble") : null;
   const settingsAddCustomEventBtn = typeof document !== "undefined" ? document.getElementById("settingsAddCustomEventBtn") : null;
   const settingsCustomEventsList = typeof document !== "undefined" ? document.getElementById("settingsCustomEventsList") : null;
-  const settingsSessionsPuzzleFilter = typeof document !== "undefined" ? document.getElementById("settingsSessionsPuzzleFilter") : null;
-  const settingsSessionsCountHint = typeof document !== "undefined" ? document.getElementById("settingsSessionsCountHint") : null;
-  const settingsSessionsList = typeof document !== "undefined" ? document.getElementById("settingsSessionsList") : null;
-  const settingsNewSessionBtn = typeof document !== "undefined" ? document.getElementById("settingsNewSessionBtn") : null;
-  const settingsSessionsMergeBtn = typeof document !== "undefined" ? document.getElementById("settingsSessionsMergeBtn") : null;
-  const settingsSessionsShowAllBtn = typeof document !== "undefined" ? document.getElementById("settingsSessionsShowAllBtn") : null;
-  const settingsSessionsHideEmptyBtn = typeof document !== "undefined" ? document.getElementById("settingsSessionsHideEmptyBtn") : null;
-  const settingsSessionsDeleteEmptyBtn = typeof document !== "undefined" ? document.getElementById("settingsSessionsDeleteEmptyBtn") : null;
-  const settingsSessionEditor = typeof document !== "undefined" ? document.getElementById("settingsSessionEditor") : null;
-  const settingsSessionEditorTitle = typeof document !== "undefined" ? document.getElementById("settingsSessionEditorTitle") : null;
-  const settingsSessionNameInput = typeof document !== "undefined" ? document.getElementById("settingsSessionNameInput") : null;
-  const settingsSessionPuzzleSelect = typeof document !== "undefined" ? document.getElementById("settingsSessionPuzzleSelect") : null;
-  const settingsSessionTargetSelect = typeof document !== "undefined" ? document.getElementById("settingsSessionTargetSelect") : null;
-  const settingsSessionVisibleCb = typeof document !== "undefined" ? document.getElementById("settingsSessionVisibleCb") : null;
-  const settingsSessionShowCubeCb = typeof document !== "undefined" ? document.getElementById("settingsSessionShowCubeCb") : null;
-  const settingsSessionInspectionCb = typeof document !== "undefined" ? document.getElementById("settingsSessionInspectionCb") : null;
-  const settingsSessionEditorScopeHint = typeof document !== "undefined" ? document.getElementById("settingsSessionEditorScopeHint") : null;
-  const settingsSessionSaveBtn = typeof document !== "undefined" ? document.getElementById("settingsSessionSaveBtn") : null;
-  const settingsSessionCancelBtn = typeof document !== "undefined" ? document.getElementById("settingsSessionCancelBtn") : null;
-  const settingsSessionsMergePanel = typeof document !== "undefined" ? document.getElementById("settingsSessionsMergePanel") : null;
-  const settingsMergePuzzleSelect = typeof document !== "undefined" ? document.getElementById("settingsMergePuzzleSelect") : null;
-  const settingsMergeTargetSelect = typeof document !== "undefined" ? document.getElementById("settingsMergeTargetSelect") : null;
-  const settingsMergeSourcesList = typeof document !== "undefined" ? document.getElementById("settingsMergeSourcesList") : null;
-  const settingsMergeSelectAllBtn = typeof document !== "undefined" ? document.getElementById("settingsMergeSelectAllBtn") : null;
-  const settingsMergeClearAllBtn = typeof document !== "undefined" ? document.getElementById("settingsMergeClearAllBtn") : null;
-  const settingsMergeDeleteSourcesCb = typeof document !== "undefined" ? document.getElementById("settingsMergeDeleteSourcesCb") : null;
-  const settingsMergeSummaryHint = typeof document !== "undefined" ? document.getElementById("settingsMergeSummaryHint") : null;
-  const settingsMergeConfirmBtn = typeof document !== "undefined" ? document.getElementById("settingsMergeConfirmBtn") : null;
-  const settingsMergeCancelBtn = typeof document !== "undefined" ? document.getElementById("settingsMergeCancelBtn") : null;
   const settingsStorageStatus = typeof document !== "undefined" ? document.getElementById("settingsStorageStatus") : null;
   const settingsRequestPersistBtn = typeof document !== "undefined" ? document.getElementById("settingsRequestPersistBtn") : null;
   const settingsNavBtns = typeof document !== "undefined" ? Array.from(document.querySelectorAll("[data-settings-tab]")) : [];
   const settingsTabPanels = typeof document !== "undefined" ? Array.from(document.querySelectorAll("[data-settings-panel]")) : [];
-  const colorSubtabBtns = typeof document !== "undefined" ? Array.from(document.querySelectorAll("[data-color-subtab]")) : [];
-  const colorWidgets = typeof document !== "undefined" ? Array.from(document.querySelectorAll("[data-color-widget]")) : [];
   let activeTab = "general";
-  let activeColorSubtab = appStore?.state?.darkMode ? "dark" : "light";
-  let editingSessionId = null;
-  let sessionFilterValue = "";
   let sessionsManagerDirty = true;
-  const mergeSelectedSourceIds = new Set();
-
-  function setActiveColorSubtab(subtabId = "light") {
-    const valid = ["light", "dark", "cube", "bld"];
-    activeColorSubtab = valid.includes(subtabId) ? subtabId : "light";
-    colorSubtabBtns.forEach(btn => {
-      const active = btn.dataset.colorSubtab === activeColorSubtab;
-      btn.classList.toggle("active", active);
-      btn.setAttribute("aria-selected", String(active));
-    });
-    colorWidgets.forEach(widget => {
-      widget.hidden = widget.dataset.colorWidget !== activeColorSubtab;
-    });
-  }
 
   function setActiveTab(tabId = "general") {
     activeTab = tabId || "general";
@@ -278,10 +113,10 @@ export function createSettingsModalController({
       panel.hidden = panel.dataset.settingsPanel !== activeTab;
     });
     if (activeTab === "colors") {
-      setActiveColorSubtab(activeColorSubtab);
+      colorTab.setActiveColorSubtab(colorTab.getActiveColorSubtab());
     } else if (activeTab === "sessions") {
       if (sessionsManagerDirty) {
-        renderSessionsManager({ resetFilterToCurrent: !sessionFilterValue });
+        sessionsTab.renderSessionsManager({ resetFilterToCurrent: !sessionsTab.hasSessionFilterValue() });
         sessionsManagerDirty = false;
       }
     } else if (activeTab === "devices") {
@@ -508,7 +343,7 @@ export function createSettingsModalController({
       btn.classList.toggle("active", match);
       btn.setAttribute("aria-pressed", String(match));
     });
-    syncThemePreviewButtons();
+    colorTab.syncThemePreviewButtons();
   }
 
   let saveDebounceTimer = null;
@@ -565,175 +400,28 @@ export function createSettingsModalController({
     });
   }
 
-  function syncThemePreviewButtons() {
-    const isDark = Boolean(appStore?.state?.darkMode);
-    if (previewLightThemeBtn) {
-      previewLightThemeBtn.classList.toggle("is-active", !isDark);
-      previewLightThemeBtn.setAttribute("aria-pressed", String(!isDark));
-      previewLightThemeBtn.textContent = !isDark ? "Active Theme" : "Switch to Light";
-    }
-    if (previewDarkThemeBtn) {
-      previewDarkThemeBtn.classList.toggle("is-active", isDark);
-      previewDarkThemeBtn.setAttribute("aria-pressed", String(isDark));
-      previewDarkThemeBtn.textContent = isDark ? "Active Theme" : "Switch to Dark";
-    }
-  }
+  const colorTab = createSettingsColorTab({
+    appStore,
+    cubeStage,
+    isModalOpen,
+    setPickingColor,
+    scheduleSaveSettings,
+    flushSaveSettings,
+    refreshActiveViews,
+    scheduleRefreshActiveViews,
+    renderToggles,
+    onDirtyChange: (dirty) => { colorsDirty = Boolean(dirty); }
+  });
 
-  function paletteMatches(currentMap, targetMap) {
-    if (!currentMap || !targetMap) return false;
-    return Object.entries(targetMap).every(([k, v]) => sanitizeThemeHex(currentMap[k]) === sanitizeThemeHex(v));
-  }
-
-  function syncColorPresetStates({ force = false } = {}) {
-    if (typeof document === "undefined") return;
-    if (!force && !isModalOpen()) {
-      colorsDirty = true;
-      return;
-    }
-    document.querySelectorAll("[data-preset]").forEach(btn => {
-      const preset = COLOR_PRESETS[btn.dataset.preset];
-      const match = paletteMatches(CUBE_COLORS, preset);
-      btn.classList.toggle("active", match);
-      btn.setAttribute("aria-pressed", String(match));
-    });
-    const currentTheme = sanitizeThemeColors(appStore?.state?.themeColors);
-    document.querySelectorAll("[data-theme-preset]").forEach(btn => {
-      const [section, presetKey] = String(btn.dataset.themePreset || "").split(":");
-      const preset = THEME_COLOR_PRESETS[section]?.[presetKey];
-      const match = paletteMatches(currentTheme[section], preset);
-      btn.classList.toggle("active", match);
-      btn.setAttribute("aria-pressed", String(match));
-    });
-  }
-
-  function renderColorWidgetGrid(gridEl, fields, getHex, onLiveChange, { refreshViews = false } = {}) {
-    if (!gridEl) return;
-    gridEl.innerHTML = fields.map(item => {
-      const val = sanitizeThemeHex(getHex(item.key)) || "#ffffff";
-      return `
-        <div class="color-picker-row" data-color-key="${item.key}">
-          <span class="color-picker-swatch" style="background: ${val};" data-swatch="${item.key}"></span>
-          <span class="color-picker-label">${escapeHtml(item.label)}</span>
-          <input type="color" class="color-picker-input-native" value="${val}" data-native-key="${item.key}" aria-label="Pick ${escapeHtml(item.label)}">
-          <input type="text" class="color-picker-input-hex" value="${val.toUpperCase()}" maxlength="7" data-hex-key="${item.key}" aria-label="Hex for ${escapeHtml(item.label)}">
-        </div>
-      `;
-    }).join("");
-
-    gridEl.querySelectorAll(".color-picker-row").forEach(row => {
-      const key = row.dataset.colorKey;
-      const nativeInput = row.querySelector(".color-picker-input-native");
-      const hexInput = row.querySelector(".color-picker-input-hex");
-      const swatch = row.querySelector(".color-picker-swatch");
-
-      const applyColor = (rawHex, { commit = false } = {}) => {
-        const clean = sanitizeThemeHex(rawHex);
-        if (!clean) return false;
-        onLiveChange(key, clean);
-        if (swatch) swatch.style.background = clean;
-        if (nativeInput) nativeInput.value = clean;
-        if (hexInput && document.activeElement !== hexInput) {
-          hexInput.value = clean.toUpperCase();
-        }
-        syncColorPresetStates();
-        if (commit) {
-          if (hexInput) hexInput.value = clean.toUpperCase();
-          flushSaveSettings({ force: true });
-          if (refreshViews) refreshActiveViews();
-        } else {
-          scheduleSaveSettings();
-          if (refreshViews) scheduleRefreshActiveViews();
-        }
-        return true;
-      };
-
-      swatch?.addEventListener("click", () => {
-        setPickingColor(true);
-        if (typeof nativeInput?.showPicker === "function") {
-          try { nativeInput.showPicker(); return; } catch {}
-        }
-        nativeInput?.click();
-      });
-
-      const scheduleBlurClose = () => {
-        setTimeout(() => {
-          const active = document.activeElement;
-          if (active !== nativeInput && active !== hexInput) setPickingColor(false);
-        }, 120);
-      };
-
-      if (nativeInput) {
-        nativeInput.addEventListener("focus", () => setPickingColor(true));
-        nativeInput.addEventListener("click", () => setPickingColor(true));
-        nativeInput.addEventListener("input", (e) => { setPickingColor(true); applyColor(e.target.value, { commit: false }); });
-        nativeInput.addEventListener("change", (e) => { applyColor(e.target.value, { commit: true }); setPickingColor(false); });
-        nativeInput.addEventListener("cancel", () => setPickingColor(false));
-        nativeInput.addEventListener("close", () => setPickingColor(false));
-        nativeInput.addEventListener("blur", scheduleBlurClose);
-      }
-
-      if (hexInput) {
-        hexInput.addEventListener("focus", () => { setPickingColor(true); hexInput.select(); });
-        hexInput.addEventListener("input", (e) => {
-          let val = e.target.value.trim();
-          if (!val.startsWith("#") && /^[0-9A-Fa-f]{3}([0-9A-Fa-f]{3})?$/.test(val)) val = "#" + val;
-          if (sanitizeThemeHex(val)) applyColor(val, { commit: false });
-        });
-        hexInput.addEventListener("change", (e) => {
-          let val = e.target.value.trim();
-          if (!val.startsWith("#")) val = "#" + val;
-          if (!applyColor(val, { commit: true })) {
-            const fallback = sanitizeThemeHex(getHex(key)) || "#ffffff";
-            hexInput.value = fallback.toUpperCase();
-          }
-          setPickingColor(false);
-        });
-        hexInput.addEventListener("keydown", (e) => {
-          if (e.key === "Enter" || e.key === "Escape") hexInput.blur();
-        });
-        hexInput.addEventListener("blur", scheduleBlurClose);
-      }
-    });
-  }
-
-  function renderThemeSectionWidget(section, gridEl) {
-    const fields = THEME_COLOR_FIELDS[section];
-    if (!gridEl || !fields) return;
-    renderColorWidgetGrid(
-      gridEl,
-      fields,
-      (key) => appStore?.state?.themeColors?.[section]?.[key] || DEFAULT_THEME_COLORS[section][key],
-      (key, clean) => appStore?.setThemeColors?.(section, { [key]: clean }, { save: false }),
-      { refreshViews: false }
-    );
-  }
-
-  function renderCubeColorsWidget() {
-    renderColorWidgetGrid(
-      colorPickerGrid,
-      COLOR_CONFIG,
-      (key) => sanitizeHexColor(CUBE_COLORS[key]) || DEFAULT_CUBE_COLORS[key] || "#ffffff",
-      (key, clean) => {
-        setCustomCubeColors({ [key]: clean });
-        applyCubeColorsToCss(CUBE_COLORS);
-      },
-      { refreshViews: true }
-    );
-  }
-
-  function renderColorPickers({ force = false } = {}) {
-    if (!force && !isModalOpen()) {
-      colorsDirty = true;
-      return;
-    }
-    colorsDirty = false;
-    renderThemeSectionWidget("light", lightThemeColorGrid);
-    renderThemeSectionWidget("dark", darkThemeColorGrid);
-    renderCubeColorsWidget();
-    renderThemeSectionWidget("bld", bldColorGrid);
-    syncThemePreviewButtons();
-    syncColorPresetStates({ force: true });
-  }
+  const sessionsTab = createSettingsSessionsTab({
+    appStore,
+    modalManager,
+    getNavCtrl,
+    getSessionModal,
+    getSolvePanel,
+    getStatsCtrl,
+    renderToggles
+  });
 
   function renderEventsGrid({ force = false } = {}) {
     if (!force && !isModalOpen()) {
@@ -811,295 +499,18 @@ export function createSettingsModalController({
     }).join("");
   }
 
-  function populateSessionEditorTargets(puzzleId, selectedTarget = "full") {
-    if (!settingsSessionTargetSelect) return;
-    const targets = getSolveTargetsForPuzzle(puzzleId).filter(
-      t => isTrackEnabled(appStore?.state, puzzleId, t.id)
-    );
-    settingsSessionTargetSelect.innerHTML = targets.map(t =>
-      `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)}</option>`
-    ).join("");
-    settingsSessionTargetSelect.value = targets.some(t => t.id === selectedTarget) ? selectedTarget : "full";
-  }
-
-  function populateSessionPuzzleSelect(selectEl, includeAll = false, selectedVal = "222") {
-    if (!selectEl) return;
-    const s = appStore.state;
-    const puzzleIds = Object.keys(PUZZLES).filter(pid => isPuzzleEnabled(s, pid));
-    for (const sess of (s.sessions || [])) {
-      const pid = sess?.puzzle || "222";
-      if (PUZZLES[pid] && !puzzleIds.includes(pid)) puzzleIds.push(pid);
-    }
-    const opts = [];
-    if (includeAll) opts.push(`<option value="all">All Puzzles</option>`);
-    for (const pid of puzzleIds) {
-      const pName = PUZZLES[pid]?.name || PUZZLES[pid]?.shortName || pid;
-      opts.push(`<option value="${escapeHtml(pid)}">${escapeHtml(pName)}</option>`);
-    }
-    selectEl.innerHTML = opts.join("");
-    selectEl.value = (includeAll && selectedVal === "all") || puzzleIds.includes(selectedVal)
-      ? selectedVal
-      : (includeAll ? "all" : (puzzleIds[0] || "222"));
-  }
-
-  function closeSessionEditor() {
-    editingSessionId = null;
-    if (settingsSessionEditor) settingsSessionEditor.hidden = true;
-  }
-
-  function closeMergePanel() {
-    mergeSelectedSourceIds.clear();
-    if (settingsSessionsMergePanel) settingsSessionsMergePanel.hidden = true;
-  }
-
-  function getMergeablePuzzleIds(sessions = []) {
-    const groupCounts = new Map();
-    const mergeable = [];
-    for (const sess of (Array.isArray(sessions) ? sessions : [])) {
-      if (!sess) continue;
-      const pid = sess.puzzle || "222";
-      const tgt = sess.target || "full";
-      const key = `${pid}::${tgt}`;
-      const next = (groupCounts.get(key) || 0) + 1;
-      groupCounts.set(key, next);
-      if (next === 2 && !mergeable.includes(pid)) {
-        mergeable.push(pid);
-      }
-    }
-    return mergeable;
-  }
-
-  function getOrderedSessionsForPuzzle(puzzleId) {
-    const s = appStore.state;
-    const matching = (s.sessions || []).filter(x => x && (x.puzzle || "222") === puzzleId);
-    return [...matching].sort((a, b) => {
-      const diff = getSessionLastUsedAt(b) - getSessionLastUsedAt(a);
-      if (diff !== 0) return diff;
-      if (a.id === s.activeSessionId && b.id !== s.activeSessionId) return -1;
-      if (b.id === s.activeSessionId && a.id !== s.activeSessionId) return 1;
-      return 0;
-    });
-  }
-
-  function updateMergeSummary() {
-    const s = appStore.state;
-    const targetId = settingsMergeTargetSelect?.value || "";
-    const target = (s.sessions || []).find(x => x && x.id === targetId);
-    const count = mergeSelectedSourceIds.size;
-    if (settingsMergeConfirmBtn) {
-      settingsMergeConfirmBtn.disabled = !target || count === 0;
-      settingsMergeConfirmBtn.textContent = count > 0 ? `Merge ${count} Session${count === 1 ? "" : "s"}` : "Merge Sessions";
-    }
-    if (!settingsMergeSummaryHint) return;
-    if (!target || count === 0) {
-      settingsMergeSummaryHint.textContent = "Only sessions for the same puzzle and solve target can be merged.";
-      return;
-    }
-    const sources = (s.sessions || []).filter(x => x && mergeSelectedSourceIds.has(x.id));
-    const sourceSolveTotal = sources.reduce((sum, x) => sum + (Array.isArray(x.solves) ? x.solves.length : 0), 0);
-    const deleteAfter = settingsMergeDeleteSourcesCb ? settingsMergeDeleteSourcesCb.checked : true;
-    settingsMergeSummaryHint.textContent = `${count} session${count === 1 ? "" : "s"} (${sourceSolveTotal} solve${sourceSolveTotal === 1 ? "" : "s"}) will merge into "${target.name}". ${deleteAfter ? "Source sessions will be deleted." : "Source sessions will be kept."}`;
-  }
-
-  function renderMergeSourcesList() {
-    if (!settingsMergeSourcesList) return;
-    const s = appStore.state;
-    const puzzleId = settingsMergePuzzleSelect?.value || "222";
-    const targetId = settingsMergeTargetSelect?.value || "";
-    const targetSess = (s.sessions || []).find(x => x && x.id === targetId);
-    const targetSolveTarget = targetSess?.target || "full";
-    const targetLabel = getSolveTargetLabel(puzzleId, targetSolveTarget);
-    const candidates = getOrderedSessionsForPuzzle(puzzleId).filter(
-      x => x.id !== targetId && (x.target || "full") === targetSolveTarget
-    );
-    const validIds = new Set(candidates.map(x => x.id));
-    for (const id of [...mergeSelectedSourceIds]) {
-      if (!validIds.has(id)) mergeSelectedSourceIds.delete(id);
-    }
-
-    if (candidates.length === 0) {
-      settingsMergeSourcesList.innerHTML = `<div class="hint" style="font-size: 0.8rem;">No other ${escapeHtml(targetLabel)} sessions for this puzzle to merge into this session.</div>`;
-    } else {
-      settingsMergeSourcesList.innerHTML = candidates.map(sess => {
-        const solveCount = Array.isArray(sess.solves) ? sess.solves.length : 0;
-        const checked = mergeSelectedSourceIds.has(sess.id) ? "checked" : "";
-        return `
-          <label class="settings-merge-source-item">
-            <span class="settings-merge-source-left">
-              <input type="checkbox" data-merge-source-id="${escapeHtml(sess.id)}" ${checked}>
-              <span class="settings-merge-source-name">${escapeHtml(sess.name || "Session")}</span>
-            </span>
-            <span class="settings-custom-event-badge">${escapeHtml(getSolveTargetLabel(puzzleId, sess.target || "full"))} &middot; ${solveCount} solve${solveCount === 1 ? "" : "s"}</span>
-          </label>
-        `;
-      }).join("");
-    }
-    updateMergeSummary();
-  }
-
-  function populateMergeTargetSelect(puzzleId) {
-    if (!settingsMergeTargetSelect) return;
-    const s = appStore.state;
-    const ordered = getOrderedSessionsForPuzzle(puzzleId);
-    const countByTarget = new Map();
-    for (const sess of ordered) {
-      const t = sess.target || "full";
-      countByTarget.set(t, (countByTarget.get(t) || 0) + 1);
-    }
-    const mergeableOrdered = ordered.filter(sess => (countByTarget.get(sess.target || "full") || 0) >= 2);
-    const optionsList = mergeableOrdered.length > 0 ? mergeableOrdered : ordered;
-
-    settingsMergeTargetSelect.innerHTML = optionsList.map(sess => {
-      const solveCount = Array.isArray(sess.solves) ? sess.solves.length : 0;
-      const targetLabel = getSolveTargetLabel(puzzleId, sess.target || "full");
-      const activeTag = sess.id === s.activeSessionId ? " (Active)" : "";
-      return `<option value="${escapeHtml(sess.id)}">${escapeHtml(sess.name || "Session")} · ${escapeHtml(targetLabel)}${activeTag} — ${solveCount} solve${solveCount === 1 ? "" : "s"}</option>`;
-    }).join("");
-    const activeInList = optionsList.find(sess => sess.id === s.activeSessionId);
-    settingsMergeTargetSelect.value = (activeInList || optionsList[0])?.id || "";
-  }
-
-  function openMergePanel() {
-    if (!settingsSessionsMergePanel) return;
-    const s = appStore.state;
-    const mergeablePuzzles = getMergeablePuzzleIds(s.sessions);
-    if (mergeablePuzzles.length === 0) return;
-
-    closeSessionEditor();
-    mergeSelectedSourceIds.clear();
-
-    if (settingsMergePuzzleSelect) {
-      settingsMergePuzzleSelect.innerHTML = mergeablePuzzles.map(pid => {
-        const pName = PUZZLES[pid]?.name || PUZZLES[pid]?.shortName || pid;
-        return `<option value="${escapeHtml(pid)}">${escapeHtml(pName)}</option>`;
-      }).join("");
-      const preferred = (sessionFilterValue && sessionFilterValue !== "all" && mergeablePuzzles.includes(sessionFilterValue))
-        ? sessionFilterValue
-        : (mergeablePuzzles.includes(s.currentPuzzle) ? s.currentPuzzle : mergeablePuzzles[0]);
-      settingsMergePuzzleSelect.value = preferred;
-    }
-
-    const chosenPuzzle = settingsMergePuzzleSelect?.value || mergeablePuzzles[0];
-    populateMergeTargetSelect(chosenPuzzle);
-    if (settingsMergeDeleteSourcesCb) settingsMergeDeleteSourcesCb.checked = true;
-    renderMergeSourcesList();
-    settingsSessionsMergePanel.hidden = false;
-  }
-
-  function openSessionEditor(sess = null) {
-    if (!settingsSessionEditor) return;
-    closeMergePanel();
-    const s = appStore.state;
-    const isEdit = Boolean(sess);
-    editingSessionId = isEdit ? sess.id : null;
-    const defaultPid = isEdit
-      ? (sess.puzzle || "222")
-      : (sessionFilterValue && sessionFilterValue !== "all" ? sessionFilterValue : (s.currentPuzzle || "222"));
-
-    populateSessionPuzzleSelect(settingsSessionPuzzleSelect, false, defaultPid);
-    if (settingsSessionPuzzleSelect) settingsSessionPuzzleSelect.disabled = false;
-
-    const chosenPid = settingsSessionPuzzleSelect?.value || defaultPid;
-    const defaultShowCube = Boolean(s.globalSolveShowCube ?? s.solveShowCube ?? true);
-    const defaultInspection = Boolean(s.globalSolveInspection ?? s.solveInspection ?? true);
-
-    if (settingsSessionEditorTitle) {
-      settingsSessionEditorTitle.textContent = isEdit ? `Edit "${sess.name}"` : "Create New Session";
-    }
-    if (settingsSessionNameInput) {
-      if (isEdit) {
-        settingsSessionNameInput.value = sess.name || "";
-      } else {
-        const count = (s.sessions || []).filter(x => (x.puzzle || "222") === chosenPid).length;
-        const pShort = PUZZLES[chosenPid]?.shortName || chosenPid;
-        settingsSessionNameInput.value = `${chosenPid === "222" ? "Session" : `${pShort} Session`} ${count + 1}`;
-      }
-    }
-    populateSessionEditorTargets(chosenPid, isEdit ? (sess.target || "full") : "full");
-    if (settingsSessionVisibleCb) settingsSessionVisibleCb.checked = isEdit ? !sess.hiddenFromDropdown : true;
-    if (settingsSessionShowCubeCb) settingsSessionShowCubeCb.checked = isEdit ? (sess.showCube ?? defaultShowCube) : defaultShowCube;
-    if (settingsSessionInspectionCb) settingsSessionInspectionCb.checked = isEdit ? (sess.inspection ?? defaultInspection) : defaultInspection;
-    if (settingsSessionEditorScopeHint) {
-      settingsSessionEditorScopeHint.textContent = s.allowSessionOverrides
-        ? "Per-session overrides are active — 3D Cube and Inspection apply to this session."
-        : "Saved on this session. Enable Per-Session Overrides in Solve & Timer to apply per-session 3D Cube / Inspection.";
-    }
-    settingsSessionEditor.hidden = false;
-    settingsSessionNameInput?.focus?.();
-    settingsSessionNameInput?.select?.();
-  }
-
-  function renderSessionsManager({ resetFilterToCurrent = false } = {}) {
-    if (!settingsSessionsList) return;
-    const s = appStore.state;
-    if (resetFilterToCurrent || !sessionFilterValue) {
-      sessionFilterValue = s.currentPuzzle || "all";
-    }
-    populateSessionPuzzleSelect(settingsSessionsPuzzleFilter, true, sessionFilterValue);
-    sessionFilterValue = settingsSessionsPuzzleFilter?.value || sessionFilterValue || "all";
-
-    const matching = sessionFilterValue === "all"
-      ? (s.sessions || [])
-      : (s.sessions || []).filter(x => (x.puzzle || "222") === sessionFilterValue);
-    const shownCount = matching.filter(x => !x.hiddenFromDropdown || x.id === s.activeSessionId).length;
-    if (settingsSessionsCountHint) {
-      settingsSessionsCountHint.textContent = `${matching.length} session${matching.length === 1 ? "" : "s"} · ${shownCount} shown in dropdown`;
-    }
-    if (settingsSessionsDeleteEmptyBtn) {
-      const deletableEmpty = collectDeletableEmptySessions(s.sessions, {
-        puzzleFilter: sessionFilterValue,
-        activeSessionId: s.activeSessionId
-      });
-      settingsSessionsDeleteEmptyBtn.disabled = deletableEmpty.length === 0;
-      settingsSessionsDeleteEmptyBtn.textContent = deletableEmpty.length > 0
-        ? `Delete All Empty (${deletableEmpty.length})`
-        : "Delete All Empty";
-    }
-    if (settingsSessionsMergeBtn) {
-      const mergeable = getMergeablePuzzleIds(s.sessions);
-      const canMerge = sessionFilterValue === "all"
-        ? mergeable.length > 0
-        : mergeable.includes(sessionFilterValue);
-      settingsSessionsMergeBtn.disabled = !canMerge;
-    }
-    settingsSessionsList.innerHTML = renderSessionsManagerListHtml({
-      sessions: s.sessions,
-      activeSessionId: s.activeSessionId,
-      puzzleFilter: sessionFilterValue
-    });
-  }
-
-  function syncAfterSessionChange({ switchedPuzzle = false } = {}) {
-    appStore.syncEffectiveSolveOptions?.();
-    appStore.saveSessions();
-    appStore.saveSettings();
-    getSessionModal()?.populateSessionSelect?.();
-    if (switchedPuzzle) {
-      getNavCtrl()?.renderPuzzleBar?.();
-    }
-    getNavCtrl()?.renderTrackBar?.();
-    getNavCtrl()?.renderStage?.();
-    getSolvePanel()?.renderSolvePanel?.();
-    getStatsCtrl()?.updateStatsTable?.();
-    getNavCtrl()?.regenerateScramble?.();
-    renderSessionsManager();
-    renderToggles();
-  }
-
   function open() {
     if (!modal) return;
     setPickingColor(false);
-    closeSessionEditor();
-    closeMergePanel();
-    sessionFilterValue = appStore?.state?.currentPuzzle || "all";
+    sessionsTab.resetOnOpen();
     setActiveTab(activeTab);
-    setActiveColorSubtab(activeColorSubtab);
-    if (colorsDirty) renderColorPickers({ force: true });
+    colorTab.setActiveColorSubtab(colorTab.getActiveColorSubtab());
+    if (colorsDirty) colorTab.renderColorPickers({ force: true });
     if (togglesDirty) renderToggles({ force: true });
     if (eventsDirty) renderEventsGrid({ force: true });
     if (customEventsDirty) renderCustomEvents({ force: true });
     if (activeTab === "sessions") {
-      renderSessionsManager();
+      sessionsTab.renderSessionsManager();
       sessionsManagerDirty = false;
     } else {
       sessionsManagerDirty = true;
@@ -1143,71 +554,7 @@ export function createSettingsModalController({
     document.getElementById("settingsLayerPresetWhiteBtn")?.addEventListener("click", () => solverWidgets?.setTargetFaces?.(["white"]));
     document.getElementById("settingsLayerPresetOppositeBtn")?.addEventListener("click", () => solverWidgets?.setTargetFaces?.(["white", "yellow"]));
     document.getElementById("settingsLayerPresetAllBtn")?.addEventListener("click", () => solverWidgets?.setTargetFaces?.(ALL_SOLVER_FACES));
-
-    const sectionGrids = {
-      light: lightThemeColorGrid,
-      dark: darkThemeColorGrid,
-      bld: bldColorGrid
-    };
-
-    document.querySelectorAll(".settings-presets-row [data-preset]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        setPickingColor(false);
-        const preset = COLOR_PRESETS[btn.dataset.preset];
-        if (preset) {
-          setCustomCubeColors(preset);
-          applyCubeColorsToCss(CUBE_COLORS);
-          renderCubeColorsWidget();
-          syncColorPresetStates();
-          flushSaveSettings({ force: true });
-          refreshActiveViews();
-        }
-      });
-    });
-
-    document.querySelectorAll(".settings-presets-row [data-theme-preset]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        setPickingColor(false);
-        const [section, presetKey] = String(btn.dataset.themePreset || "").split(":");
-        const preset = THEME_COLOR_PRESETS[section]?.[presetKey];
-        if (!preset) return;
-        appStore?.setThemeColors?.(section, preset, { save: true });
-        renderThemeSectionWidget(section, sectionGrids[section]);
-        syncColorPresetStates();
-      });
-    });
-
-    previewLightThemeBtn?.addEventListener("click", () => {
-      cubeStage?.setDarkMode?.(false);
-      renderToggles();
-    });
-    previewDarkThemeBtn?.addEventListener("click", () => {
-      cubeStage?.setDarkMode?.(true);
-      renderToggles();
-    });
   }
-
-  resetColorsBtn?.addEventListener("click", () => {
-    setPickingColor(false);
-    setCustomCubeColors(DEFAULT_CUBE_COLORS);
-    applyCubeColorsToCss(DEFAULT_CUBE_COLORS);
-    renderCubeColorsWidget();
-    syncColorPresetStates();
-    flushSaveSettings({ force: true });
-    refreshActiveViews();
-  });
-
-  const bindSectionReset = (btn, section, gridEl) => {
-    btn?.addEventListener("click", () => {
-      setPickingColor(false);
-      appStore?.resetThemeColors?.(section);
-      renderThemeSectionWidget(section, gridEl);
-      syncColorPresetStates();
-    });
-  };
-  bindSectionReset(resetLightThemeBtn, "light", lightThemeColorGrid);
-  bindSectionReset(resetDarkThemeBtn, "dark", darkThemeColorGrid);
-  bindSectionReset(resetBldColorsBtn, "bld", bldColorGrid);
 
   openWizardBtn?.addEventListener("click", () => {
     close();
@@ -1261,13 +608,6 @@ export function createSettingsModalController({
       showToast("Browser kept storage as best-effort — your data is still safely stored in IndexedDB.", "info", 3800);
     }
     await refreshStorageStatus();
-  });
-
-  colorSubtabBtns.forEach(btn => {
-    btn.addEventListener("click", () => {
-      const subtab = btn.dataset.colorSubtab;
-      if (subtab) setActiveColorSubtab(subtab);
-    });
   });
 
   settingsStatsModeNoneBtn?.addEventListener("click", () => {
@@ -1504,378 +844,6 @@ export function createSettingsModalController({
     }
   });
 
-  // Sessions management tab handlers
-  settingsSessionsPuzzleFilter?.addEventListener("change", () => {
-    sessionFilterValue = settingsSessionsPuzzleFilter.value || "all";
-    closeSessionEditor();
-    renderSessionsManager();
-  });
-
-  settingsSessionPuzzleSelect?.addEventListener("change", () => {
-    populateSessionEditorTargets(settingsSessionPuzzleSelect.value || "222", "full");
-  });
-
-  settingsNewSessionBtn?.addEventListener("click", () => openSessionEditor(null));
-  settingsSessionCancelBtn?.addEventListener("click", closeSessionEditor);
-
-  const saveSettingsSessionEditor = () => {
-    const s = appStore.state;
-    const name = settingsSessionNameInput?.value.trim() || "";
-    if (!name) {
-      showToast("Please enter a session name.", "warning", 2200);
-      settingsSessionNameInput?.focus?.();
-      return;
-    }
-    const pid = settingsSessionPuzzleSelect?.value || s.currentPuzzle || "222";
-    const target = settingsSessionTargetSelect?.value || "full";
-    const visible = settingsSessionVisibleCb ? Boolean(settingsSessionVisibleCb.checked) : true;
-    const showCube = settingsSessionShowCubeCb ? Boolean(settingsSessionShowCubeCb.checked) : true;
-    const inspection = settingsSessionInspectionCb ? Boolean(settingsSessionInspectionCb.checked) : true;
-    const now = Date.now();
-
-    if (editingSessionId) {
-      const targetSess = s.sessions.find(x => x.id === editingSessionId);
-      if (!targetSess) return;
-      const prevPuzzle = targetSess.puzzle || "222";
-      targetSess.name = name;
-      targetSess.puzzle = pid;
-      targetSess.target = target;
-      targetSess.hiddenFromDropdown = !visible;
-      targetSess.showCube = showCube;
-      targetSess.inspection = inspection;
-      targetSess.updatedAt = now;
-      targetSess.lastUsedAt = Math.max(Number(targetSess.lastUsedAt || 0), now);
-      let switchedPuzzle = false;
-      if (targetSess.id === s.activeSessionId) {
-        if (pid !== s.currentPuzzle) {
-          getNavCtrl()?.setPuzzle?.(pid);
-          switchedPuzzle = true;
-        }
-        s.activeSessionId = targetSess.id;
-        s.solveTarget = target;
-      } else if (pid !== prevPuzzle) {
-        switchedPuzzle = true;
-      }
-      closeSessionEditor();
-      syncAfterSessionChange({ switchedPuzzle });
-      showToast(`Saved session "${name}".`, "success", 2000);
-    } else {
-      const newId = `session-${now}`;
-      s.sessions.push({
-        id: newId,
-        puzzle: pid,
-        name,
-        target,
-        inspection,
-        showCube,
-        hiddenFromDropdown: !visible,
-        updatedAt: now,
-        lastUsedAt: now,
-        solves: []
-      });
-      const switchedPuzzle = pid !== s.currentPuzzle;
-      closeSessionEditor();
-      if (switchedPuzzle) {
-        getNavCtrl()?.setPuzzle?.(pid);
-      }
-      s.activeSessionId = newId;
-      s.solveTarget = target;
-      s.lastSolve = null;
-      syncAfterSessionChange({ switchedPuzzle });
-      showToast(`Created session "${name}".`, "success", 2000);
-    }
-  };
-
-  settingsSessionSaveBtn?.addEventListener("click", saveSettingsSessionEditor);
-  settingsSessionNameInput?.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      saveSettingsSessionEditor();
-    }
-  });
-
-  settingsSessionsShowAllBtn?.addEventListener("click", () => {
-    const s = appStore.state;
-    const now = Date.now();
-    let changed = 0;
-    for (const sess of (s.sessions || [])) {
-      if (sessionFilterValue !== "all" && (sess.puzzle || "222") !== sessionFilterValue) continue;
-      if (sess.hiddenFromDropdown) {
-        sess.hiddenFromDropdown = false;
-        sess.updatedAt = now;
-        changed++;
-      }
-    }
-    if (changed > 0) syncAfterSessionChange();
-  });
-
-  settingsSessionsHideEmptyBtn?.addEventListener("click", () => {
-    const s = appStore.state;
-    const now = Date.now();
-    let changed = 0;
-    for (const sess of (s.sessions || [])) {
-      if (sessionFilterValue !== "all" && (sess.puzzle || "222") !== sessionFilterValue) continue;
-      const count = Array.isArray(sess.solves) ? sess.solves.length : 0;
-      if (sess.id !== s.activeSessionId && count === 0 && !sess.hiddenFromDropdown) {
-        sess.hiddenFromDropdown = true;
-        sess.updatedAt = now;
-        changed++;
-      }
-    }
-    if (changed > 0) syncAfterSessionChange();
-  });
-
-  settingsSessionsDeleteEmptyBtn?.addEventListener("click", async () => {
-    const s = appStore.state;
-    const deletable = collectDeletableEmptySessions(s.sessions, {
-      puzzleFilter: sessionFilterValue,
-      activeSessionId: s.activeSessionId
-    });
-    if (deletable.length === 0) return;
-
-    const noun = deletable.length === 1 ? "session" : "sessions";
-    const scopeLabel = sessionFilterValue === "all"
-      ? "across all puzzles"
-      : `for ${PUZZLES[sessionFilterValue]?.shortName || PUZZLES[sessionFilterValue]?.name || sessionFilterValue}`;
-    const ok = await modalManager.confirmDialog({
-      title: `Delete ${deletable.length} Empty ${deletable.length === 1 ? "Session" : "Sessions"}`,
-      message: `Permanently delete ${deletable.length} empty ${noun} (0 solves) ${scopeLabel}? At least one session is kept per puzzle.`,
-      confirmLabel: "Delete Empty",
-      danger: true
-    });
-    if (!ok) return;
-
-    const deleteIds = new Set(deletable.map(sess => sess.id));
-    for (const id of deleteIds) {
-      recordTombstone("sessions", id);
-    }
-    s.sessions = (s.sessions || []).filter(sess => !deleteIds.has(sess.id));
-
-    if (editingSessionId && deleteIds.has(editingSessionId)) {
-      closeSessionEditor();
-    }
-    if (deleteIds.has(s.activeSessionId)) {
-      const fallback = getDropdownSessionsForPuzzle(s.sessions, s.currentPuzzle, "")[0];
-      if (fallback) {
-        const sessionModal = getSessionModal();
-        if (typeof sessionModal?.switchSession === "function") {
-          sessionModal.switchSession(fallback.id);
-        } else {
-          s.activeSessionId = fallback.id;
-        }
-      }
-    }
-
-    syncAfterSessionChange();
-    showToast(`Deleted ${deleteIds.size} empty ${noun}`, "success", 2500);
-  });
-
-  settingsSessionsMergeBtn?.addEventListener("click", () => {
-    if (settingsSessionsMergePanel && !settingsSessionsMergePanel.hidden) {
-      closeMergePanel();
-    } else {
-      openMergePanel();
-    }
-  });
-
-  settingsMergeCancelBtn?.addEventListener("click", closeMergePanel);
-
-  settingsMergePuzzleSelect?.addEventListener("change", () => {
-    mergeSelectedSourceIds.clear();
-    populateMergeTargetSelect(settingsMergePuzzleSelect.value);
-    renderMergeSourcesList();
-  });
-
-  settingsMergeTargetSelect?.addEventListener("change", () => {
-    mergeSelectedSourceIds.delete(settingsMergeTargetSelect.value);
-    renderMergeSourcesList();
-  });
-
-  settingsMergeSourcesList?.addEventListener("change", (e) => {
-    const cb = e.target.closest("input[data-merge-source-id]");
-    if (!cb) return;
-    const id = cb.dataset.mergeSourceId;
-    if (cb.checked) mergeSelectedSourceIds.add(id);
-    else mergeSelectedSourceIds.delete(id);
-    updateMergeSummary();
-  });
-
-  settingsMergeSelectAllBtn?.addEventListener("click", () => {
-    settingsMergeSourcesList?.querySelectorAll("input[data-merge-source-id]").forEach(cb => {
-      cb.checked = true;
-      mergeSelectedSourceIds.add(cb.dataset.mergeSourceId);
-    });
-    updateMergeSummary();
-  });
-
-  settingsMergeClearAllBtn?.addEventListener("click", () => {
-    mergeSelectedSourceIds.clear();
-    settingsMergeSourcesList?.querySelectorAll("input[data-merge-source-id]").forEach(cb => {
-      cb.checked = false;
-    });
-    updateMergeSummary();
-  });
-
-  settingsMergeDeleteSourcesCb?.addEventListener("change", updateMergeSummary);
-
-  settingsMergeConfirmBtn?.addEventListener("click", async () => {
-    const s = appStore.state;
-    const targetId = settingsMergeTargetSelect?.value || "";
-    const target = (s.sessions || []).find(x => x && x.id === targetId);
-    const sourceIds = [...mergeSelectedSourceIds];
-    const deleteSources = settingsMergeDeleteSourcesCb ? settingsMergeDeleteSourcesCb.checked : true;
-    if (!target || sourceIds.length === 0) return;
-
-    const noun = sourceIds.length === 1 ? "session" : "sessions";
-    const ok = await modalManager.confirmDialog({
-      title: `Merge ${sourceIds.length} ${sourceIds.length === 1 ? "Session" : "Sessions"}`,
-      message: `Merge ${sourceIds.length} ${noun} into "${target.name}"?${deleteSources ? " Source sessions will be deleted after merging." : ""}`,
-      confirmLabel: "Merge",
-      danger: deleteSources
-    });
-    if (!ok) return;
-
-    const res = mergeMultipleSessions(s.sessions, {
-      sourceIds,
-      targetId,
-      deleteSources,
-      now: Date.now()
-    });
-    if (!res.ok) {
-      showToast(res.reason || "Could not merge sessions.", "warning");
-      return;
-    }
-
-    for (const id of res.removedIds) {
-      recordTombstone("sessions", id);
-    }
-    s.sessions = res.sessions;
-
-    if (editingSessionId && res.removedIds.includes(editingSessionId)) {
-      closeSessionEditor();
-    }
-    const targetPuzzle = res.target.puzzle || "222";
-    const switchedPuzzle = targetPuzzle !== s.currentPuzzle;
-    if (res.removedIds.includes(s.activeSessionId) || s.activeSessionId === targetId) {
-      if (switchedPuzzle) {
-        getNavCtrl()?.setPuzzle?.(targetPuzzle);
-      }
-      const sessionModal = getSessionModal();
-      if (typeof sessionModal?.switchSession === "function") {
-        sessionModal.switchSession(targetId);
-      } else {
-        s.activeSessionId = targetId;
-      }
-    }
-
-    closeMergePanel();
-    syncAfterSessionChange({ switchedPuzzle: switchedPuzzle && s.activeSessionId === targetId });
-    showToast(
-      `Merged ${sourceIds.length} ${noun} (+${res.addedSolves} solve${res.addedSolves === 1 ? "" : "s"}) into "${res.target.name}"`,
-      "success",
-      2800
-    );
-  });
-
-  settingsSessionsList?.addEventListener("change", (e) => {
-    const cb = e.target.closest("input[data-session-visible-id]");
-    if (!cb) return;
-    const sessId = cb.dataset.sessionVisibleId;
-    appStore.setSessionDropdownVisible?.(sessId, Boolean(cb.checked));
-    getSessionModal()?.populateSessionSelect?.();
-    renderSessionsManager();
-  });
-
-  settingsSessionsList?.addEventListener("click", async (e) => {
-    const selBtn = e.target.closest("[data-session-select-id]");
-    if (selBtn) {
-      const sessId = selBtn.dataset.sessionSelectId;
-      const sess = appStore.state.sessions.find(x => x.id === sessId);
-      if (!sess) return;
-      const pid = sess.puzzle || "222";
-      if (pid !== appStore.state.currentPuzzle) {
-        getNavCtrl()?.setPuzzle?.(pid);
-      }
-      if (sess.hiddenFromDropdown) {
-        sess.hiddenFromDropdown = false;
-      }
-      getSessionModal()?.switchSession?.(sess.id);
-      renderSessionsManager();
-      renderToggles();
-      return;
-    }
-
-    const splitBtn = e.target.closest("[data-session-split-id]");
-    if (splitBtn) {
-      const sessId = splitBtn.dataset.sessionSplitId;
-      const s = appStore.state;
-      const sess = s.sessions.find(x => x.id === sessId);
-      if (!sess) return;
-      const puzzle = sess.puzzle || s.currentPuzzle || "222";
-      const plan = planSessionSplitByTarget(s.sessions, sess.id, {
-        puzzleShortName: PUZZLES[puzzle]?.shortName || puzzle,
-        getPuzzleShortName: (pid) => PUZZLES[pid]?.shortName || pid,
-        getTargetLabel: (t, pid) => getSolveTargetLabel(pid || puzzle, t)
-      });
-      if (!plan.canSplit) return;
-      const destLines = plan.destinations
-        .map(d => `- Move ${d.count} ${d.puzzleLabel ? `${d.puzzleLabel} ` : ""}"${d.targetLabel}" solve${d.count === 1 ? "" : "s"} -> ${d.action === "merge" ? "existing session" : "new session"} "${d.sessionName}"`)
-        .join("\n");
-      const ok = await modalManager.confirmDialog({
-        title: "Split Mixed Session",
-        message: `"${sess.name}" contains solves from multiple puzzles or solve targets.\n\nKeep ${plan.keepCount} "${plan.keepTargetLabel}" solve${plan.keepCount === 1 ? "" : "s"} in "${sess.name}":\n${destLines}`,
-        confirmLabel: `Split ${plan.movedCount} Solve${plan.movedCount === 1 ? "" : "s"}`
-      });
-      if (!ok) return;
-      const res = appStore.splitSessionByTarget(sess.id);
-      if (!res?.canSplit) return;
-      syncAfterSessionChange({ switchedPuzzle: false });
-      showToast(`Split ${res.movedCount} solve${res.movedCount === 1 ? "" : "s"} into ${res.destinations.length} session${res.destinations.length === 1 ? "" : "s"}.`, "success", 3200);
-      return;
-    }
-
-    const editBtn = e.target.closest("[data-session-edit-id]");
-    if (editBtn) {
-      const sessId = editBtn.dataset.sessionEditId;
-      const sess = appStore.state.sessions.find(x => x.id === sessId);
-      if (sess) openSessionEditor(sess);
-      return;
-    }
-
-    const delBtn = e.target.closest("[data-session-delete-id]");
-    if (delBtn) {
-      const sessId = delBtn.dataset.sessionDeleteId;
-      const s = appStore.state;
-      const sess = s.sessions.find(x => x.id === sessId);
-      if (!sess) return;
-      const pid = sess.puzzle || "222";
-      const matching = s.sessions.filter(x => (x.puzzle || "222") === pid);
-      if (matching.length <= 1) {
-        showToast("You must have at least one session for this puzzle.", "warning");
-        return;
-      }
-      const ok = await modalManager.confirmDialog({
-        title: "Delete Session",
-        message: `Delete session "${sess.name}" and all ${sess.solves?.length || 0} recorded solves?`,
-        confirmLabel: "Delete Session",
-        danger: true
-      });
-      if (!ok) return;
-      recordTombstone("sessions", sess.id);
-      s.sessions = s.sessions.filter(x => x.id !== sess.id);
-      if (editingSessionId === sess.id) closeSessionEditor();
-      if (s.activeSessionId === sess.id) {
-        const remaining = s.sessions.filter(x => (x.puzzle || "222") === pid);
-        if (remaining.length > 0) {
-          s.activeSessionId = remaining[0].id;
-          getSessionModal()?.switchSession?.(remaining[0].id);
-        }
-      }
-      syncAfterSessionChange();
-      showToast(`Deleted "${sess.name}".`, "info", 2200);
-    }
-  });
-
   [settingsOhHandLeftBtn, settingsOhHandRightBtn].forEach(btn => {
     btn?.addEventListener("click", () => {
       const next = btn.dataset.settingsOhHand;
@@ -1925,20 +893,20 @@ export function createSettingsModalController({
     ) {
       renderToggles();
     } else if (evt === "themeColors") {
-      syncColorPresetStates();
+      colorTab.syncColorPresetStates();
     } else if (evt === "visibleEvents" || evt === "betaFeatures") {
       renderToggles();
       renderEventsGrid();
     } else if (evt === "customEvents") {
       renderCustomEvents();
     } else if (evt === "sessions") {
-      if (activeTab === "sessions") renderSessionsManager();
+      if (activeTab === "sessions") sessionsTab.renderSessionsManager();
     } else if (evt === "hydrate") {
-      renderColorPickers();
+      colorTab.renderColorPickers();
       renderToggles();
       renderEventsGrid();
       renderCustomEvents();
-      if (activeTab === "sessions") renderSessionsManager();
+      if (activeTab === "sessions") sessionsTab.renderSessionsManager();
       solverWidgets?.updateFaceChipsUI?.();
       solverWidgets?.updateCrossFacesUI?.();
     }
