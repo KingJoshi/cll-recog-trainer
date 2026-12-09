@@ -89,6 +89,71 @@ const SETTINGS_SCALAR_FIELDS = [
   "themeColors"
 ];
 
+const KNOWN_CASE_TARGETS = new Set([
+  "cll", "pll", "oll", "f2l", "ortega", "eg1", "eg2",
+  "lbl", "coll", "cmll", "wv", "parity", "timer-drill"
+]);
+
+const KNOWN_PLL_IDS = new Set([
+  "Aa", "Ab", "E", "F", "Ga", "Gb", "Gc", "Gd",
+  "H", "Ja", "Jb", "Na", "Nb", "Ra", "Rb", "T", "Ua", "Ub", "V", "Y", "Z"
+]);
+
+/**
+ * Resolve canonical `{ puzzle, target, inferredFromLegacy }` for a solve record,
+ * handling legacy solves that omitted `sv.target` or `sv.puzzle`.
+ */
+export function inferSolvePuzzleAndTarget(sv, fallbackPuzzle = "222", fallbackTarget = "full") {
+  const puzzle = (typeof sv?.puzzle === "string" && sv.puzzle.trim())
+    ? sv.puzzle.trim()
+    : (fallbackPuzzle || "222");
+
+  const explicitTarget = typeof sv?.target === "string" ? sv.target.trim() : "";
+  if (explicitTarget) {
+    return {
+      puzzle,
+      target: explicitTarget,
+      inferredFromLegacy: !(typeof sv?.puzzle === "string" && sv.puzzle.trim())
+    };
+  }
+
+  let inferredTarget = "";
+  const track = typeof sv?.track === "string" ? sv.track.trim() : "";
+  if (track && KNOWN_CASE_TARGETS.has(track)) {
+    inferredTarget = track;
+  } else if (typeof sv?.id === "string" && sv.id.trim()) {
+    const cid = sv.id.trim();
+    if (/^EG1-/i.test(cid)) inferredTarget = "eg1";
+    else if (/^EG2-/i.test(cid)) inferredTarget = "eg2";
+    else if (/^ortega-/i.test(cid)) inferredTarget = "ortega";
+    else if (/^lbl-/i.test(cid)) inferredTarget = "lbl";
+    else if (/^oll-/i.test(cid)) inferredTarget = "oll";
+    else if (/^f2l-/i.test(cid)) inferredTarget = "f2l";
+    else if (/^coll-/i.test(cid)) inferredTarget = "coll";
+    else if (/^cmll-/i.test(cid)) inferredTarget = "cmll";
+    else if (/^wv-/i.test(cid)) inferredTarget = "wv";
+    else if (/^parity-/i.test(cid)) inferredTarget = "parity";
+    else if ((puzzle === "333" || puzzle === "333oh") && KNOWN_PLL_IDS.has(cid)) inferredTarget = "pll";
+    else if (puzzle === "222" && /^[AHLPSTU][1-6]$/i.test(cid)) inferredTarget = "cll";
+  }
+
+  return {
+    puzzle,
+    target: inferredTarget || fallbackTarget || "full",
+    inferredFromLegacy: true
+  };
+}
+
+export function getCanonicalSolveKey(solve) {
+  if (!solve || typeof solve !== "object") return "";
+  if (solve.uid) return `uid:${String(solve.uid)}`;
+  const at = solve.at || 0;
+  const baseMs = (solve.rawMs != null && Number.isFinite(solve.rawMs)) ? solve.rawMs : (solve.ms ?? "");
+  const scramble = solve.scramble || "";
+  const id = solve.id || "";
+  return `legacy:${at}|${baseMs}|${scramble}|${id}`;
+}
+
 export function getSolveFingerprint(solve) {
   if (!solve || typeof solve !== "object") return "";
   if (solve.uid) return String(solve.uid);
@@ -445,6 +510,8 @@ function mergeTwoSolves(localSolve, remoteSolve) {
 
   const merged = deepClone(primary);
   if (!merged.uid && secondary.uid) merged.uid = secondary.uid;
+  if (!merged.puzzle && secondary.puzzle) merged.puzzle = secondary.puzzle;
+  if (!merged.target && secondary.target) merged.target = secondary.target;
   if (!merged.cfop && secondary.cfop) merged.cfop = deepClone(secondary.cfop);
   if (!merged.twoByTwo && secondary.twoByTwo) merged.twoByTwo = deepClone(secondary.twoByTwo);
   if ((!merged.moves || merged.moves.length === 0) && Array.isArray(secondary.moves) && secondary.moves.length > 0) {
@@ -463,23 +530,52 @@ function mergeTwoSolves(localSolve, remoteSolve) {
   return merged;
 }
 
+function isSolveTombstoned(solve, fp, solveTombstones = {}) {
+  const solveModTs = Number(solve.updatedAt || solve.at || 0);
+  const delTs = Number(solveTombstones[fp] || 0);
+  if (delTs > 0 && delTs >= solveModTs) return true;
+  if (!solve.uid && (solve.puzzle || solve.target)) {
+    const baseMs = (solve.rawMs != null && Number.isFinite(solve.rawMs)) ? solve.rawMs : (solve.ms ?? "");
+    const untaggedFp = `${solve.at || 0}|${baseMs}|${solve.scramble || ""}|||${solve.id || ""}`;
+    const legacyDelTs = Number(solveTombstones[untaggedFp] || 0);
+    if (legacyDelTs > 0 && legacyDelTs >= solveModTs) return true;
+  }
+  return false;
+}
+
+function hasExplicitPuzzleOrTargetConflict(a, b) {
+  return Boolean(
+    (a?.puzzle && b?.puzzle && a.puzzle !== b.puzzle) ||
+    (a?.target && b?.target && a.target !== b.target)
+  );
+}
+
 function filterAndMergeSolves(localSolves = [], remoteSolves = [], solveTombstones = {}) {
-  const byFp = new Map();
+  const byKey = new Map();
 
   const processList = (list, isLocal) => {
     for (const solve of list) {
       if (!solve || typeof solve !== "object" || !Number.isFinite(solve.ms)) continue;
       const fp = getSolveFingerprint(solve);
       if (!fp) continue;
-      const delTs = Number(solveTombstones[fp] || 0);
-      const solveModTs = Number(solve.updatedAt || solve.at || 0);
-      if (delTs > 0 && delTs >= solveModTs) continue;
+      if (isSolveTombstoned(solve, fp, solveTombstones)) continue;
 
-      if (!byFp.has(fp)) {
-        byFp.set(fp, deepClone(solve));
+      let dedupeKey;
+      if (solve.uid) {
+        dedupeKey = `uid:${String(solve.uid)}`;
       } else {
-        const existing = byFp.get(fp);
-        byFp.set(fp, isLocal ? mergeTwoSolves(solve, existing) : mergeTwoSolves(existing, solve));
+        const baseKey = getCanonicalSolveKey(solve);
+        const existingBase = byKey.get(baseKey);
+        dedupeKey = (existingBase && hasExplicitPuzzleOrTargetConflict(existingBase, solve))
+          ? `fp:${fp}`
+          : baseKey;
+      }
+
+      if (!byKey.has(dedupeKey)) {
+        byKey.set(dedupeKey, deepClone(solve));
+      } else {
+        const existing = byKey.get(dedupeKey);
+        byKey.set(dedupeKey, isLocal ? mergeTwoSolves(solve, existing) : mergeTwoSolves(existing, solve));
       }
     }
   };
@@ -487,12 +583,49 @@ function filterAndMergeSolves(localSolves = [], remoteSolves = [], solveTombston
   processList(localSolves, true);
   processList(remoteSolves, false);
 
-  const merged = [...byFp.values()];
+  const merged = [...byKey.values()];
   merged.sort((a, b) => (a.at || 0) - (b.at || 0));
   if (Number.isFinite(MAX_MERGED_SOLVES) && merged.length > MAX_MERGED_SOLVES) {
     return merged.slice(merged.length - MAX_MERGED_SOLVES);
   }
   return merged;
+}
+
+function getValidSplitAt(sess) {
+  const n = Number(sess?.splitAt || 0);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+function partitionDisplacedSolvesBySplit(sess, displacedBySplit) {
+  const splitAt = getValidSplitAt(sess);
+  if (splitAt <= 0 || !Array.isArray(sess.solves) || sess.solves.length === 0) {
+    return;
+  }
+  const outPuzzle = sess.puzzle || "222";
+  const outTarget = sess.target || "full";
+  const kept = [];
+
+  for (const sv of sess.solves) {
+    if (!sv || typeof sv !== "object") continue;
+    const { puzzle: svPuzzle, target: svTarget } = inferSolvePuzzleAndTarget(sv, outPuzzle, outTarget);
+    if (svPuzzle === outPuzzle && svTarget === outTarget) {
+      if (!sv.puzzle || !sv.target) {
+        kept.push({ ...sv, puzzle: outPuzzle, target: outTarget });
+      } else {
+        kept.push(sv);
+      }
+    } else {
+      displacedBySplit.push({
+        solve: sv,
+        puzzle: svPuzzle,
+        target: svTarget,
+        fromSessionId: sess.id,
+        splitAt
+      });
+    }
+  }
+
+  sess.solves = kept;
 }
 
 function mergeSessions(localSessions = [], remoteSessions = [], mergedTombstones = {}) {
@@ -515,6 +648,7 @@ function mergeSessions(localSessions = [], remoteSessions = [], mergedTombstones
   }
 
   const mergedSessions = [];
+  const displacedBySplit = [];
 
   for (const id of orderedIds) {
     let lSess = localMap.get(id) || null;
@@ -531,18 +665,28 @@ function mergeSessions(localSessions = [], remoteSessions = [], mergedTombstones
     if (!lSess && !rSess) continue;
 
     if (lSess && !rSess) {
-      mergedSessions.push({
+      const outSess = {
         ...deepClone(lSess),
         solves: filterAndMergeSolves(lSess.solves || [], [], solveTombstones)
-      });
+      };
+      const splitAt = getValidSplitAt(lSess);
+      if (splitAt > 0) outSess.splitAt = splitAt;
+      else delete outSess.splitAt;
+      partitionDisplacedSolvesBySplit(outSess, displacedBySplit);
+      mergedSessions.push(outSess);
       continue;
     }
 
     if (rSess && !lSess) {
-      mergedSessions.push({
+      const outSess = {
         ...deepClone(rSess),
         solves: filterAndMergeSolves([], rSess.solves || [], solveTombstones)
-      });
+      };
+      const splitAt = getValidSplitAt(rSess);
+      if (splitAt > 0) outSess.splitAt = splitAt;
+      else delete outSess.splitAt;
+      partitionDisplacedSolvesBySplit(outSess, displacedBySplit);
+      mergedSessions.push(outSess);
       continue;
     }
 
@@ -552,6 +696,14 @@ function mergeSessions(localSessions = [], remoteSessions = [], mergedTombstones
     const metaWinner = rUpdated > lUpdated ? rSess : lSess;
     const metaOther = metaWinner === lSess ? rSess : lSess;
 
+    const lSplitAt = getValidSplitAt(lSess);
+    const rSplitAt = getValidSplitAt(rSess);
+    const effectiveSplitAt = Math.max(lSplitAt, rSplitAt);
+    const targetMetaWinner = (lSplitAt !== rSplitAt)
+      ? (rSplitAt > lSplitAt ? rSess : lSess)
+      : metaWinner;
+    const targetMetaOther = targetMetaWinner === lSess ? rSess : lSess;
+
     const mergedSolves = filterAndMergeSolves(lSess.solves || [], rSess.solves || [], solveTombstones);
     const maxUpdated = Math.max(lUpdated, rUpdated);
     const maxLastUsed = Math.max(Number(lSess.lastUsedAt || 0), Number(rSess.lastUsedAt || 0));
@@ -559,17 +711,74 @@ function mergeSessions(localSessions = [], remoteSessions = [], mergedTombstones
     const outSess = {
       id,
       name: metaWinner.name || metaOther.name || "Session",
-      puzzle: metaWinner.puzzle || metaOther.puzzle || undefined,
-      target: metaWinner.target || metaOther.target || "full",
+      puzzle: targetMetaWinner.puzzle || targetMetaOther.puzzle || undefined,
+      target: targetMetaWinner.target || targetMetaOther.target || "full",
       size: metaWinner.size || metaWinner.widgetSize || metaOther.size || "medium",
       showCube: metaWinner.showCube !== false,
       inspection: metaWinner.inspection !== false,
       hiddenFromDropdown: Boolean(metaWinner.hiddenFromDropdown),
       solves: mergedSolves
     };
+    if (effectiveSplitAt > 0) outSess.splitAt = effectiveSplitAt;
     if (maxUpdated > 0) outSess.updatedAt = maxUpdated;
     if (maxLastUsed > 0) outSess.lastUsedAt = maxLastUsed;
+    partitionDisplacedSolvesBySplit(outSess, displacedBySplit);
     mergedSessions.push(outSess);
+  }
+
+  if (displacedBySplit.length > 0) {
+    const placedKeys = new Set();
+    for (const sess of mergedSessions) {
+      for (const sv of (Array.isArray(sess.solves) ? sess.solves : [])) {
+        const key = getCanonicalSolveKey(sv);
+        if (key) placedKeys.add(key);
+      }
+    }
+
+    for (const item of displacedBySplit) {
+      const key = getCanonicalSolveKey(item.solve);
+      if (!key || placedKeys.has(key)) continue;
+
+      const stampedSolve = {
+        ...deepClone(item.solve),
+        puzzle: item.puzzle,
+        target: item.target,
+        updatedAt: Math.max(Number(item.solve.updatedAt || item.solve.at || 0), item.splitAt)
+      };
+
+      const matches = mergedSessions.filter(
+        s => s.id !== item.fromSessionId && (s.puzzle || "222") === item.puzzle && (s.target || "full") === item.target
+      );
+      if (matches.length > 0) {
+        let dest = matches[0];
+        let bestTs = getMergedSessionLastUsedAt(dest);
+        for (let i = 1; i < matches.length; i++) {
+          const ts = getMergedSessionLastUsedAt(matches[i]);
+          if (ts > bestTs) {
+            dest = matches[i];
+            bestTs = ts;
+          }
+        }
+        dest.solves.push(stampedSolve);
+        dest.solves.sort((a, b) => (a.at || 0) - (b.at || 0));
+        dest.updatedAt = Math.max(Number(dest.updatedAt || 0), item.splitAt);
+      } else {
+        mergedSessions.push({
+          id: `session-split-${item.puzzle}-${item.target}`,
+          puzzle: item.puzzle,
+          target: item.target,
+          name: `${item.puzzle} ${item.target}`,
+          size: "medium",
+          showCube: true,
+          inspection: true,
+          hiddenFromDropdown: false,
+          splitAt: item.splitAt,
+          updatedAt: item.splitAt,
+          solves: [stampedSolve]
+        });
+      }
+      placedKeys.add(key);
+    }
   }
 
   if (mergedSessions.length === 0) {

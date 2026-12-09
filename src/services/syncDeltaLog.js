@@ -21,10 +21,11 @@ const SESSION_META_FIELDS = [
   "inspection",
   "hiddenFromDropdown",
   "updatedAt",
-  "lastUsedAt"
+  "lastUsedAt",
+  "splitAt"
 ];
 
-const OPTIONAL_DELETABLE_META_FIELDS = new Set(["puzzle", "updatedAt", "lastUsedAt"]);
+const OPTIONAL_DELETABLE_META_FIELDS = new Set(["puzzle", "updatedAt", "lastUsedAt", "splitAt"]);
 
 function stripSingleSession(sess) {
   if (!sess || typeof sess !== "object") return null;
@@ -168,6 +169,8 @@ export function shouldUseDeltaChunk({
   const prevCount = Array.isArray(prevSession.solves) ? prevSession.solves.length : 0;
   if (prevCount < cfg.minSolves) return false;
   if (!Number.isFinite(delta.opCount) || delta.opCount <= 0) return false;
+  // Splitting/retargeting a session must compact into a clean base shard rather than appending deltas
+  if (delta.metaPatch && delta.metaPatch.splitAt !== undefined) return false;
 
   const existingDeltas = Array.isArray(prevManifestEntry.deltas) ? prevManifestEntry.deltas : [];
   if (existingDeltas.length + 1 > cfg.maxChunks) return false;

@@ -844,6 +844,7 @@ export async function performShardedDriveSync({
         };
         if (Number(sess.updatedAt || 0) > 0) out.updatedAt = Number(sess.updatedAt);
         if (Number(sess.lastUsedAt || 0) > 0) out.lastUsedAt = Number(sess.lastUsedAt);
+        if (Number(sess.splitAt || 0) > 0) out.splitAt = Number(sess.splitAt);
         return out;
       });
     merged = {

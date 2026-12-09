@@ -621,6 +621,9 @@ export function createSettingsSessionsTab({
       targetSess.name = name;
       targetSess.puzzle = nextPid;
       targetSess.target = nextTarget;
+      if (!hasSolves && (nextPid !== prevPuzzle || nextTarget !== prevTarget) && Number(targetSess.splitAt || 0) > 0) {
+        targetSess.splitAt = now;
+      }
       targetSess.hiddenFromDropdown = !visible;
       targetSess.showCube = showCube;
       targetSess.inspection = inspection;

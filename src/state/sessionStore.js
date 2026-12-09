@@ -8,6 +8,9 @@ import {
   idbBatchWrite,
   onIndexedDbCacheReset
 } from './indexedDbStore.js';
+import { inferSolvePuzzleAndTarget } from '../services/syncMerge.js';
+
+export { inferSolvePuzzleAndTarget };
 
 export const SESSIONS_STORAGE_KEY = "cllTrainerSessions";
 export const SESSIONS_INDEX_KEY = "cllTrainerSessionsIndex";
@@ -54,6 +57,9 @@ function normalizeSession(s) {
   };
   if (typeof s.lastUsedAt === "number" && Number.isFinite(s.lastUsedAt) && s.lastUsedAt > 0) {
     out.lastUsedAt = s.lastUsedAt;
+  }
+  if (typeof s.splitAt === "number" && Number.isFinite(s.splitAt) && s.splitAt > 0) {
+    out.splitAt = s.splitAt;
   }
   return out;
 }
@@ -200,6 +206,9 @@ export function mergeSessionLists(primarySessions = [], secondarySessions = []) 
     }
     const existingTs = Number(existing.updatedAt || 0);
     const incomingTs = Number(norm.updatedAt || 0);
+    const existingSplitAt = Number(existing.splitAt || 0);
+    const incomingSplitAt = Number(norm.splitAt || 0);
+    const maxSplitAt = Math.max(existingSplitAt, incomingSplitAt);
     const useIncomingMeta = incomingTs > existingTs || (preferIncomingMeta && incomingTs === existingTs);
     if (useIncomingMeta) {
       existing.name = norm.name;
@@ -211,9 +220,25 @@ export function mergeSessionLists(primarySessions = [], secondarySessions = []) 
       existing.hiddenFromDropdown = Boolean(norm.hiddenFromDropdown);
       existing.updatedAt = Math.max(existingTs, incomingTs);
     }
+    if (maxSplitAt > 0) {
+      existing.splitAt = maxSplitAt;
+      if (incomingSplitAt > existingSplitAt) {
+        existing.puzzle = norm.puzzle || existing.puzzle;
+        existing.target = norm.target || existing.target;
+      }
+    }
     const maxLastUsed = Math.max(Number(existing.lastUsedAt || 0), Number(norm.lastUsedAt || 0));
     if (maxLastUsed > 0) existing.lastUsedAt = maxLastUsed;
-    existing.solves = mergeSolveLists(existing.solves || [], norm.solves || []);
+    let mergedSolves = mergeSolveLists(existing.solves || [], norm.solves || []);
+    if (maxSplitAt > 0) {
+      const homePuzzle = existing.puzzle || "222";
+      const homeTarget = existing.target || "full";
+      mergedSolves = mergedSolves.filter(sv => {
+        const inferred = inferSolvePuzzleAndTarget(sv, homePuzzle, homeTarget);
+        return inferred.puzzle === homePuzzle && inferred.target === homeTarget;
+      });
+    }
+    existing.solves = mergedSolves;
   };
 
   for (const s of (Array.isArray(primarySessions) ? primarySessions : [])) {
@@ -274,6 +299,7 @@ function sessionPersistSignature(sess) {
     sess?.hiddenFromDropdown ? 1 : 0,
     Number(sess?.updatedAt || 0),
     Number(sess?.lastUsedAt || 0),
+    Number(sess?.splitAt || 0),
     n,
     modSum,
     penSum,
@@ -559,61 +585,6 @@ export function getDropdownSessionsForPuzzle(sessions = [], puzzle = "222", acti
     if (b.id === activeSessionId && a.id !== activeSessionId) return 1;
     return (origIdx.get(a) ?? 0) - (origIdx.get(b) ?? 0);
   });
-}
-
-const KNOWN_CASE_TARGETS = new Set([
-  "cll", "pll", "oll", "f2l", "ortega", "eg1", "eg2",
-  "lbl", "coll", "cmll", "wv", "parity", "timer-drill"
-]);
-
-const KNOWN_PLL_IDS = new Set([
-  "Aa", "Ab", "E", "F", "Ga", "Gb", "Gc", "Gd",
-  "H", "Ja", "Jb", "Na", "Nb", "Ra", "Rb", "T", "Ua", "Ub", "V", "Y", "Z"
-]);
-
-/**
- * Resolve canonical `{ puzzle, target, inferredFromLegacy }` for a solve record,
- * handling legacy solves that omitted `sv.target` or `sv.puzzle` ("bad" / incomplete history).
- */
-export function inferSolvePuzzleAndTarget(sv, fallbackPuzzle = "222", fallbackTarget = "full") {
-  const puzzle = (typeof sv?.puzzle === "string" && sv.puzzle.trim())
-    ? sv.puzzle.trim()
-    : (fallbackPuzzle || "222");
-
-  const explicitTarget = typeof sv?.target === "string" ? sv.target.trim() : "";
-  if (explicitTarget) {
-    return {
-      puzzle,
-      target: explicitTarget,
-      inferredFromLegacy: !(typeof sv?.puzzle === "string" && sv.puzzle.trim())
-    };
-  }
-
-  let inferredTarget = "";
-  const track = typeof sv?.track === "string" ? sv.track.trim() : "";
-  if (track && KNOWN_CASE_TARGETS.has(track)) {
-    inferredTarget = track;
-  } else if (typeof sv?.id === "string" && sv.id.trim()) {
-    const cid = sv.id.trim();
-    if (/^EG1-/i.test(cid)) inferredTarget = "eg1";
-    else if (/^EG2-/i.test(cid)) inferredTarget = "eg2";
-    else if (/^ortega-/i.test(cid)) inferredTarget = "ortega";
-    else if (/^lbl-/i.test(cid)) inferredTarget = "lbl";
-    else if (/^oll-/i.test(cid)) inferredTarget = "oll";
-    else if (/^f2l-/i.test(cid)) inferredTarget = "f2l";
-    else if (/^coll-/i.test(cid)) inferredTarget = "coll";
-    else if (/^cmll-/i.test(cid)) inferredTarget = "cmll";
-    else if (/^wv-/i.test(cid)) inferredTarget = "wv";
-    else if (/^parity-/i.test(cid)) inferredTarget = "parity";
-    else if ((puzzle === "333" || puzzle === "333oh") && KNOWN_PLL_IDS.has(cid)) inferredTarget = "pll";
-    else if (puzzle === "222" && /^[AHLPSTU][1-6]$/i.test(cid)) inferredTarget = "cll";
-  }
-
-  return {
-    puzzle,
-    target: inferredTarget || fallbackTarget || "full",
-    inferredFromLegacy: true
-  };
 }
 
 /**
@@ -993,10 +964,15 @@ export function planSessionSplitByTarget(
   };
 }
 
-function stampSolvePuzzleTarget(sv, puzzle, target) {
+function stampSolvePuzzleTarget(sv, puzzle, target, now = 0) {
   if (!sv || typeof sv !== "object") return sv;
   if (sv.puzzle === puzzle && sv.target === target) return sv;
-  return { ...sv, puzzle, target };
+  return {
+    ...sv,
+    puzzle,
+    target,
+    ...(now > 0 ? { updatedAt: Math.max(Number(sv.updatedAt || 0), now) } : {})
+  };
 }
 
 /**
@@ -1026,14 +1002,15 @@ export function splitSessionByTarget(
   const finalKeepTarget = plan.keepTarget || "full";
   sess.puzzle = finalKeepPuzzle;
   sess.target = finalKeepTarget;
-  sess.solves = plan.keepSolves.map(sv => stampSolvePuzzleTarget(sv, finalKeepPuzzle, finalKeepTarget));
+  sess.solves = plan.keepSolves.map(sv => stampSolvePuzzleTarget(sv, finalKeepPuzzle, finalKeepTarget, now));
+  sess.splitAt = Math.max(Number(sess.splitAt || 0), now);
   sess.updatedAt = now;
   modifiedSessions.push(sess);
 
   for (const dest of plan.destinations) {
     const destPuzzle = dest.puzzle || plan.puzzle;
     const destTarget = dest.target || "full";
-    const stampedSolves = dest.solves.map(sv => stampSolvePuzzleTarget(sv, destPuzzle, destTarget));
+    const stampedSolves = dest.solves.map(sv => stampSolvePuzzleTarget(sv, destPuzzle, destTarget, now));
 
     if (dest.action === "merge") {
       const targetSess = list.find(s => s && s.id === dest.sessionId);
@@ -1052,6 +1029,7 @@ export function splitSessionByTarget(
         showCube: sess.showCube ?? true,
         inspection: sess.inspection ?? true,
         solves: mergeSolveLists([], stampedSolves),
+        splitAt: now,
         updatedAt: now
       };
       dest.sessionId = newSession.id;

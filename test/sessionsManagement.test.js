@@ -11,7 +11,8 @@ import {
   mergeSessionLists,
   planRestructureSessionsByTarget,
   restructureSessionsByTarget,
-  splitSessionByTarget
+  splitSessionByTarget,
+  planSessionSplitByTarget
 } from '../src/state/sessionStore.js';
 import { mergeSyncPayloads } from '../src/services/syncMerge.js';
 import { renderSessionsManagerListHtml } from '../src/features/modals/settingsModal.js';
@@ -546,4 +547,243 @@ test('UI style guide, button cascade, and Sessions controls distinguish view fil
   assert.ok(sessionsHtml.includes('>Dropdown:</span>'));
   assert.ok(sessionsHtml.includes('id="settingsSessionsShowAllBtn" class="btn btn-xs btn-subtle"'));
   assert.ok(sessionsHtml.includes('id="settingsSessionsHideEmptyBtn" class="btn btn-xs btn-subtle"'));
+});
+
+test('splitting a mixed session persists across sync against stale pre-split remote without resurrecting or duplicating solves', () => {
+  const mixedSolves = [
+    { uid: 'u-full-1', puzzle: '222', target: 'full', ms: 2400, rawMs: 2400, scramble: "R U R'", at: 1000 },
+    { uid: 'u-face-1', puzzle: '222', target: 'face', ms: 900, rawMs: 900, scramble: "F U R", at: 2000 },
+    // Legacy solves without uid or explicit target/puzzle
+    { id: 'full', ms: 2600, scramble: "R' U F'", at: 3000 },
+    { id: 'H1', track: 'cll', ms: 1400, scramble: "U R U'", at: 4000 }
+  ];
+
+  const staleRemoteSession = {
+    id: 's-mixed',
+    puzzle: '222',
+    name: '2x2 Mixed',
+    target: 'full',
+    updatedAt: 4000,
+    lastUsedAt: 4000,
+    solves: structuredClone(mixedSolves)
+  };
+
+  // Run splitSessionByTarget locally on S1
+  const localSessions = [structuredClone(staleRemoteSession)];
+  const splitRes = splitSessionByTarget(localSessions, 's-mixed', {
+    puzzleShortName: '2x2',
+    getPuzzleShortName: () => '2x2',
+    getTargetLabel: (t) => t,
+    now: 10000
+  });
+  assert.strictEqual(splitRes.canSplit, true);
+  assert.strictEqual(splitRes.createdSessions.length, 2);
+  const allLocalSessions = [...localSessions, ...splitRes.createdSessions];
+
+  const localPayload = {
+    schemaVersion: 1,
+    updatedAt: 10000,
+    hasLocalSettings: true,
+    settings: { currentPuzzle: '222', activeSessionId: 's-mixed', selectedByTrack: {} },
+    sessions: allLocalSessions,
+    stats: {},
+    caseTags: {},
+    customCllLabels: {},
+    pblSettings: {},
+    preferredAlgs: {},
+    savedSmartCubes: [],
+    deletedSmartCubes: [],
+    tombstones: {},
+    timestamps: {}
+  };
+  const remotePayload = {
+    schemaVersion: 1,
+    updatedAt: 4000,
+    hasLocalSettings: true,
+    settings: { currentPuzzle: '222', activeSessionId: 's-mixed', selectedByTrack: {} },
+    sessions: [structuredClone(staleRemoteSession)],
+    stats: {},
+    caseTags: {},
+    customCllLabels: {},
+    pblSettings: {},
+    preferredAlgs: {},
+    savedSmartCubes: [],
+    deletedSmartCubes: [],
+    tombstones: {},
+    timestamps: {}
+  };
+
+  const syncRes = mergeSyncPayloads(localPayload, remotePayload, null, 11000);
+  assert.strictEqual(syncRes.remoteChanged, true, 'Cleaned split state must be marked for upload');
+
+  const mergedS1 = syncRes.merged.sessions.find(s => s.id === 's-mixed');
+  assert.ok(mergedS1);
+  assert.strictEqual(mergedS1.solves.length, 2, 'Moved face/cll solves must NOT resurrect into s-mixed');
+  assert.deepStrictEqual(
+    mergedS1.solves.map(s => s.at),
+    [1000, 3000],
+    'Legacy untagged full solve must remain deduplicated in s-mixed'
+  );
+  assert.strictEqual(planSessionSplitByTarget(syncRes.merged.sessions, 's-mixed').canSplit, false);
+
+  const mergedFace = syncRes.merged.sessions.find(s => s.target === 'face');
+  const mergedCll = syncRes.merged.sessions.find(s => s.target === 'cll');
+  assert.ok(mergedFace && mergedFace.solves.length === 1 && mergedFace.solves[0].uid === 'u-face-1');
+  assert.ok(mergedCll && mergedCll.solves.length === 1 && mergedCll.solves[0].at === 4000);
+
+  // Bulk restructureSessionsByTarget also stays pure after mergeSessionLists & mergeSyncPayloads
+  const bulkRemote = [
+    {
+      id: 's-bulk',
+      puzzle: '333',
+      name: '3x3 Old',
+      target: 'full',
+      updatedAt: 5000,
+      solves: [
+        { uid: 'b-full', ms: 12000, scramble: 'R U', at: 1000 },
+        { id: 'T', ms: 1800, scramble: 'F R', at: 2000 }
+      ]
+    }
+  ];
+  const bulkRes = restructureSessionsByTarget(structuredClone(bulkRemote), { now: 20000 });
+  assert.strictEqual(bulkRes.changed, true);
+  const idbMerged = mergeSessionLists(bulkRes.sessions, structuredClone(bulkRemote));
+  assert.strictEqual(idbMerged.find(s => s.id === 's-bulk').solves.length, 1);
+  assert.strictEqual(planSessionSplitByTarget(idbMerged, 's-bulk').canSplit, false);
+});
+
+test('two-device offline solve recorded in pre-split session routes cleanly into destination without duplicating split solves', () => {
+  const sharedFull = { uid: 'u-full-1', puzzle: '222', target: 'full', ms: 2300, rawMs: 2300, scramble: 'R U', at: 1000 };
+  const sharedFace = { uid: 'u-face-1', puzzle: '222', target: 'face', ms: 900, rawMs: 900, scramble: 'F U', at: 1500 };
+  const offlineNewFace = { uid: 'u-face-offline', puzzle: '222', target: 'face', ms: 850, rawMs: 850, scramble: 'U2 R', at: 2500 };
+
+  const deviceALocal = {
+    schemaVersion: 1,
+    updatedAt: 2000,
+    hasLocalSettings: true,
+    settings: { currentPuzzle: '222', activeSessionId: 's1', selectedByTrack: {} },
+    sessions: [
+      {
+        id: 's1',
+        puzzle: '222',
+        target: 'full',
+        name: 'Main',
+        splitAt: 2000,
+        updatedAt: 2000,
+        solves: [sharedFull]
+      },
+      {
+        id: 's2-face',
+        puzzle: '222',
+        target: 'face',
+        name: '2x2 1st Face',
+        splitAt: 2000,
+        updatedAt: 2000,
+        solves: [sharedFace]
+      }
+    ],
+    stats: {},
+    caseTags: {},
+    customCllLabels: {},
+    pblSettings: {},
+    preferredAlgs: {},
+    savedSmartCubes: [],
+    deletedSmartCubes: [],
+    tombstones: {},
+    timestamps: {}
+  };
+
+  const deviceBOfflineRemote = {
+    schemaVersion: 1,
+    updatedAt: 2500,
+    hasLocalSettings: true,
+    settings: { currentPuzzle: '222', activeSessionId: 's1', selectedByTrack: {} },
+    sessions: [
+      {
+        id: 's1',
+        puzzle: '222',
+        target: 'full',
+        name: 'Main',
+        updatedAt: 2500,
+        solves: [sharedFull, sharedFace, offlineNewFace]
+      }
+    ],
+    stats: {},
+    caseTags: {},
+    customCllLabels: {},
+    pblSettings: {},
+    preferredAlgs: {},
+    savedSmartCubes: [],
+    deletedSmartCubes: [],
+    tombstones: {},
+    timestamps: {}
+  };
+
+  const mergedRes = mergeSyncPayloads(deviceALocal, deviceBOfflineRemote, null, 3000);
+  const s1 = mergedRes.merged.sessions.find(s => s.id === 's1');
+  const s2 = mergedRes.merged.sessions.find(s => s.id === 's2-face');
+  assert.strictEqual(s1.solves.length, 1);
+  assert.strictEqual(s1.solves[0].uid, 'u-full-1');
+  assert.deepStrictEqual(
+    s2.solves.map(s => s.uid),
+    ['u-face-1', 'u-face-offline'],
+    'Old split solve must not duplicate and offline solve from other device must route into s2-face'
+  );
+  assert.strictEqual(planSessionSplitByTarget(mergedRes.merged.sessions, 's1').canSplit, false);
+});
+
+test('retarget-only fix (needsRetargetOnly) persists target across sync against older remote session', () => {
+  const legacyFaceSession = {
+    id: 's-retarget',
+    puzzle: '222',
+    name: 'Was Full',
+    target: 'full',
+    updatedAt: 5000,
+    solves: [
+      { uid: 'f-1', puzzle: '222', target: 'face', ms: 900, rawMs: 900, at: 1000 }
+    ]
+  };
+  const localSessions = [structuredClone(legacyFaceSession)];
+  const splitRes = splitSessionByTarget(localSessions, 's-retarget', { now: 4000 });
+  assert.strictEqual(splitRes.canSplit, true);
+  assert.strictEqual(splitRes.needsRetargetOnly, true);
+
+  const localPayload = {
+    schemaVersion: 1,
+    updatedAt: 4000,
+    hasLocalSettings: true,
+    settings: { currentPuzzle: '222', activeSessionId: 's-retarget', selectedByTrack: {} },
+    sessions: localSessions,
+    stats: {},
+    caseTags: {},
+    customCllLabels: {},
+    pblSettings: {},
+    preferredAlgs: {},
+    savedSmartCubes: [],
+    deletedSmartCubes: [],
+    tombstones: {},
+    timestamps: {}
+  };
+  const staleRemoteWithHigherUpdatedAt = {
+    schemaVersion: 1,
+    updatedAt: 9000,
+    hasLocalSettings: true,
+    settings: { currentPuzzle: '222', activeSessionId: 's-retarget', selectedByTrack: {} },
+    sessions: [{ ...structuredClone(legacyFaceSession), updatedAt: 9000 }],
+    stats: {},
+    caseTags: {},
+    customCllLabels: {},
+    pblSettings: {},
+    preferredAlgs: {},
+    savedSmartCubes: [],
+    deletedSmartCubes: [],
+    tombstones: {},
+    timestamps: {}
+  };
+
+  const mergedRes = mergeSyncPayloads(localPayload, staleRemoteWithHigherUpdatedAt, null, 9500);
+  const fixedSess = mergedRes.merged.sessions.find(s => s.id === 's-retarget');
+  assert.strictEqual(fixedSess.target, 'face');
+  assert.strictEqual(fixedSess.splitAt, 4000);
+  assert.strictEqual(planSessionSplitByTarget(mergedRes.merged.sessions, 's-retarget').canSplit, false);
 });

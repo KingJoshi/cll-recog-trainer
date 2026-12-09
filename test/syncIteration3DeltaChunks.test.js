@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { AppStore } from "../src/state/appStore.js";
 import { GoogleDriveSyncService } from "../src/services/googleDriveSync.js";
 import { DRIVE_MANIFEST_FILENAME, DRIVE_DELTA_SHARD_PREFIX } from "../src/services/driveShardStore.js";
-import { computeSessionDelta, applySessionDeltas } from "../src/services/syncDeltaLog.js";
+import { computeSessionDelta, applySessionDeltas, shouldUseDeltaChunk } from "../src/services/syncDeltaLog.js";
 
 function createMemoryStorage() {
   const store = new Map();
@@ -363,4 +363,36 @@ test("Delta chunks auto-compact into a new immutable base snapshot and delete co
     svc?.destroy();
     restore();
   }
+});
+
+test("splitAt metadata change forces full session compaction and preserves splitAt in deltas", () => {
+  const prevSession = {
+    id: "default",
+    name: "Main",
+    puzzle: "222",
+    target: "full",
+    solves: makeLargeSolves(220, 1000)
+  };
+  const nextSession = {
+    ...structuredClone(prevSession),
+    splitAt: 50000,
+    updatedAt: 50000,
+    solves: prevSession.solves.slice(0, 215)
+  };
+  const delta = computeSessionDelta(prevSession, nextSession, 50000);
+  assert.equal(delta.metaPatch.splitAt, 50000);
+  assert.equal(
+    shouldUseDeltaChunk({
+      prevSession,
+      nextSession,
+      prevManifestEntry: { fileId: "f-1", deltas: [] },
+      delta
+    }),
+    false,
+    "Changing splitAt must compact into a fresh clean base shard instead of appending a delta chunk"
+  );
+
+  const applied = applySessionDeltas(prevSession, [delta]);
+  assert.equal(applied.splitAt, 50000);
+  assert.equal(applied.solves.length, 215);
 });

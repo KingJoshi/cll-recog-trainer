@@ -185,7 +185,11 @@ export function createSessionModalController({
       const hasSolves = Array.isArray(sess?.solves) && sess.solves.length > 0;
       sess.name = name;
       if (!hasSolves) {
+        const prevTarget = sess.target || "full";
         sess.target = target;
+        if (target !== prevTarget && Number(sess.splitAt || 0) > 0) {
+          sess.splitAt = now;
+        }
       }
       sess.showCube = showCube;
       sess.inspection = inspection;
