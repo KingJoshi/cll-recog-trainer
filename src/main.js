@@ -344,7 +344,8 @@ quickSimModal = createLazyViewProxy({
   load: async () => {
     const [{ createQuickSimModal }] = await Promise.all([
       import('./features/modals/quickSimModal.js'),
-      import('./styles/features/quickSim.css')
+      import('./styles/features/quickSim.css'),
+      import('./styles/features/study.css')
     ]);
     return createQuickSimModal({ modalManager, appStore });
   },
@@ -398,7 +399,8 @@ settingsModal = createLazyViewProxy({
   load: async () => {
     const [{ createSettingsModalController }] = await Promise.all([
       import('./features/modals/settingsModal.js'),
-      import('./styles/features/settings.css')
+      import('./styles/features/settings.css'),
+      import('./styles/features/study.css')
     ]);
     return createSettingsModalController({
       appStore,
@@ -475,6 +477,7 @@ studyView = createLazyViewProxy({
   load: async () => {
     const [{ StudyView }] = await Promise.all([
       import('./studyView.js'),
+      import('./styles/features/study.css'),
       import('./styles/features/firstLayerExplorer.css'),
       import('./styles/features/simulate.css')
     ]);
@@ -532,7 +535,10 @@ notationView = createLazyViewProxy({
 
 practiceView = createLazyViewProxy({
   load: async () => {
-    const { PracticeView } = await import('./practiceView.js');
+    const [{ PracticeView }] = await Promise.all([
+      import('./practiceView.js'),
+      import('./styles/features/study.css')
+    ]);
     return new PracticeView({
       container: document.getElementById("practiceViewContainer"),
       onGenerateScramble: (trackId) => navCtrl.generatePracticeScramble(trackId),

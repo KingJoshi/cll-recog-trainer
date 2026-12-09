@@ -132,6 +132,7 @@ export default defineConfig({
           '**/crossSolver-*.js',
           '**/layerSolver-*.js',
           '**/firstLayerExplorer-*.css',
+          '**/study-*.css',
           '**/settings-*.css',
           '**/simulate-*.css',
           '**/replay-*.css',
