@@ -1101,7 +1101,10 @@ appStore.initCrossTabSync();
     console.warn("IndexedDB hydration failed:", err);
   }
 
-  if (googleDriveSync.isSignedIn() && googleDriveSync.getEffectiveClientId() && googleDriveSync.meta.autoSync !== false) {
-    void googleDriveSync.syncNow({ reason: "startup", interactive: false });
+  if (googleDriveSync.isSignedIn() && googleDriveSync.getEffectiveClientId()) {
+    void googleDriveSync.preloadGis();
+    if (googleDriveSync.meta.autoSync !== false) {
+      void googleDriveSync.syncNow({ reason: "startup", interactive: false });
+    }
   }
 })();

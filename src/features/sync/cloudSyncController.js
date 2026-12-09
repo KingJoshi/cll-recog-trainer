@@ -210,7 +210,7 @@ export function createCloudSyncController({
       } else if (state.status === "syncing" || busy) {
         cardDesc.textContent = `${state.account?.email} — Syncing and merging with Google Drive…`;
       } else if (state.status === "needs_reauth") {
-        cardDesc.textContent = `${state.account?.email} — Session expired. Click Sync or Reconnect to resume Google Drive sync.`;
+        cardDesc.textContent = `${state.account?.email} — Google browser session expired (1h limit). Click Reconnect & Sync to resume — all local data is safe.`;
       } else if (state.status === "offline") {
         cardDesc.textContent = `${state.account?.email} — Offline. Changes are saved locally and will sync automatically when reconnected.`;
       } else if (state.pendingChanges) {
@@ -253,10 +253,6 @@ export function createCloudSyncController({
       if (!state.signedIn) {
         signInBtn.hidden = false;
         signInBtn.textContent = busy ? "Signing in…" : "Sign in with Google";
-        signInBtn.disabled = busy || state.status === "syncing";
-      } else if (state.status === "needs_reauth") {
-        signInBtn.hidden = false;
-        signInBtn.textContent = busy ? "Reconnecting…" : "Reconnect Google Account";
         signInBtn.disabled = busy || state.status === "syncing";
       } else {
         signInBtn.hidden = true;
@@ -306,6 +302,9 @@ export function createCloudSyncController({
     if (!modal) return;
     dismissedError = false;
     const state = googleDriveSync.getState();
+    if (state.clientId) {
+      void googleDriveSync.preloadGis?.();
+    }
     if (setupDetails && !state.clientId) {
       setupDetails.open = true;
     }
@@ -357,6 +356,8 @@ export function createCloudSyncController({
       showToast(`Google Drive sync complete · ${msg}`, "success", 3200);
     } else if (res?.offline) {
       showToast("You are offline. Local changes will sync when back online.", "warning", 3200);
+    } else if (res?.needsReauth && !res?.error) {
+      return;
     } else if (res?.error) {
       showToast(res.error, "error", 3800);
     }

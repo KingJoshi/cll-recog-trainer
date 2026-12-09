@@ -6,6 +6,8 @@ import {
   stripDerivedSolveAnalysis
 } from './syncMerge.js';
 import {
+  SYNC_META_KEY,
+  SYNC_TOKEN_SESSION_KEY,
   loadSyncMeta,
   saveSyncMeta,
   clearSyncMeta,
@@ -147,7 +149,8 @@ export class GoogleDriveSyncService {
     getClientId = null,
     onDataHydrated = null,
     nowFn = () => Date.now(),
-    autoAttachBrowserListeners = true
+    autoAttachBrowserListeners = true,
+    tokenTimeoutMs = 120000
   } = {}) {
     this.appStore = appStore;
     this.fetchImpl = fetchImpl;
@@ -155,6 +158,7 @@ export class GoogleDriveSyncService {
     this.customGetClientId = getClientId;
     this.onDataHydrated = onDataHydrated;
     this.nowFn = nowFn;
+    this.tokenTimeoutMs = Number(tokenTimeoutMs) > 0 ? Number(tokenTimeoutMs) : 120000;
 
     this.listeners = new Set();
     this.meta = loadSyncMeta();
@@ -168,6 +172,7 @@ export class GoogleDriveSyncService {
     this.lastVisibilityPullAt = 0;
     this.tokenClient = null;
     this.tokenClientId = "";
+    this._gisPreloadPromise = null;
     this._syncEpoch = 0;
     this._mutationSeq = 0;
 
@@ -229,9 +234,42 @@ export class GoogleDriveSyncService {
       this._onPageHide = () => {
         this._flushPendingSync();
       };
+      this._onStorage = (e) => {
+        if (e?.key === SYNC_TOKEN_SESSION_KEY) {
+          const shared = loadSessionToken();
+          if (shared?.accessToken && Number(shared.expiresAt || 0) > this.nowFn() + 60000) {
+            this.token = shared;
+            if (this.isSignedIn() && this.status === "needs_reauth") {
+              this.status = this.meta.lastSyncedAt > 0 ? "synced" : "idle";
+              this.lastError = "";
+              this.emit();
+            }
+            if (this.pendingChanges && this.isSignedIn() && this.meta.autoSync !== false) {
+              this.scheduleAutoSync();
+            }
+          }
+        } else if (e?.key === SYNC_META_KEY) {
+          const latestMeta = loadSyncMeta();
+          if (!latestMeta.email && this.isSignedIn()) {
+            this._syncEpoch += 1;
+            clearTimeout(this.autoSyncTimer);
+            this.autoSyncTimer = 0;
+            this.token = null;
+            this.meta = latestMeta;
+            this.status = "signed_out";
+            this.lastError = "";
+            this.pendingChanges = false;
+            this.emit();
+          } else if (latestMeta.email) {
+            this.meta = { ...this.meta, ...latestMeta };
+            this.emit();
+          }
+        }
+      };
       window.addEventListener("online", this._onOnline);
       window.addEventListener("focus", this._onFocus);
       window.addEventListener("pagehide", this._onPageHide);
+      window.addEventListener("storage", this._onStorage);
       if (typeof document !== "undefined") {
         document.addEventListener("visibilitychange", this._onVisibilityChange);
       }
@@ -270,9 +308,45 @@ export class GoogleDriveSyncService {
     saveStoredClientId(clientId);
     this.tokenClient = null;
     this.tokenClientId = "";
-    this._syncEpoch = 0;
+    this._gisPreloadPromise = null;
+    this._syncEpoch += 1;
     this._mutationSeq = 0;
     this.emit();
+  }
+
+  _isGisReady(clientId = this.getEffectiveClientId()) {
+    return Boolean(clientId && this.tokenClient && this.tokenClientId === clientId);
+  }
+
+  preloadGis() {
+    const clientId = this.getEffectiveClientId();
+    if (!clientId) return Promise.resolve(false);
+    if (this._isGisReady(clientId)) return Promise.resolve(true);
+    if (this._gisPreloadPromise) return this._gisPreloadPromise;
+
+    this._gisPreloadPromise = Promise.resolve()
+      .then(() => this.loadGis())
+      .then((google) => {
+        if (this.getEffectiveClientId() !== clientId) return false;
+        const oauth2 = google?.accounts?.oauth2;
+        if (!oauth2?.initTokenClient) return false;
+        if (!this.tokenClient || this.tokenClientId !== clientId) {
+          this.tokenClient = oauth2.initTokenClient({
+            client_id: clientId,
+            scope: GOOGLE_SCOPES,
+            ...(this.meta?.email ? { hint: this.meta.email } : {}),
+            callback: () => {},
+            error_callback: () => {}
+          });
+          this.tokenClientId = clientId;
+        }
+        return true;
+      })
+      .catch(() => false)
+      .finally(() => {
+        this._gisPreloadPromise = null;
+      });
+    return this._gisPreloadPromise;
   }
 
   isSignedIn() {
@@ -286,6 +360,7 @@ export class GoogleDriveSyncService {
       status: this.status,
       signedIn: this.isSignedIn(),
       hasToken: this._hasValidToken(),
+      tokenExpiresAt: Number(this.token?.expiresAt || 0),
       account: this.meta?.email
         ? {
             email: this.meta.email,
@@ -318,30 +393,33 @@ export class GoogleDriveSyncService {
     }
   }
 
-  async _requestAccessToken({ interactive = false, loginHint = "", promptOverride = null } = {}) {
+  _requestAccessToken({ interactive = false, loginHint = "", promptOverride = null } = {}) {
     const clientId = this.getEffectiveClientId();
     if (!clientId) {
       const err = new Error("Google OAuth Client ID is not configured.");
       err.code = "NO_CLIENT_ID";
-      throw err;
+      return Promise.reject(err);
     }
 
-    const google = await this.loadGis();
-    const oauth2 = google?.accounts?.oauth2;
-    if (!oauth2?.initTokenClient) {
-      throw new Error("Google OAuth2 token client is unavailable.");
-    }
-
-    return new Promise((resolve, reject) => {
+    const requestWithGoogle = (google) => new Promise((resolve, reject) => {
       let settled = false;
+      const timeoutId = setTimeout(() => {
+        const err = new Error("Google sign-in popup timed out or was blocked.");
+        err.code = "popup_timeout";
+        err.needsReauth = true;
+        finishReject(err);
+      }, this.tokenTimeoutMs);
+
       const finishResolve = (tok) => {
         if (settled) return;
         settled = true;
+        clearTimeout(timeoutId);
         resolve(tok);
       };
       const finishReject = (err) => {
         if (settled) return;
         settled = true;
+        clearTimeout(timeoutId);
         reject(err);
       };
 
@@ -378,12 +456,19 @@ export class GoogleDriveSyncService {
               : `Google sign-in error (${type}).`
         );
         err.code = type;
-        if (!interactive) err.needsReauth = true;
+        if (!interactive || type === "popup_closed" || type === "popup_failed_to_open") {
+          err.needsReauth = true;
+        }
         finishReject(err);
       };
 
-      // Re-create or reconfigure token client with fresh callbacks
+      // Re-create or reconfigure token client synchronously when preloaded so browser user gesture stays active
       if (!this.tokenClient || this.tokenClientId !== clientId) {
+        const oauth2 = google?.accounts?.oauth2;
+        if (!oauth2?.initTokenClient) {
+          finishReject(new Error("Google OAuth2 token client is unavailable."));
+          return;
+        }
         this.tokenClient = oauth2.initTokenClient({
           client_id: clientId,
           scope: GOOGLE_SCOPES,
@@ -401,7 +486,10 @@ export class GoogleDriveSyncService {
         : (interactive ? (loginHint ? "" : "select_account") : "none");
 
       const reqOpts = { prompt };
-      if (loginHint) reqOpts.login_hint = loginHint;
+      if (loginHint) {
+        reqOpts.login_hint = loginHint;
+        reqOpts.hint = loginHint;
+      }
 
       try {
         this.tokenClient.requestAccessToken(reqOpts);
@@ -409,6 +497,11 @@ export class GoogleDriveSyncService {
         finishReject(e);
       }
     });
+
+    if (this._isGisReady(clientId)) {
+      return requestWithGoogle(null);
+    }
+    return Promise.resolve(this.loadGis()).then((google) => requestWithGoogle(google));
   }
 
   async _fetchUserProfile(accessToken) {
@@ -427,19 +520,20 @@ export class GoogleDriveSyncService {
     };
   }
 
-  async signIn({ interactive = true } = {}) {
+  async signIn({ interactive = true, forceAccountSelect = false } = {}) {
     this.lastError = "";
     const prevMeta = { ...this.meta };
     let profile;
     try {
+      const hasPrevAccount = Boolean(prevMeta.email);
       const tokenObj = await this._requestAccessToken({
         interactive,
         loginHint: prevMeta.email || "",
-        promptOverride: interactive ? "select_account" : "none"
+        promptOverride: interactive ? (hasPrevAccount && !forceAccountSelect ? "" : "select_account") : "none"
       });
       profile = await this._fetchUserProfile(tokenObj.accessToken);
     } catch (err) {
-      this.lastError = err?.message || "Google sign-in failed.";
+      this.lastError = (err?.code === "popup_closed" && this.isSignedIn()) ? "" : (err?.message || "Google sign-in failed.");
       this.status = this.isSignedIn() ? "needs_reauth" : "signed_out";
       this.emit();
       throw err;
@@ -775,6 +869,17 @@ export class GoogleDriveSyncService {
 
     let result;
     let startMutationSeq = this._mutationSeq;
+    // Start popup request synchronously inside click gesture before awaiting IDB hydration
+    let prefetchedTokenPromise = null;
+    if (interactive && !this._hasValidToken() && this._isGisReady(clientId)) {
+      prefetchedTokenPromise = this._requestAccessToken({
+        interactive: true,
+        loginHint: this.meta.email || "",
+        promptOverride: ""
+      });
+      prefetchedTokenPromise.catch(() => {});
+    }
+
     try {
       if (typeof this.appStore?.whenIdbHydrated === "function") {
         await this.appStore.whenIdbHydrated();
@@ -791,11 +896,11 @@ export class GoogleDriveSyncService {
           this.emit();
           return { ok: false, needsReauth: true };
         }
-        tokenObj = await this._requestAccessToken({
+        tokenObj = await (prefetchedTokenPromise || this._requestAccessToken({
           interactive: true,
           loginHint: this.meta.email || "",
           promptOverride: ""
-        });
+        }));
       }
 
       if (epoch !== this._syncEpoch || !this.isSignedIn()) {
@@ -848,6 +953,19 @@ export class GoogleDriveSyncService {
       if (epoch !== this._syncEpoch || !this.isSignedIn()) {
         return { aborted: true };
       }
+      const isReauthErr = Boolean(
+        this.isSignedIn() && (err?.code === "popup_closed" || err?.code === "popup_timeout" || err?.needsReauth)
+      );
+      if (isReauthErr) {
+        this.status = "needs_reauth";
+        this.lastError = err?.code === "popup_closed" ? "" : (err?.message || "");
+        this.emit();
+        return {
+          ok: false,
+          needsReauth: true,
+          ...(err?.code === "popup_closed" ? {} : { error: this.lastError })
+        };
+      }
       const msg = err?.message || "Sync failed.";
       this.status = "error";
       this.lastError = msg;
@@ -869,6 +987,7 @@ export class GoogleDriveSyncService {
       if (this._onOnline) window.removeEventListener("online", this._onOnline);
       if (this._onFocus) window.removeEventListener("focus", this._onFocus);
       if (this._onPageHide) window.removeEventListener("pagehide", this._onPageHide);
+      if (this._onStorage) window.removeEventListener("storage", this._onStorage);
     }
     if (typeof document !== "undefined" && this._onVisibilityChange) {
       document.removeEventListener("visibilitychange", this._onVisibilityChange);
