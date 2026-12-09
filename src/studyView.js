@@ -13,6 +13,7 @@ import {
 import { renderCaseSvg } from './caseVisualizer.js';
 import { escapeHtml } from './services/htmlUtils.js';
 import { getEffectiveAlgsForCase } from './cube/algMirror.js';
+import { verifyCustomAlgForCase } from './cube/customAlgVerifier.js';
 import { parseScrambleInput, cleanAlg, countAlgMoves } from './algParser.js';
 import { sanitizeF2lMode } from './state/appStore.js';
 import {

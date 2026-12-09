@@ -220,6 +220,23 @@ navCtrl = createNavController({
   getQuickTogglesCtrl: () => quickTogglesCtrl
 });
 
+const solveReplayViewer = createLazyViewProxy({
+  load: async () => {
+    const [{ solveReplayViewer: realViewer }] = await Promise.all([
+      import('./replayView.js'),
+      import('./styles/features/replay.css')
+    ]);
+    realViewer.init({}, (scr) => solvePanelView.reattemptScramble(scr), modalManager, {
+      getSimSpeed: () => appStore.state.simSpeed ?? 1,
+      onSetSimSpeed: (spd) => appStore.setSimSpeed(spd),
+      getShowReflection: () => Boolean(appStore.state.showReflection)
+    });
+    return realViewer;
+  },
+  passiveMethods: ["syncPlaybackSpeed", "close"],
+  syncMethodFallbacks: { isOpen: () => false, handleKeyDown: () => false }
+});
+
 solvePanelView = createSolvePanelView({
   appStore,
   cubeStage,
@@ -296,23 +313,6 @@ statsCtrl = createStatsPanelController({
   getSolvePanel: () => solvePanelView,
   getSessionModal: () => sessionModal,
   onStartAlgDrill: (opts) => navCtrl?.startAlgDrill?.(opts)
-});
-
-solveReplayViewer = createLazyViewProxy({
-  load: async () => {
-    const [{ solveReplayViewer: realViewer }] = await Promise.all([
-      import('./replayView.js'),
-      import('./styles/features/replay.css')
-    ]);
-    realViewer.init({}, (scr) => solvePanelView.reattemptScramble(scr), modalManager, {
-      getSimSpeed: () => appStore.state.simSpeed ?? 1,
-      onSetSimSpeed: (spd) => appStore.setSimSpeed(spd),
-      getShowReflection: () => Boolean(appStore.state.showReflection)
-    });
-    return realViewer;
-  },
-  passiveMethods: ["syncPlaybackSpeed", "close"],
-  syncMethodFallbacks: { isOpen: () => false, handleKeyDown: () => false }
 });
 
 simulatorCtrl = createLazyViewProxy({
