@@ -220,4 +220,98 @@ test.describe("Cubing.cc production E2E verification", () => {
 
     expect(errors, `Unexpected browser errors:\n${errors.join("\n")}`).toEqual([]);
   });
+
+  test("prevents background page scrolling while wheel scrolling over an open modal", async ({ page }) => {
+    const errors = trackRuntimeErrors(page);
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await page.goto("/");
+    await expect(page.locator("#solveSurface")).toBeVisible();
+
+    // Expand Stats panel so background document clearly exceeds 600px viewport height
+    const statsPanel = page.locator("#statsPanel");
+    if (await statsPanel.isHidden()) {
+      await page.click("#quickToggleStatsBtn");
+      await expect(statsPanel).toBeVisible();
+    }
+
+    // Case 1: Settings modal opened at top of page — wheeling over dialog or backdrop must not scroll background
+    await page.click("#settingsBtn");
+    const settingsModal = page.locator("#settingsModal");
+    await expect(settingsModal).toBeVisible();
+
+    const settingsLockState = await page.evaluate(() => ({
+      scrollY: window.scrollY,
+      htmlOverflow: document.documentElement.style.overflow,
+      bodyOverflow: document.body.style.overflow,
+      htmlModalOpen: document.documentElement.classList.contains("modal-open"),
+      bodyModalOpen: document.body.classList.contains("modal-open")
+    }));
+    expect(settingsLockState.htmlOverflow).toBe("hidden");
+    expect(settingsLockState.bodyOverflow).toBe("hidden");
+    expect(settingsLockState.htmlModalOpen).toBe(true);
+    expect(settingsLockState.bodyModalOpen).toBe(true);
+    expect(settingsLockState.scrollY).toBe(0);
+
+    const cardBox = await page.locator("#settingsModal .settings-modal-card").boundingBox();
+    expect(cardBox).not.toBeNull();
+    await page.mouse.move(cardBox.x + cardBox.width / 2, cardBox.y + cardBox.height / 2);
+    await page.mouse.wheel(0, 900);
+    await page.mouse.wheel(0, -900);
+    await page.mouse.move(10, 10);
+    await page.mouse.wheel(0, 900);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+    await page.click("#settingsDoneBtn");
+    await expect(settingsModal).toBeHidden();
+
+    // Case 2: Footer About modal opened while scrolled down — preserves scrollY and blocks wheeling up/down
+    const before = await page.evaluate(() => {
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      return {
+        scrollY: window.scrollY,
+        maxScroll: document.documentElement.scrollHeight - window.innerHeight
+      };
+    });
+    expect(before.maxScroll).toBeGreaterThan(50);
+    expect(before.scrollY).toBeGreaterThan(0);
+
+    await page.click("#aboutModalBtn");
+    const aboutModal = page.locator("#aboutModal");
+    await expect(aboutModal).toBeVisible();
+    expect(await page.evaluate(() => window.scrollY)).toBe(before.scrollY);
+
+    const aboutBox = await page.locator("#aboutModal .about-modal-card").boundingBox();
+    expect(aboutBox).not.toBeNull();
+    await page.mouse.move(aboutBox.x + aboutBox.width / 2, aboutBox.y + aboutBox.height / 2);
+    await page.mouse.wheel(0, -900);
+    await page.mouse.wheel(0, 900);
+    await page.mouse.move(10, 10);
+    await page.mouse.wheel(0, -900);
+    expect(await page.evaluate(() => window.scrollY)).toBe(before.scrollY);
+
+    await page.keyboard.press("Escape");
+    await expect(aboutModal).toBeHidden();
+
+    const unlocked = await page.evaluate(() => {
+      const htmlOverflow = document.documentElement.style.overflow;
+      const bodyOverflow = document.body.style.overflow;
+      const htmlModalOpen = document.documentElement.classList.contains("modal-open");
+      const bodyModalOpen = document.body.classList.contains("modal-open");
+      window.scrollTo(0, 0);
+      return {
+        htmlOverflow,
+        bodyOverflow,
+        htmlModalOpen,
+        bodyModalOpen,
+        scrollYAfterUnlock: window.scrollY
+      };
+    });
+    expect(unlocked.htmlOverflow).toBe("");
+    expect(unlocked.bodyOverflow).toBe("");
+    expect(unlocked.htmlModalOpen).toBe(false);
+    expect(unlocked.bodyModalOpen).toBe(false);
+    expect(unlocked.scrollYAfterUnlock).toBe(0);
+
+    expect(errors, `Unexpected browser errors:\n${errors.join("\n")}`).toEqual([]);
+  });
 });

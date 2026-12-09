@@ -51,6 +51,7 @@
     background: var(--surface-2);
     border-right: 1px solid var(--border);
     overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 .settings-nav-btn {
@@ -100,6 +101,7 @@
 
 .settings-content {
     overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 16px 20px;
     min-width: 0;
     display: flex;
@@ -439,6 +441,7 @@
 
   .shortcuts-modal-body {
     overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 14px 18px;
     display: flex;
     flex-direction: column;
@@ -816,6 +819,7 @@
     gap: 4px;
     max-height: 170px;
     overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 6px;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border);
@@ -856,6 +860,7 @@
     gap: 6px;
     max-height: 360px;
     overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .settings-session-item {

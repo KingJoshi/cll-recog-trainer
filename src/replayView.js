@@ -450,8 +450,11 @@ export class SolveReplayViewer {
       });
     } else {
       this.modal.hidden = false;
-      if (typeof document !== "undefined" && document.body?.style) {
-        document.body.style.overflow = "hidden";
+      if (typeof document !== "undefined") {
+        if (document.body?.style) document.body.style.overflow = "hidden";
+        document.body?.classList?.toggle?.("modal-open", true);
+        if (document.documentElement?.style) document.documentElement.style.overflow = "hidden";
+        document.documentElement?.classList?.toggle?.("modal-open", true);
       }
       if (typeof window !== "undefined") {
         window.addEventListener("keydown", this.handleKeyDown);
@@ -593,8 +596,11 @@ export class SolveReplayViewer {
     }
     if (!this.modalManager) {
       if (this.modal) this.modal.hidden = true;
-      if (typeof document !== "undefined" && document.body?.style) {
-        document.body.style.overflow = "";
+      if (typeof document !== "undefined") {
+        if (document.body?.style) document.body.style.overflow = "";
+        document.body?.classList?.toggle?.("modal-open", false);
+        if (document.documentElement?.style) document.documentElement.style.overflow = "";
+        document.documentElement?.classList?.toggle?.("modal-open", false);
       }
       if (typeof window !== "undefined") {
         window.removeEventListener("keydown", this.handleKeyDown);

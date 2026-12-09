@@ -2,6 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert';
 import { createModalManager } from '../src/ui/modalManager.js';
 
+function createMockClassList() {
+  const set = new Set();
+  return {
+    toggle(cls, force) {
+      if (force === undefined) {
+        if (set.has(cls)) { set.delete(cls); return false; }
+        set.add(cls);
+        return true;
+      }
+      if (force) set.add(cls);
+      else set.delete(cls);
+      return Boolean(force);
+    },
+    contains(cls) { return set.has(cls); }
+  };
+}
+
 function createMockElement(tagName = 'DIV') {
   const listeners = new Map();
   let focused = false;
@@ -9,6 +26,7 @@ function createMockElement(tagName = 'DIV') {
     tagName,
     hidden: true,
     className: '',
+    classList: createMockClassList(),
     children: [],
     style: {},
     setAttribute() {},
@@ -35,8 +53,10 @@ function createMockElement(tagName = 'DIV') {
 
 test('createModalManager manages modal stack, Escape closing top-only, focus restoration, and ref-counted scroll lock', () => {
   const triggerBtn = createMockElement('BUTTON');
+  const htmlEl = createMockElement('HTML');
   const doc = {
     activeElement: triggerBtn,
+    documentElement: htmlEl,
     createElement(tag) { return createMockElement(tag.toUpperCase()); }
   };
   const body = createMockElement('BODY');
@@ -50,6 +70,9 @@ test('createModalManager manages modal stack, Escape closing top-only, focus res
   assert.strictEqual(mgr.isOpen(m1), true);
   assert.strictEqual(mgr.getScrollLockCount(), 1);
   assert.strictEqual(body.style.overflow, 'hidden');
+  assert.strictEqual(htmlEl.style.overflow, 'hidden');
+  assert.strictEqual(body.classList.contains('modal-open'), true);
+  assert.strictEqual(htmlEl.classList.contains('modal-open'), true);
 
   doc.activeElement = focus2;
   let m2Closed = false;
@@ -65,12 +88,16 @@ test('createModalManager manages modal stack, Escape closing top-only, focus res
   assert.strictEqual(mgr.isOpen(m1), true);
   assert.strictEqual(mgr.getScrollLockCount(), 1);
   assert.strictEqual(body.style.overflow, 'hidden');
+  assert.strictEqual(htmlEl.style.overflow, 'hidden');
 
   // Closing m1 releases scroll lock and restores initial focus
   mgr.close(m1);
   assert.strictEqual(mgr.hasOpenModal(), false);
   assert.strictEqual(mgr.getScrollLockCount(), 0);
   assert.strictEqual(body.style.overflow, '');
+  assert.strictEqual(htmlEl.style.overflow, '');
+  assert.strictEqual(body.classList.contains('modal-open'), false);
+  assert.strictEqual(htmlEl.classList.contains('modal-open'), false);
   assert.strictEqual(triggerBtn.focused, true);
 });
 

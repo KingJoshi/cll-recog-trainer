@@ -48,8 +48,17 @@ export function createModalManager({
 
   function syncScrollLock(delta) {
     scrollLockCount = Math.max(0, scrollLockCount + delta);
-    if (!body?.style) return;
-    body.style.overflow = scrollLockCount > 0 ? "hidden" : "";
+    const locked = scrollLockCount > 0;
+    const overflowVal = locked ? "hidden" : "";
+    if (body?.style) {
+      body.style.overflow = overflowVal;
+    }
+    body?.classList?.toggle?.("modal-open", locked);
+    const root = doc?.documentElement;
+    if (root?.style) {
+      root.style.overflow = overflowVal;
+    }
+    root?.classList?.toggle?.("modal-open", locked);
   }
 
   function isOpen(el) {
@@ -90,7 +99,7 @@ export function createModalManager({
       focusTarget = el.querySelector("[autofocus]") || el.querySelector(FOCUSABLE_SELECTOR) || el;
     }
     if (focusTarget && typeof focusTarget.focus === "function") {
-      try { focusTarget.focus(); } catch {}
+      try { focusTarget.focus({ preventScroll: true }); } catch {}
     }
   }
 
@@ -115,7 +124,7 @@ export function createModalManager({
       try { entry.onClose(); } catch {}
     }
     if (entry.previousFocus && typeof entry.previousFocus.focus === "function") {
-      try { entry.previousFocus.focus(); } catch {}
+      try { entry.previousFocus.focus({ preventScroll: true }); } catch {}
     }
     return true;
   }
