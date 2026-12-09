@@ -120,7 +120,16 @@ export default defineConfig({
           '**/bldGuideRenderer-*.js',
           '**/inlineCubePlayer-*.js',
           '**/cstimerImport-*.js',
-          '**/cubeastImport-*.js'
+          '**/cubeastImport-*.js',
+          '**/settingsModal-*.js',
+          '**/shortcutsModal-*.js',
+          '**/solveDetailModal-*.js',
+          '**/quickSimModal-*.js',
+          '**/simulatorController-*.js',
+          '**/replayView-*.js',
+          '**/solverWorker-*.js',
+          '**/crossSolver-*.js',
+          '**/layerSolver-*.js'
         ],
         navigateFallbackDenylist: [/^\/privacy/, /^\/terms/],
         runtimeCaching: [

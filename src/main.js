@@ -3,7 +3,6 @@ import './styles/index.css';
 
 import { PUZZLES, onPreferredAlgChange } from './data/algRegistry.js';
 import { createLazyViewProxy } from './ui/lazyViewProxy.js';
-import { solveReplayViewer } from './replayView.js';
 import { CUBE_COLORS, clearSvgCache, applyColorsTo3DCube } from './caseVisualizer.js';
 import { smartCube } from './smartCube.js';
 import { appStore, isTimerViewMode, isSimulateViewMode, ALL_BUILTIN_EVENT_IDS, isPuzzleEnabled, isTrackEnabled, isExperimentalEnabled, getFallbackTrackForPuzzle } from './state/appStore.js';
@@ -35,13 +34,8 @@ import { createSmartCubeController } from './features/bluetooth/smartCubeControl
 import { createGanTimerController } from './features/bluetooth/ganTimerController.js';
 import { createStackmatTimerController } from './features/bluetooth/stackmatTimerController.js';
 import { createStatsPanelController } from './features/stats/statsPanelController.js';
-import { createSimulatorController } from './features/simulator/simulatorController.js';
 import { createCustomLabelModal } from './features/modals/customLabelModal.js';
 import { createSessionModalController } from './features/modals/sessionModal.js';
-import { createSolveDetailModal } from './features/modals/solveDetailModal.js';
-import { createQuickSimModal } from './features/modals/quickSimModal.js';
-import { createSettingsModalController } from './features/modals/settingsModal.js';
-import { createShortcutsModalController } from './features/modals/shortcutsModal.js';
 
 let studyView;
 let notationView;
@@ -305,15 +299,50 @@ statsCtrl = createStatsPanelController({
   onStartAlgDrill: (opts) => navCtrl?.startAlgDrill?.(opts)
 });
 
-simulatorCtrl = createSimulatorController({
-  appStore,
-  cubeStage,
-  freeMovesCtrl,
-  solverWidgets,
-  getNavCtrl: () => navCtrl
+solveReplayViewer = createLazyViewProxy({
+  load: async () => {
+    const { solveReplayViewer: realViewer } = await import('./replayView.js');
+    realViewer.init({}, (scr) => solvePanelView.reattemptScramble(scr), modalManager, {
+      getSimSpeed: () => appStore.state.simSpeed ?? 1,
+      onSetSimSpeed: (spd) => appStore.setSimSpeed(spd),
+      getShowReflection: () => Boolean(appStore.state.showReflection)
+    });
+    return realViewer;
+  },
+  passiveMethods: ["syncPlaybackSpeed", "close"],
+  syncMethodFallbacks: { isOpen: () => false, handleKeyDown: () => false }
 });
 
-quickSimModal = createQuickSimModal({ modalManager, appStore });
+simulatorCtrl = createLazyViewProxy({
+  load: async () => {
+    const { createSimulatorController } = await import('./features/simulator/simulatorController.js');
+    return createSimulatorController({
+      appStore,
+      cubeStage,
+      freeMovesCtrl,
+      solverWidgets,
+      getNavCtrl: () => navCtrl
+    });
+  },
+  passiveMethods: [
+    "simTeardown",
+    "syncPlaybackSpeed",
+    "populateSimCaseSelect",
+    "updateSimulateSolutions",
+    "notifyFreeTurnStatus",
+    "handleFreeReset"
+  ],
+  syncMethodFallbacks: { onSimulateKeyDown: () => false }
+});
+
+quickSimModal = createLazyViewProxy({
+  load: async () => {
+    const { createQuickSimModal } = await import('./features/modals/quickSimModal.js');
+    return createQuickSimModal({ modalManager, appStore });
+  },
+  passiveMethods: ["syncPlaybackSpeed", "close"],
+  syncMethodFallbacks: { isOpen: () => false, handleKeyDown: () => false }
+});
 customLabelModal = createCustomLabelModal({ modalManager });
 sessionModal = createSessionModalController({
   appStore,
@@ -322,39 +351,58 @@ sessionModal = createSessionModalController({
   getSolvePanel: () => solvePanelView,
   getStatsCtrl: () => statsCtrl
 });
-solveDetailModal = createSolveDetailModal({
-  appStore,
-  modalManager,
-  solveReplayViewer,
-  getSolvePanel: () => solvePanelView,
-  getNavCtrl: () => navCtrl,
-  getSimulatorCtrl: () => simulatorCtrl,
-  getStatsCtrl: () => statsCtrl,
-  getSessionModal: () => sessionModal
+solveDetailModal = createLazyViewProxy({
+  load: async () => {
+    const { createSolveDetailModal } = await import('./features/modals/solveDetailModal.js');
+    return createSolveDetailModal({
+      appStore,
+      modalManager,
+      solveReplayViewer,
+      getSolvePanel: () => solvePanelView,
+      getNavCtrl: () => navCtrl,
+      getSimulatorCtrl: () => simulatorCtrl,
+      getStatsCtrl: () => statsCtrl,
+      getSessionModal: () => sessionModal
+    });
+  },
+  passiveMethods: ["close"]
 });
-shortcutsModal = createShortcutsModalController({
-  appStore,
-  modalManager
+shortcutsModal = createLazyViewProxy({
+  load: async () => {
+    const { createShortcutsModalController } = await import('./features/modals/shortcutsModal.js');
+    return createShortcutsModalController({ appStore, modalManager });
+  },
+  passiveMethods: ["close"]
 });
-settingsModal = createSettingsModalController({
-  appStore,
-  modalManager,
-  cubeStage,
-  solverWidgets,
-  getStudyView: () => studyView,
-  getPracticeView: () => practiceView,
-  getNavCtrl: () => navCtrl,
-  getSmartCubeCtrl: () => smartCubeCtrl,
-  getCloudSyncCtrl: () => cloudSyncCtrl,
-  getSessionModal: () => sessionModal,
-  getSolvePanel: () => solvePanelView,
-  getStatsCtrl: () => statsCtrl,
-  onOpenWizard: () => onboardingWizard?.open?.(),
-  onOpenShortcuts: () => shortcutsModal?.open?.(),
-  onTooltipsChange: (enabled) => {
-    if (!enabled) tooltipCtrl?.hide?.();
-  }
+settingsModal = createLazyViewProxy({
+  load: async () => {
+    const { createSettingsModalController } = await import('./features/modals/settingsModal.js');
+    return createSettingsModalController({
+      appStore,
+      modalManager,
+      cubeStage,
+      solverWidgets,
+      getStudyView: () => studyView,
+      getPracticeView: () => practiceView,
+      getNavCtrl: () => navCtrl,
+      getSmartCubeCtrl: () => smartCubeCtrl,
+      getCloudSyncCtrl: () => cloudSyncCtrl,
+      getSessionModal: () => sessionModal,
+      getSolvePanel: () => solvePanelView,
+      getStatsCtrl: () => statsCtrl,
+      onOpenWizard: () => onboardingWizard?.open?.(),
+      onOpenShortcuts: () => shortcutsModal?.open?.(),
+      onTooltipsChange: (enabled) => {
+        if (!enabled) tooltipCtrl?.hide?.();
+      },
+      bindHeaderBtn: false
+    });
+  },
+  passiveMethods: ["close", "renderToggles", "renderCustomEvents", "refreshActiveViews", "refreshStorageStatus"]
 });
+if (typeof document !== "undefined") {
+  document.getElementById("settingsBtn")?.addEventListener("click", () => settingsModal.open());
+}
 
 onboardingWizard = createLazyViewProxy({
   load: async () => {
@@ -631,12 +679,6 @@ appStore.subscribe((evt, detail) => {
   }
 });
 
-solveReplayViewer.init({}, (scr) => solvePanelView.reattemptScramble(scr), modalManager, {
-  getSimSpeed: () => appStore.state.simSpeed ?? 1,
-  onSetSimSpeed: (spd) => appStore.setSimSpeed(spd),
-  getShowReflection: () => Boolean(appStore.state.showReflection)
-});
-
 function handleCustomShortcutKeyDown(e) {
   const combo = eventToKeyCombo(e);
   if (!combo) return false;
@@ -853,8 +895,6 @@ createKeyboardRouter({
 cubeStage.applyTheme();
 cubeStage.mountScrambleDisplay(appStore.state.currentPuzzle);
 navCtrl.renderPuzzleButtons();
-settingsModal.renderToggles();
-simulatorCtrl.syncPlaybackSpeed(appStore.state.simSpeed ?? 1);
 casePickerCtrl.syncSettingsPanel();
 statsCtrl.syncStatsPanel();
 sessionModal.populateSessionSelect();

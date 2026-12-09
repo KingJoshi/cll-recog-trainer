@@ -641,14 +641,6 @@
 }
 
 /* Smart Cube Diagnostics Recorder in Bluetooth Modal & Indicator */
-.bt-diag-section {
-    padding: 12px 14px;
-    background: var(--surface-2, #f8fafc);
-    border: 1px solid var(--border, #e2e8f0);
-    border-radius: 10px;
-    margin-bottom: 16px;
-}
-
 .bt-diag-actions {
     display: flex;
     flex-wrap: wrap;
@@ -662,15 +654,7 @@
     font-weight: 700;
 }
 
-[data-theme="dark"] .bt-diag-section {
-    background: #1e293b;
-    border-color: #334155;
-}
-
-[data-theme="dark"] .cfop-inline-pill,
-[data-theme="dark"] .btn-page-size-chip,
-[data-theme="dark"] .pagination-size-select,
-[data-theme="dark"] .log-page-size-select {
+[data-theme="dark"] .pagination-size-select {
     background: #0f172a;
     border-color: #334155;
     color: #e2e8f0;
@@ -688,23 +672,6 @@
 [data-theme="dark"] .bt-saved-cubes-section {
     background: #1e293b;
     border-color: #334155;
-}
-
-.bt-saved-cubes-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 8px;
-    font-size: var(--font-xs);
-    font-weight: 700;
-    color: var(--text, #1e293b);
-}
-
-.bt-saved-cubes-hint {
-    font-size: var(--font-2xs);
-    font-weight: 500;
-    color: var(--text-muted, #64748b);
 }
 
 .bt-saved-cubes-list {
@@ -764,15 +731,6 @@
     gap: 8px;
     font-size: var(--font-2xs);
     color: var(--text-muted, #64748b);
-}
-
-.bt-saved-cube-mac {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
-
-.bt-saved-cube-action {
-    font-weight: 700;
-    color: var(--primary, #2563eb);
 }
 
 .bt-saved-cube-del-btn {
@@ -981,57 +939,16 @@
     max-width: 620px;
   }
 
-  .help-modal-body,
   .about-modal-body {
     display: flex;
     flex-direction: column;
     gap: 12px;
   }
 
-  .help-modal-lead,
   .about-mission-statement {
     margin: 0;
     line-height: 1.5;
     font-size: 0.94rem;
-  }
-
-  .help-mode-cards {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-    gap: 10px;
-  }
-
-  .help-mode-card {
-    padding: 10px 12px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface-2);
-  }
-
-  .help-mode-card h4 {
-    margin: 0 0 4px;
-    font-size: 0.92rem;
-  }
-
-  .help-mode-card p {
-    margin: 0;
-    font-size: 0.82rem;
-    line-height: 1.45;
-    color: var(--muted);
-  }
-
-  .help-tips-list p {
-    margin: 0 0 6px;
-    font-size: 0.85rem;
-    line-height: 1.45;
-  }
-
-  .help-tips-list p:last-child {
-    margin-bottom: 0;
-  }
-
-  .help-modal-actions {
-    flex-wrap: wrap;
   }
 
   .about-pillars {
@@ -1042,13 +959,6 @@
     gap: 8px;
     font-size: 0.88rem;
     line-height: 1.45;
-  }
-
-  .about-links-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding-top: 2px;
   }
 
   .bt-tools-row {

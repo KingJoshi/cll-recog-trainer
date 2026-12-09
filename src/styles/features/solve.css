@@ -245,14 +245,6 @@
     margin: 0 0 6px;
 }
 
-.solve-summary {
-    flex: 1;
-    min-width: 0;
-    font-size: .85rem;
-    color: var(--muted);
-    text-align: right;
-}
-
 button.solve-chip,
 .solve-chip {
     display: inline-flex;
@@ -281,52 +273,6 @@ button.solve-chip:hover,
 button.solve-chip:active,
 .solve-chip:active {
     transform: scale(0.98);
-}
-
-.solve-chip .solve-chip-id {
-    margin-left: 6px;
-    font-size: .8rem;
-    color: var(--muted);
-}
-
-.solve-chip-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    margin-left: 9px;
-}
-
-.solve-chip .solve-chip-replay-tag,
-.solve-chip .solve-chip-del {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    font-size: .78rem;
-    line-height: 1;
-    color: var(--muted);
-    opacity: 0.75;
-    transition: background .15s ease, color .15s ease, opacity .15s ease, transform .1s ease;
-}
-
-.solve-chip .solve-chip-del {
-    font-size: 1rem;
-}
-
-.solve-chip .solve-chip-replay-tag:hover {
-    opacity: 1;
-    background: rgba(37, 99, 235, 0.14);
-    color: var(--primary, #2563eb);
-    transform: scale(1.1);
-}
-
-.solve-chip .solve-chip-del:hover {
-    opacity: 1;
-    background: rgba(239, 68, 68, 0.16);
-    color: var(--danger, #dc2626);
-    transform: scale(1.1);
 }
 
 .solve-overlay {
@@ -808,30 +754,6 @@ button.solve-chip:active,
     cursor: pointer;
 }
 
-.solve-options-row {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    flex-wrap: wrap;
-    padding: 8px 12px;
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    margin-bottom: 8px;
-}
-
-.solve-target-wrap {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-}
-
-.solve-target-label {
-    font-size: 0.75rem;
-    color: var(--muted);
-    font-weight: 500;
-}
-
 .solve-toggle-label {
     display: inline-flex;
     align-items: center;
@@ -854,18 +776,6 @@ button.solve-chip:active,
     color: var(--primary);
     margin-top: 4px;
     font-weight: 500;
-}
-
-.solve-times-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-}
-
-.solve-times-title-wrap {
-    display: flex;
-    align-items: center;
-    gap: 8px;
 }
 
 .session-badge {
@@ -1272,108 +1182,6 @@ button.solve-chip:active,
    CFOP Analytics, Step Splits, Case Tracking, Pauses & Pagination Styles
    ========================================================================== */
 
-/* Last Solve CFOP Strip under Timer (Times prioritized over labels) */
-.last-solve-cfop-strip {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 7px;
-    margin-top: 8px;
-    padding: 10px 12px;
-    background: var(--surface-2, #f8fafc);
-    border: 1px solid var(--border, #e2e8f0);
-    border-radius: 10px;
-}
-
-.cfop-inline-pill {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 5px;
-    padding: 4px 10px;
-    background: var(--surface, #ffffff);
-    border: 1px solid var(--border, #cbd5e1);
-    border-radius: 999px;
-    color: var(--text, #1e293b);
-    white-space: nowrap;
-}
-
-.cfop-inline-pill .cfop-pill-lbl {
-    font-size: 0.72rem;
-    font-weight: 600;
-    color: var(--muted, #64748b);
-    text-transform: uppercase;
-    letter-spacing: 0.02em;
-}
-
-.cfop-inline-pill .cfop-pill-val,
-.cfop-inline-pill strong {
-    font-size: 0.96rem;
-    font-weight: 800;
-    color: var(--text, #0f172a);
-    font-variant-numeric: tabular-nums;
-}
-
-.cfop-pill-f2lsum {
-    background: rgba(37, 99, 235, 0.1);
-    border-color: rgba(37, 99, 235, 0.42);
-}
-
-.cfop-pill-f2lsum .cfop-pill-lbl {
-    color: var(--primary, #2563eb);
-    font-weight: 700;
-}
-
-.cfop-pill-f2lsum .cfop-pill-val {
-    color: var(--primary, #2563eb);
-}
-
-.cfop-pill-oll {
-    background: rgba(234, 179, 8, 0.12);
-    border-color: rgba(234, 179, 8, 0.45);
-}
-
-.cfop-pill-oll .cfop-pill-lbl {
-    color: #92400e;
-}
-
-.cfop-pill-pll {
-    background: rgba(168, 85, 247, 0.12);
-    border-color: rgba(168, 85, 247, 0.45);
-}
-
-.cfop-pill-pll .cfop-pill-lbl {
-    color: #6b21a8;
-}
-
-.cfop-pill-pause {
-    background: rgba(245, 158, 11, 0.14);
-    border-color: rgba(245, 158, 11, 0.45);
-}
-
-.cfop-pill-pause .cfop-pill-lbl,
-.cfop-pill-pause .cfop-pill-val {
-    color: #b45309;
-}
-
-.solve-page-size-inline {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    margin-left: 8px;
-}
-
-.log-page-size-select {
-    height: 26px;
-    padding: 1px 8px;
-    font-size: 0.8rem;
-    font-weight: 600;
-    border-radius: 6px;
-    border: 1px solid var(--border, #cbd5e1);
-    background: var(--surface, #ffffff);
-    color: var(--text, #1e293b);
-    cursor: pointer;
-}
-
 /* CFOP Averages Summary Card in Stats Panel & Solve Log */
 .stats,
 .stats-body,
@@ -1401,8 +1209,7 @@ button.solve-chip:active,
     width: 100%;
 }
 
-.cfop-averages-head,
-.cfop-averages-header {
+.cfop-averages-head {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
@@ -1417,8 +1224,7 @@ button.solve-chip:active,
     color: var(--text, #1e293b);
 }
 
-.cfop-averages-hint,
-.cfop-averages-subtitle {
+.cfop-averages-hint {
     font-size: 0.76rem;
     color: var(--muted, #64748b);
 }
@@ -1460,25 +1266,6 @@ button.solve-chip:active,
     margin-bottom: 8px;
 }
 
-.solve-modal-cfop-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 0.76rem;
-}
-
-.solve-modal-cfop-table th,
-.solve-modal-cfop-table td {
-    padding: 5px 6px;
-    border-bottom: 1px solid var(--border, #e2e8f0);
-    text-align: center;
-}
-
-.solve-modal-cfop-table th:first-child,
-.solve-modal-cfop-table td:first-child {
-    text-align: left;
-    font-weight: 600;
-}
-
 /* Adaptive 3x3 Solve Stage Layout: Give Timer & CFOP Step Table generous width on desktop */
 @media (min-width: 960px) {
     .stage.mode-solve[data-puzzle="333"],
@@ -1486,18 +1273,6 @@ button.solve-chip:active,
         grid-template-columns: minmax(300px, 380px) minmax(520px, 1fr);
         gap: 16px;
     }
-}
-
-/* Base Timer CFOP Strip container adapted for the CFOP Step Table */
-.last-solve-cfop-strip {
-    display: block;
-    width: 100%;
-    padding: 8px 10px;
-    margin: 8px 0;
-    border-radius: 10px;
-    background: var(--bg-subtle, #f8fafc);
-    border: 1px solid var(--border, #e2e8f0);
-    overflow-x: auto;
 }
 
 .cfop-step-table-wrap {
@@ -1649,35 +1424,6 @@ button.solve-chip:active,
     border-radius: 4px;
     background: rgba(37, 99, 235, 0.1);
     color: var(--primary, #2563eb);
-}
-
-.cfop-step-total-cell {
-    font-size: var(--font-xs);
-    color: var(--text, #0f172a);
-}
-
-.cfop-step-accum-cell {
-    color: var(--text-muted, #64748b);
-    font-weight: 600;
-}
-
-.cfop-step-moves-cell {
-    white-space: nowrap;
-}
-
-.cfop-step-tps {
-    display: inline-block;
-    margin-left: 3px;
-    font-size: 0.65rem;
-    color: var(--text-muted, #64748b);
-}
-
-.cfop-step-recon-cell {
-    max-width: 240px;
-}
-
-.cfop-step-table-detailed .cfop-step-recon-cell {
-    max-width: 360px;
 }
 
 .cfop-recon-code {

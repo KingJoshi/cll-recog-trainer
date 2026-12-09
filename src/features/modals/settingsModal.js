@@ -145,7 +145,8 @@ export function createSettingsModalController({
   getStatsCtrl = () => null,
   onOpenWizard = null,
   onOpenShortcuts = null,
-  onTooltipsChange = null
+  onTooltipsChange = null,
+  bindHeaderBtn = true
 } = {}) {
   const modal = typeof document !== "undefined" ? document.getElementById("settingsModal") : null;
   const settingsBtn = typeof document !== "undefined" ? document.getElementById("settingsBtn") : null;
@@ -1120,7 +1121,9 @@ export function createSettingsModalController({
     if (modal) modalManager.close(modal);
   }
 
-  settingsBtn?.addEventListener("click", open);
+  if (bindHeaderBtn) {
+    settingsBtn?.addEventListener("click", open);
+  }
   closeBtn?.addEventListener("click", close);
   doneBtn?.addEventListener("click", close);
 
