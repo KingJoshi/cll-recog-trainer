@@ -446,7 +446,22 @@ test.describe("Cubing.cc production E2E verification", () => {
     await expect(firstOptionRow).toHaveClass(/is-previewing/);
     await expect(page.locator("#solveModalBetterPlayBtn")).toBeVisible();
     await expect(page.locator("#solveModalBetterScrambleBtn")).toBeVisible();
+
+    // Switch to Bar + Triggers style and confirm chunked Bar + Trigger solution previews on the 3D cube
+    await page.click("#solveModalBetterStyleBarBtn");
+    await expect(page.locator("#solveModalBetterStyleBarBtn")).toHaveAttribute("aria-checked", "true");
+    const firstBarRow = page.locator("#solveModalBetterLayerList .solve-better-layer-row").first();
+    await expect(firstBarRow).toBeVisible();
+    await expect(firstBarRow.locator(".layer-sol-chunks")).toBeVisible();
+    await expect(firstBarRow.locator(".layer-chunk-bar")).toBeVisible();
+    await firstBarRow.click();
+    await expect(firstBarRow).toHaveClass(/is-previewing/);
+
     await page.click("#solveModalBetterResetCamBtn");
+
+    // Reset back to Optimal so sticky setting doesn't surprise other tests/users
+    await page.click("#solveModalBetterStyleOptBtn");
+    await expect(page.locator("#solveModalBetterStyleOptBtn")).toHaveAttribute("aria-checked", "true");
 
     await page.click("#solveModalDismissBtn");
     await expect(solveModal).toBeHidden();

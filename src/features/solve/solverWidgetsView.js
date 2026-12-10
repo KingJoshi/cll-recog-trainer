@@ -1,11 +1,12 @@
 // 2x2 1st-Layer / Face Solver & 3x3 Cross / Cross+1 / EO Solver Widgets
 
-import { findCrossSolutionsAsync, findLayerSolutionsAsync, findFaceSolutionsAsync } from '../../workers/solverWorkerClient.js';
+import { findCrossSolutionsAsync, findLayerSolutionsAsync, findFaceSolutionsAsync, findBarTriggerLayerSolutionsAsync } from '../../workers/solverWorkerClient.js';
 import { caseById, isTimerViewMode, isSimulateViewMode } from '../../state/appStore.js';
 import { escapeHtml, capitalize } from '../../services/htmlUtils.js';
 import { copyTextWithButtonFeedback } from '../../services/clipboard.js';
 import { ICON_POPUP_SIM } from '../../ui/transportIcons.js';
 import { showToast } from '../../ui/toastService.js';
+import { formatLayerSolutionBadge, renderLayerSolutionMovesHtml, formatLayerSolutionCopyText } from './layerSolutionFormat.js';
 
 export const ALL_SOLVER_FACES = ["white", "yellow", "green", "blue", "red", "orange"];
 
@@ -26,6 +27,9 @@ export function createSolverWidgetsView({
   const layerPresetAllBtn = typeof document !== "undefined" ? document.getElementById("layerPresetAllBtn") : null;
   const layerModeLayerBtn = typeof document !== "undefined" ? document.getElementById("layerModeLayerBtn") : null;
   const layerModeFaceBtn = typeof document !== "undefined" ? document.getElementById("layerModeFaceBtn") : null;
+  const layerStyleGroup = typeof document !== "undefined" ? document.getElementById("layerStyleGroup") : null;
+  const layerStyleOptBtn = typeof document !== "undefined" ? document.getElementById("layerStyleOptBtn") : null;
+  const layerStyleBarBtn = typeof document !== "undefined" ? document.getElementById("layerStyleBarBtn") : null;
   const hideLayerSolutionsBtn = typeof document !== "undefined" ? document.getElementById("hideLayerSolutionsBtn") : null;
 
   const crossWidget = typeof document !== "undefined" ? document.getElementById("crossSolutionsWidget") : null;
@@ -100,6 +104,37 @@ export function createSolverWidgetsView({
     setTargetFaces(next);
   }
 
+  function syncLayerStyleUi() {
+    const isFace = layerSolutionMode === "face";
+    const style = appStore.state.layerSolutionStyle === "bar" ? "bar" : "optimal";
+    if (layerStyleGroup) layerStyleGroup.hidden = isFace;
+    if (layerStyleOptBtn) {
+      layerStyleOptBtn.classList.toggle("active", style === "optimal");
+      layerStyleOptBtn.setAttribute("aria-checked", String(style === "optimal"));
+    }
+    if (layerStyleBarBtn) {
+      layerStyleBarBtn.classList.toggle("active", style === "bar");
+      layerStyleBarBtn.setAttribute("aria-checked", String(style === "bar"));
+    }
+  }
+
+  function setLayerSolutionStyle(nextStyle) {
+    const clean = nextStyle === "bar" ? "bar" : "optimal";
+    if (typeof appStore.setLayerSolutionStyle === "function") {
+      appStore.setLayerSolutionStyle(clean);
+    } else {
+      appStore.state.layerSolutionStyle = clean;
+      appStore.saveSettings?.();
+    }
+    syncLayerStyleUi();
+    if (layerSolutionMode === "layer") {
+      const scr = isSimulateViewMode(appStore.state)
+        ? (freeMovesCtrl?.getSequence?.() || currentLayerScramble)
+        : (appStore.state.currentSolveScramble || currentLayerScramble);
+      updateLayerSolutions(scr);
+    }
+  }
+
   function setLayerSolutionMode(nextMode) {
     layerSolutionMode = nextMode === "face" ? "face" : "layer";
     if (layerModeLayerBtn) {
@@ -110,6 +145,7 @@ export function createSolverWidgetsView({
       layerModeFaceBtn.classList.toggle("active", layerSolutionMode === "face");
       layerModeFaceBtn.setAttribute("aria-pressed", String(layerSolutionMode === "face"));
     }
+    syncLayerStyleUi();
     updateFaceChipsUI();
     const scr = isSimulateViewMode(appStore.state)
       ? (freeMovesCtrl?.getSequence?.() || currentLayerScramble)
@@ -125,9 +161,12 @@ export function createSolverWidgetsView({
       return;
     }
 
-    const optimalMoves = sols[0].moveCount;
+    const isBarStyle = sols[0]?.style === "bar";
+    const bestBadgeText = isBarStyle
+      ? `best ${sols[0].stepCount} step${sols[0].stepCount === 1 ? "" : "s"} (${sols[0].moveCount}m)`
+      : `best ${sols[0].moveCount} moves`;
     if (layerBadge) {
-      layerBadge.textContent = `${sols.length} solution${sols.length === 1 ? "" : "s"} · best ${optimalMoves} moves`;
+      layerBadge.textContent = `${sols.length} solution${sols.length === 1 ? "" : "s"} · ${bestBadgeText}`;
     }
 
     const displayed = showAll ? sols : sols.slice(0, 10);
@@ -140,7 +179,6 @@ export function createSolverWidgetsView({
       const inspTooltip = sol.fixedCount
         ? `${sol.orientedDCount || 1} ${capitalize(faceName)} on bottom (${sol.fixedCount} fixed throughout solution)`
         : "";
-      const movesText = sol.moves || "(already solved)";
       const cObj = caseById.get(sol.caseId);
       const alg = cObj?.alg || cObj?.solutionAlg || "";
       const caseTitle = alg ? `CLL solution for ${sol.caseId}: ${alg}` : "";
@@ -150,12 +188,12 @@ export function createSolverWidgetsView({
           <div class="layer-sol-info">
             <div class="layer-sol-badges">
               <span class="face-badge face-badge-${faceName}">${capitalize(faceName)}</span>
-              <span class="badge layer-sol-moves-badge">${sol.moveCount} move${sol.moveCount === 1 ? "" : "s"}</span>
+              <span class="badge layer-sol-moves-badge">${escapeHtml(formatLayerSolutionBadge(sol))}</span>
               <span class="layer-sol-insp-chip" ${inspTooltip ? `title="${escapeHtml(inspTooltip)}"` : ""}>Inspection: <strong>${escapeHtml(inspText)}</strong></span>
               ${sol.bottomPerm ? `<span class="badge ${sol.bottomPerm === "Layer Solved" ? "badge-solved" : "badge-warning"}">${escapeHtml(sol.bottomPerm)}</span>` : ""}
               <span class="badge ${caseBadgeClass}" ${caseTitle ? `title="${escapeHtml(caseTitle)}"` : ""}>${escapeHtml(caseLabel)}</span>
             </div>
-            <div class="layer-sol-moves">${escapeHtml(movesText)}</div>
+            ${renderLayerSolutionMovesHtml(sol)}
           </div>
           <div class="layer-sol-actions">
             <button type="button" class="btn btn-small layer-sol-sim-btn" data-idx="${idx}" data-tooltip="Preview this solution in an in-place 3D popup (cycle solutions with Next/Prev)" aria-label="Simulate solution ${idx + 1} in 3D popup">
@@ -192,7 +230,7 @@ export function createSolverWidgetsView({
             puzzle: "222",
             scramble: base,
             solutions: sols.map(s => ({
-              label: `${capitalize(s.face)} (${s.moveCount}m)`,
+              label: `${capitalize(s.face)} (${formatLayerSolutionBadge(s, { compact: true })})`,
               face: s.face,
               moves: s.moves,
               moveCount: s.moveCount,
@@ -222,13 +260,11 @@ export function createSolverWidgetsView({
         const base = appStore.state.currentSolveScramble || appStore.state.scrambleMoves || appStore.state.scramble;
         const cObj = caseById.get(sol.caseId);
         const alg = cObj?.alg || cObj?.solutionAlg || "";
-        const text = [
-          `Scramble: ${base}`,
-          `Face: ${capitalize(sol.face || "white")}`,
-          sol.inspection && sol.inspection !== "none" ? `Inspection: ${sol.inspection}` : "",
-          `1st Layer: ${sol.moves || "(already solved)"}`,
-          `Leaves: ${sol.caseId}${alg ? " (CLL: " + alg + ")" : ""}`
-        ].filter(Boolean).join("\n");
+        const text = formatLayerSolutionCopyText(sol, {
+          scramble: base,
+          phaseLabel: layerSolutionMode === "face" ? "1st Face" : "1st Layer",
+          extraAlgNote: alg ? ` (CLL: ${alg})` : ""
+        });
         void copyTextWithButtonFeedback(text, btn);
       });
     });
@@ -239,6 +275,7 @@ export function createSolverWidgetsView({
 
   function updateLayerSolutions(scrambleStr) {
     updateFaceChipsUI();
+    syncLayerStyleUi();
     if (!scrambleStr) {
       if (layerList) {
         layerList.innerHTML = '<p class="layer-solutions-empty">No scramble loaded (or cube is solved). Load a scramble or use Free Face Turns to build a state.</p>';
@@ -247,13 +284,16 @@ export function createSolverWidgetsView({
       return;
     }
     const faces = appStore.state.layerTargetFaces;
-    const facesKey = `${layerSolutionMode}:${[...faces].sort().join(",")}`;
+    const activeStyle = layerSolutionMode === "face" ? "face" : (appStore.state.layerSolutionStyle === "bar" ? "bar" : "optimal");
+    const facesKey = `${layerSolutionMode}:${activeStyle}:${[...faces].sort().join(",")}`;
     currentLayerScramble = scrambleStr;
     currentLayerFacesKey = facesKey;
     if (layerBadge) layerBadge.textContent = "searching...";
     if (layerList) {
       const facesDesc = faces.length === 6 ? "all 6 faces" : faces.map(f => capitalize(f)).join("/");
-      const targetName = layerSolutionMode === "face" ? "1st face (Ortega)" : "1st layer";
+      const targetName = layerSolutionMode === "face"
+        ? "1st face (Ortega)"
+        : (activeStyle === "bar" ? "Bar + Trigger 1st layer" : "1st layer");
       layerList.innerHTML = `<p class="layer-solutions-empty">Searching for ${escapeHtml(facesDesc)} ${targetName} solutions...</p>`;
     }
 
@@ -262,7 +302,9 @@ export function createSolverWidgetsView({
       try {
         const sols = layerSolutionMode === "face"
           ? await findFaceSolutionsAsync(scrambleStr, faces, 4)
-          : await findLayerSolutionsAsync(scrambleStr, faces, 5);
+          : (activeStyle === "bar"
+              ? await findBarTriggerLayerSolutionsAsync(scrambleStr, faces)
+              : await findLayerSolutionsAsync(scrambleStr, faces, 5));
         if (currentLayerScramble !== scrambleStr || currentLayerFacesKey !== facesKey) return;
         renderLayerSolutions(sols, false);
       } catch (err) {
@@ -463,6 +505,9 @@ export function createSolverWidgetsView({
 
   if (layerModeLayerBtn) layerModeLayerBtn.addEventListener("click", () => setLayerSolutionMode("layer"));
   if (layerModeFaceBtn) layerModeFaceBtn.addEventListener("click", () => setLayerSolutionMode("face"));
+  layerStyleOptBtn?.addEventListener("click", () => setLayerSolutionStyle("optimal"));
+  layerStyleBarBtn?.addEventListener("click", () => setLayerSolutionStyle("bar"));
+  syncLayerStyleUi();
   if (layerFacesChips) {
     layerFacesChips.addEventListener("click", (e) => {
       const face = e.target.closest(".face-chip")?.dataset.face;

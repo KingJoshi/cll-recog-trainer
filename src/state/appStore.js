@@ -377,6 +377,7 @@ export class AppStore {
       visibleEvents,
       inspectionAudioMode,
       showLayerSolutionsWidget: savedSettings.showLayerSolutionsWidget ?? cookiePrefs.showLayerSolutionsWidget ?? false,
+      layerSolutionStyle: (savedSettings.layerSolutionStyle === "bar" || cookiePrefs.layerSolutionStyle === "bar") ? "bar" : "optimal",
       showCrossSolutionsWidget: savedSettings.showCrossSolutionsWidget ?? cookiePrefs.showCrossSolutionsWidget ?? false,
       showStatsPanel,
       showFreeFaceTurns: Boolean(savedSettings.showFreeFaceTurns ?? cookiePrefs.showFreeFaceTurns ?? false),
@@ -1082,6 +1083,14 @@ export class AppStore {
     }
     this.saveSettings();
     this.notify("widgetVisibility", { key, enabled: next });
+  }
+
+  setLayerSolutionStyle(nextStyle) {
+    const normalized = nextStyle === "bar" ? "bar" : "optimal";
+    if (this.state.layerSolutionStyle === normalized) return;
+    this.state.layerSolutionStyle = normalized;
+    this.saveSettings();
+    this.notify("layerSolutionStyle", { layerSolutionStyle: normalized });
   }
 
   setShowReflection(enabled) {

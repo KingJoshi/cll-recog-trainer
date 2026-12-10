@@ -63,6 +63,10 @@ async function runDirectFallback(fn, args, directSolves = null) {
     const { reanalyzeTwoByTwoSolves } = await import("../twoByTwoAnalyzer.js");
     return reanalyzeTwoByTwoSolves(directSolves || args[0], args[1]);
   }
+  if (fn === "findBarTriggerLayerSolutions") {
+    const { findBarTriggerLayerSolutions } = await import("../barLayerSolver.js");
+    return findBarTriggerLayerSolutions(...args);
+  }
   const { findLayerSolutions, findFaceSolutions } = await import("../layerSolver.js");
   if (fn === "findFaceSolutions") {
     return findFaceSolutions(...args);
@@ -145,6 +149,10 @@ export function findLayerSolutionsAsync(...args) {
 
 export function findFaceSolutionsAsync(...args) {
   return callSolver("findFaceSolutions", args);
+}
+
+export function findBarTriggerLayerSolutionsAsync(...args) {
+  return callSolver("findBarTriggerLayerSolutions", args);
 }
 
 export async function reanalyzeCfopSolvesAsync(solves = [], options = {}) {

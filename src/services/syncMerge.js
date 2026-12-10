@@ -56,6 +56,7 @@ const SETTINGS_SCALAR_FIELDS = [
   "showExtraWcaEvents",
   "visibleEvents",
   "showLayerSolutionsWidget",
+  "layerSolutionStyle",
   "showCrossSolutionsWidget",
   "showStatsPanel",
   "statsPanelVisibility",

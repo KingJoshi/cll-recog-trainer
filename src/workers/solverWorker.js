@@ -1,6 +1,7 @@
 // Dedicated Web Worker for heavy BFS pruning tables, phase solvers & solve re-analysis
 import { findCrossSolutions } from '../crossSolver.js';
 import { findLayerSolutions, findFaceSolutions } from '../layerSolver.js';
+import { findBarTriggerLayerSolutions } from '../barLayerSolver.js';
 import { reanalyzeCfopSolves } from '../cfopAnalyzer.js';
 import { reanalyzeTwoByTwoSolves } from '../twoByTwoAnalyzer.js';
 
@@ -8,6 +9,7 @@ const SOLVERS = {
   findCrossSolutions,
   findLayerSolutions,
   findFaceSolutions,
+  findBarTriggerLayerSolutions,
   async reanalyzeCfopSolves(solves = [], options = {}) {
     const res = await reanalyzeCfopSolves(solves, options);
     return {

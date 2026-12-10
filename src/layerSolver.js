@@ -15,7 +15,7 @@ import { ORIENTATIONS_24, OPPOSITE_COLOR, getKpuzzle } from './cube/cubeUtils.js
 
 let solverContextPromise = null;
 
-const PIECE_COLORS = [
+export const PIECE_COLORS = [
     ['white', 'red', 'green'],    // 0: UFR
     ['white', 'blue', 'red'],     // 1: UBR
     ['white', 'orange', 'blue'],  // 2: UBL
@@ -38,9 +38,9 @@ const UNROTATE = {
     '2,3,0,1': 'y'
 };
 
-const FACE_ORDER = { white: 0, yellow: 1, green: 2, blue: 3, red: 4, orange: 5 };
+export const FACE_ORDER = { white: 0, yellow: 1, green: 2, blue: 3, red: 4, orange: 5 };
 
-async function getSolverContext() {
+export async function getSolverContext() {
     if (!solverContextPromise) {
         solverContextPromise = (async () => {
             const kp = await getKpuzzle('2x2x2');
@@ -95,7 +95,7 @@ async function getSolverContext() {
     return solverContextPromise;
 }
 
-function pack2x2CornersKey(pat) {
+export function pack2x2CornersKey(pat) {
     const d = pat.patternData['CORNERS'];
     const p = d.pieces;
     const o = d.orientation;
@@ -106,7 +106,7 @@ function pack2x2CornersKey(pat) {
 
 // Solver context initializes lazily on first solver call.
 
-function getSolvedBottomLayer(pattern) {
+export function getSolvedBottomLayer(pattern) {
     const d = pattern.patternData['CORNERS'];
     const p = d.pieces;
     const o = d.orientation;
@@ -143,7 +143,7 @@ function getSolvedBottomLayer(pattern) {
     };
 }
 
-function identifyCaseUniversal(pattern, ctx, layer) {
+export function identifyCaseUniversal(pattern, ctx, layer) {
     if (!layer) return 'Unknown';
 
     // If bottom is already white, check canonical match directly
@@ -257,7 +257,7 @@ function identifyCaseUniversal(pattern, ctx, layer) {
     return 'Unknown';
 }
 
-function countFaceOnD(pattern, color) {
+export function countFaceOnD(pattern, color) {
     const d = pattern.patternData['CORNERS'];
     let count = 0;
     for (let s = 4; s <= 7; s++) {
@@ -303,7 +303,7 @@ function classifyBottomFacePerm(pattern, face) {
     return 'Opp (No Bar)';
 }
 
-function getInspComplexity(insp) {
+export function getInspComplexity(insp) {
     if (!insp || insp === 'none') return 0;
     const parts = insp.trim().split(/\s+/);
     // Pure y rotation (yaw around vertical axis: bottom stays on bottom)
