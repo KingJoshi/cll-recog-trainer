@@ -50,9 +50,30 @@ export function normalizeFMoveMode(val, fallback = 'allow') {
     return VALID_FMOVE_MODES.includes(clean) ? clean : fallback;
 }
 
+export const COMMON_ALG_F_SEQUENCES = [
+    // Sledge / Hedge and R2 variants (F2L, OLL, CLL)
+    ["R'", 'F', 'R', "F'"],
+    ['F', "R'", "F'", 'R'],
+    ['R2', 'F', 'R', "F'"],
+    ['F', "R'", "F'", 'R2'],
+    ["R'", 'F', 'R2', "F'"],
+    ['F', 'R2', "F'", 'R'],
+    // F + Righty / Inv Righty + F' and OLL-37 wrap
+    ['F', 'R', 'U', "R'", "U'", "F'"],
+    ['F', 'U', 'R', "U'", "R'", "F'"],
+    ['F', 'R', "U'", "R'", "U'", 'R', 'U', "R'", "F'"],
+    // Jb / T / Y / CLL triggers & R2 F2 pairs (also covers R2 F2 R2 / F2 R2 F2)
+    ['R', 'U', "R'", "F'"],
+    ['F', 'R', "U'", "R'"],
+    ["R'", 'F', 'R2'],
+    ['R2', "F'", 'R'],
+    ['R2', 'F2'],
+    ['F2', 'R2']
+];
+
 /**
- * Count total F moves (`fMoveCount`) and standalone / awkward F moves outside
- * Sledge (`R' F R F'`) or Hedge (`F R' F' R`) windows (`nonSledgeFCount`).
+ * Count total F moves (`fMoveCount`) and awkward F moves outside common fingertrick-friendly
+ * F2L / CLL / OLL / PLL algorithm sequences (`nonSledgeFCount`).
  */
 export function countFMoveStats(moves) {
     const tokens = Array.isArray(moves)
@@ -60,19 +81,23 @@ export function countFMoveStats(moves) {
         : String(moves || '').trim().split(/\s+/).filter(Boolean);
     if (tokens.length === 0) return { fMoveCount: 0, nonSledgeFCount: 0 };
 
-    const sledgeCovered = new Uint8Array(tokens.length);
-    for (let i = 0; i <= tokens.length - 4; i++) {
-        const a = tokens[i];
-        const b = tokens[i + 1];
-        const c = tokens[i + 2];
-        const d = tokens[i + 3];
-        const isSledge = a === "R'" && b === 'F' && c === 'R' && d === "F'";
-        const isHedge = a === 'F' && b === "R'" && c === "F'" && d === 'R';
-        if (isSledge || isHedge) {
-            sledgeCovered[i] = 1;
-            sledgeCovered[i + 1] = 1;
-            sledgeCovered[i + 2] = 1;
-            sledgeCovered[i + 3] = 1;
+    const algCovered = new Uint8Array(tokens.length);
+    for (const seq of COMMON_ALG_F_SEQUENCES) {
+        const len = seq.length;
+        if (tokens.length < len) continue;
+        for (let i = 0; i <= tokens.length - len; i++) {
+            let match = true;
+            for (let j = 0; j < len; j++) {
+                if (tokens[i + j] !== seq[j]) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) {
+                for (let j = 0; j < len; j++) {
+                    algCovered[i + j] = 1;
+                }
+            }
         }
     }
 
@@ -81,7 +106,7 @@ export function countFMoveStats(moves) {
     for (let i = 0; i < tokens.length; i++) {
         if (tokens[i][0] === 'F') {
             fMoveCount++;
-            if (!sledgeCovered[i]) nonSledgeFCount++;
+            if (!algCovered[i]) nonSledgeFCount++;
         }
     }
     return { fMoveCount, nonSledgeFCount };

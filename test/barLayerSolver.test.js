@@ -139,7 +139,7 @@ test('Common 2x2 triggers (R U R\', F\' U\' F, Sledge, Hedge, Righty) count as 1
   assert.ok(noFAlt.length > 0 && noFAlt[0].fMoveCount === 0, `Expected F-free solution in sledge-only mode, got "${noFAlt[0]?.moves}"`);
 
   // Multi-step cases where Sledge (R' F R F') and Hedge (F R' F' R) beat pure <R, U>
-  const sledgeSetup = "z2 y2 R' U R F R' F' R"; // inverse of Sledge + R' U' R
+  const sledgeSetup = "z2 y2 R U R' F R' F' R"; // inverse of Sledge + R U' R'
   const sledgeSols = await findBarTriggerLayerSolutions(sledgeSetup, ['white']);
   assert.ok(sledgeSols.length > 0);
   assert.strictEqual(sledgeSols[0].barMoveCount, 0);
@@ -268,10 +268,38 @@ test('AppStore persists layerSolutionStyle, syncMerge merges it, and UI exposes 
 
 test('countFMoveStats and solver F-move modes (no-f, sledge-only, allow) behave accurately across 20 scrambles', async () => {
   assert.deepStrictEqual(countFMoveStats("F' U F"), { fMoveCount: 2, nonSledgeFCount: 2 });
+  assert.deepStrictEqual(countFMoveStats("F' U' F"), { fMoveCount: 2, nonSledgeFCount: 2 });
+  assert.deepStrictEqual(countFMoveStats("F' U2 F"), { fMoveCount: 2, nonSledgeFCount: 2 });
+  assert.deepStrictEqual(countFMoveStats("F U F'"), { fMoveCount: 2, nonSledgeFCount: 2 });
+  assert.deepStrictEqual(countFMoveStats("F2 U' F2"), { fMoveCount: 2, nonSledgeFCount: 2 });
   assert.deepStrictEqual(countFMoveStats("R' F R F'"), { fMoveCount: 2, nonSledgeFCount: 0 });
   assert.deepStrictEqual(countFMoveStats("F R' F' R"), { fMoveCount: 2, nonSledgeFCount: 0 });
+  assert.deepStrictEqual(countFMoveStats("R2 F2"), { fMoveCount: 1, nonSledgeFCount: 0 });
+  assert.deepStrictEqual(countFMoveStats("F2 R2"), { fMoveCount: 1, nonSledgeFCount: 0 });
+  assert.deepStrictEqual(countFMoveStats("R2 F2 R2"), { fMoveCount: 1, nonSledgeFCount: 0 });
+  assert.deepStrictEqual(countFMoveStats("F R U R' U' F'"), { fMoveCount: 2, nonSledgeFCount: 0 });
+  assert.deepStrictEqual(countFMoveStats("F U R U' R' F'"), { fMoveCount: 2, nonSledgeFCount: 0 });
+  assert.deepStrictEqual(countFMoveStats("R2 F R F'"), { fMoveCount: 2, nonSledgeFCount: 0 });
+  assert.deepStrictEqual(countFMoveStats("F R' F' R2"), { fMoveCount: 2, nonSledgeFCount: 0 });
+  assert.deepStrictEqual(countFMoveStats("R U R' F'"), { fMoveCount: 1, nonSledgeFCount: 0 });
+  assert.deepStrictEqual(countFMoveStats("F R U' R'"), { fMoveCount: 1, nonSledgeFCount: 0 });
+  assert.deepStrictEqual(countFMoveStats("R' F R2"), { fMoveCount: 1, nonSledgeFCount: 0 });
   assert.deepStrictEqual(countFMoveStats("U R' F R F' F' U F"), { fMoveCount: 4, nonSledgeFCount: 2 });
   assert.deepStrictEqual(countFMoveStats("R U2 R' U R U' R'"), { fMoveCount: 0, nonSledgeFCount: 0 });
+
+  // Bar+Trigger uses F R' F' R2 / R2 F R F' as 1 conceptual step in sledge-only (Alg F) mode
+  const hedgeR2Sols = await findBarTriggerLayerSolutions("z2 y2 R2 F R F'", ['white'], { fMoveMode: 'sledge-only' });
+  assert.ok(hedgeR2Sols.length > 0);
+  assert.strictEqual(hedgeR2Sols[0].stepCount, 1, `Expected 1 step for F R' F' R2, got ${hedgeR2Sols[0].stepCount} (${hedgeR2Sols[0].moves})`);
+  assert.ok(hedgeR2Sols[0].triggersUsed.includes("F R' F' R2"), `Expected "F R' F' R2" in [${hedgeR2Sols[0].triggersUsed.join(', ')}]`);
+
+  // Optimal solver treats R2 F2 as alg-friendly (nonSledgeFCount: 0) with zero penalty
+  const r2f2Opt = await findLayerSolutions("z2 y2 F2 R2", ['white'], 5, { fMoveMode: 'sledge-only' });
+  assert.ok(r2f2Opt.length > 0);
+  const r2f2Match = r2f2Opt.find(s => s.moves === 'R2 F2');
+  assert.ok(r2f2Match, 'Expected R2 F2 solution to be returned');
+  assert.strictEqual(r2f2Match.nonSledgeFCount, 0);
+  assert.strictEqual(r2f2Opt[0].moveCount, 2);
 
   const ctx = await getSolverContext();
   const scrambles = [

@@ -45,12 +45,14 @@ export const BAR_FINISH_CHUNKS = [
     { id: 'righty', moves: "R U R' U'", label: 'Righty', isSingle: false, isTrigger: true, stepCost: 1.08, htm: 4, ruOnly: true, firstFace: 'R', lastFace: 'U' },
     { id: 'inv_righty', moves: "U R U' R'", label: 'Inv Righty', isSingle: false, isTrigger: true, stepCost: 1.08, htm: 4, ruOnly: true, firstFace: 'U', lastFace: 'R' },
 
-    // Front-slot & Sledge/Hedge triggers (counted as 1 step)
-    { id: 'fpupf', moves: "F' U' F", label: "F' U' F", isSingle: false, isTrigger: true, stepCost: 1.07, htm: 3, ruOnly: false, firstFace: 'F', lastFace: 'F' },
-    { id: 'fpUf', moves: "F' U F", label: "F' U F", isSingle: false, isTrigger: true, stepCost: 1.07, htm: 3, ruOnly: false, firstFace: 'F', lastFace: 'F' },
-    { id: 'fpU2f', moves: "F' U2 F", label: "F' U2 F", isSingle: false, isTrigger: true, stepCost: 1.08, htm: 3, ruOnly: false, firstFace: 'F', lastFace: 'F' },
-    { id: 'sledge', moves: "R' F R F'", label: 'Sledge', isSingle: false, isTrigger: true, stepCost: 1.09, htm: 4, ruOnly: false, firstFace: 'R', lastFace: 'F' },
-    { id: 'hedge', moves: "F R' F' R", label: 'Hedge', isSingle: false, isTrigger: true, stepCost: 1.09, htm: 4, ruOnly: false, firstFace: 'F', lastFace: 'R' }
+    // Front-slot & Sledge/Hedge/Alg-F triggers (counted as 1 step)
+    { id: 'fpupf', moves: "F' U' F", label: "F' U' F", isSingle: false, isTrigger: true, stepCost: 1.07, htm: 3, ruOnly: false, algFriendlyF: false, firstFace: 'F', lastFace: 'F' },
+    { id: 'fpUf', moves: "F' U F", label: "F' U F", isSingle: false, isTrigger: true, stepCost: 1.07, htm: 3, ruOnly: false, algFriendlyF: false, firstFace: 'F', lastFace: 'F' },
+    { id: 'fpU2f', moves: "F' U2 F", label: "F' U2 F", isSingle: false, isTrigger: true, stepCost: 1.08, htm: 3, ruOnly: false, algFriendlyF: false, firstFace: 'F', lastFace: 'F' },
+    { id: 'sledge', moves: "R' F R F'", label: 'Sledge', isSingle: false, isTrigger: true, stepCost: 1.09, htm: 4, ruOnly: false, algFriendlyF: true, firstFace: 'R', lastFace: 'F' },
+    { id: 'hedge', moves: "F R' F' R", label: 'Hedge', isSingle: false, isTrigger: true, stepCost: 1.09, htm: 4, ruOnly: false, algFriendlyF: true, firstFace: 'F', lastFace: 'R' },
+    { id: 'r2_sledge', moves: "R2 F R F'", label: "R2 F R F'", isSingle: false, isTrigger: true, stepCost: 1.10, htm: 4, ruOnly: false, algFriendlyF: true, firstFace: 'R', lastFace: 'F' },
+    { id: 'hedge_r2', moves: "F R' F' R2", label: "F R' F' R2", isSingle: false, isTrigger: true, stepCost: 1.10, htm: 4, ruOnly: false, algFriendlyF: true, firstFace: 'F', lastFace: 'R' }
 ];
 
 // Slots outside the DFL(5)+DBL(6) Left Bar
@@ -235,7 +237,7 @@ export async function getBarTriggerTables(ctxArg = null) {
     }
 
     const ruChunks = BAR_FINISH_CHUNKS.filter(c => c.ruOnly);
-    const sledgeChunks = BAR_FINISH_CHUNKS.filter(c => c.ruOnly || c.id === 'sledge' || c.id === 'hedge');
+    const sledgeChunks = BAR_FINISH_CHUNKS.filter(c => c.ruOnly || c.algFriendlyF);
     const allTable = buildDijkstraTable(BAR_FINISH_CHUNKS, singlePieceMaps);
     const sledgeTable = buildDijkstraTable(sledgeChunks, singlePieceMaps);
     const ruTable = buildDijkstraTable(ruChunks, singlePieceMaps);
