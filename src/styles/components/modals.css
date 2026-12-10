@@ -364,6 +364,67 @@
     gap: 6px;
   }
 
+  .solve-modal-better-layer-layout {
+    display: grid;
+    grid-template-columns: 230px minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
+  }
+
+  @media (max-width: 680px) {
+    .solve-modal-better-layer-layout {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .solve-modal-better-3d-col {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .solve-modal-better-3d-wrap {
+    width: 100%;
+    height: 210px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: radial-gradient(circle at 50% 45%, rgba(59, 130, 246, 0.08), transparent 70%), var(--surface-2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    touch-action: none;
+  }
+
+  .solve-modal-better-3d-wrap scramble-display {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  .solve-modal-better-3d-foot {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+  }
+
+  .solve-modal-better-3d-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .solve-modal-better-3d-caption {
+    font-size: 0.74rem;
+    color: var(--muted);
+    text-align: center;
+  }
+
   .solve-modal-better-layer-list {
     display: flex;
     flex-direction: column;
@@ -371,9 +432,17 @@
     max-height: 260px;
     overflow-y: auto;
     overscroll-behavior: contain;
+    min-width: 0;
   }
 
   .solve-better-layer-row {
     padding: 7px 9px;
+    cursor: pointer;
+    transition: border-color 0.14s ease, background 0.14s ease;
+  }
+
+  .solve-better-layer-row.is-previewing {
+    border-color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 8%, var(--surface-2));
   }
 }

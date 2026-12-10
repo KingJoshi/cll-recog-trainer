@@ -9,6 +9,9 @@ import { recordTombstone } from '../../services/syncStorage.js';
 import { showToast } from '../../ui/toastService.js';
 import { copyTextWithButtonFeedback } from '../../services/clipboard.js';
 import { findLayerSolutions } from '../../layerSolver.js';
+import { loadScrambleDisplay } from '../../cube/scrambleDisplayLoader.js';
+import { applyColorsTo3DCube } from '../../caseVisualizer.js';
+import { parseScrambleInput, cleanAlg } from '../../algParser.js';
 import { ICON_POPUP_SIM } from '../../ui/transportIcons.js';
 import { renderCfopStepTable } from '../solve/cfopBreakdownRenderer.js';
 
@@ -48,6 +51,11 @@ export function createSolveDetailModal({
   const betterLayerScopeAllBtn = typeof document !== "undefined" ? document.getElementById("solveModalBetterScopeAllBtn") : null;
   const toggleHideBadBtn = typeof document !== "undefined" ? document.getElementById("solveModalToggleHideBadBtn") : null;
   const betterLayerSummary = typeof document !== "undefined" ? document.getElementById("solveModalBetterLayerSummary") : null;
+  const betterCubeWrap = typeof document !== "undefined" ? document.getElementById("solveModalBetter3dWrap") : null;
+  const betterPlayBtn = typeof document !== "undefined" ? document.getElementById("solveModalBetterPlayBtn") : null;
+  const betterScrambleBtn = typeof document !== "undefined" ? document.getElementById("solveModalBetterScrambleBtn") : null;
+  const betterResetCamBtn = typeof document !== "undefined" ? document.getElementById("solveModalBetterResetCamBtn") : null;
+  const better3dCaption = typeof document !== "undefined" ? document.getElementById("solveModalBetter3dCaption") : null;
   const betterLayerList = typeof document !== "undefined" ? document.getElementById("solveModalBetterLayerList") : null;
   const movesField = typeof document !== "undefined" ? document.getElementById("solveModalMovesField") : null;
   const movesCountEl = typeof document !== "undefined" ? document.getElementById("solveModalMovesCount") : null;
@@ -73,6 +81,199 @@ export function createSolveDetailModal({
   let betterLayerScope = "configured"; // "configured" | "all"
   let betterLayerShowAll = false;
   let currentBetterSolutions = [];
+
+  let betterCubeEl = null;
+  let betterCubeMountGen = 0;
+  let betterCubeLoadGen = 0;
+  let betterCubeIndexer = null;
+  let activeBetterSolIdx = -1;
+  let betterSetupMoveCount = 0;
+  let betterCombinedMoveCount = 0;
+  let betterIsPlaying = false;
+  let betterAtEnd = false;
+
+  function buildBetterSolString(sol) {
+    if (!sol) return "";
+    const insp = sol.inspection || sol.insp;
+    const prefix = insp && insp !== "none" ? `${insp} ` : "";
+    return `${prefix}${sol.moves || ""}`.trim();
+  }
+
+  function parseAlgMoves(str) {
+    const raw = String(str || "").trim();
+    if (!raw) return [];
+    const parsed = parseScrambleInput(raw);
+    return parsed.ok ? parsed.moves : cleanAlg(raw).split(/\s+/).filter(Boolean);
+  }
+
+  function syncBetter3dControls(sol = null) {
+    const activeSol = sol || (activeBetterSolIdx >= 0 ? currentBetterSolutions[activeBetterSolIdx] : null);
+    const hasOption = Boolean(activeSol && activeBetterSolIdx >= 0);
+    if (betterPlayBtn) {
+      betterPlayBtn.hidden = !hasOption;
+      betterPlayBtn.textContent = betterIsPlaying ? "⏸ Pause" : "▶ Play";
+    }
+    if (betterScrambleBtn) {
+      betterScrambleBtn.hidden = !hasOption;
+    }
+    if (better3dCaption) {
+      better3dCaption.textContent = hasOption
+        ? `${capitalizeFace(activeSol.face)} (${activeSol.moveCount}m) · Drag to rotate`
+        : "Scrambled state · Drag cube to rotate";
+    }
+  }
+
+  function syncPreviewRowHighlight() {
+    if (!betterLayerList) return;
+    betterLayerList.querySelectorAll(".solve-better-layer-row").forEach((row) => {
+      const idx = Number(row.dataset.betterIdx);
+      row.classList.toggle("is-previewing", Number.isFinite(idx) && idx === activeBetterSolIdx);
+    });
+  }
+
+  function attachBetterPlayerListeners(el) {
+    if (!el?.player?.experimentalModel) return;
+    try {
+      el.player.experimentalModel.indexer.addFreshListener((idx) => {
+        if (betterCubeEl === el) betterCubeIndexer = idx;
+      });
+      el.player.experimentalModel.detailedTimelineInfo.addFreshListener((info) => {
+        if (betterCubeEl !== el || !modal || modal.hidden) return;
+        betterAtEnd = Boolean(info.atEnd);
+      });
+      el.player.experimentalModel.coarseTimelineInfo.addFreshListener((info) => {
+        if (betterCubeEl !== el || !modal || modal.hidden) return;
+        betterIsPlaying = Boolean(info.playing);
+        syncBetter3dControls();
+      });
+    } catch {}
+  }
+
+  async function seekBetterCubeToSetup(lGen = betterCubeLoadGen) {
+    if (!betterCubeEl?.player) return;
+    try {
+      const idx = betterCubeIndexer || (await betterCubeEl.player.experimentalModel.indexer.get());
+      if (lGen !== betterCubeLoadGen || !modal || modal.hidden || !betterCubeEl?.player) return;
+      betterCubeIndexer = idx;
+      betterCubeEl.player.pause?.();
+      betterIsPlaying = false;
+      if (betterSetupMoveCount <= 0) {
+        betterCubeEl.player.controller?.jumpToStart?.({ flash: false });
+        betterAtEnd = betterCombinedMoveCount === 0;
+      } else if (betterSetupMoveCount >= betterCombinedMoveCount) {
+        betterCubeEl.player.controller?.jumpToEnd?.({ flash: false });
+        betterAtEnd = true;
+      } else {
+        const targetIdx = betterSetupMoveCount - 1;
+        const endTs = idx.indexToMoveStartTimestamp(targetIdx) + idx.moveDuration(targetIdx);
+        betterCubeEl.player.experimentalModel.timestampRequest.set(endTs);
+        betterAtEnd = false;
+      }
+      syncBetter3dControls();
+    } catch {}
+  }
+
+  async function mountBetter3dCube(scrambleStr, { solution = null, solIdx = -1, autoPlay = false } = {}) {
+    if (!betterCubeWrap || !activeSolve) return;
+    const targetSolve = activeSolve;
+    const mGen = ++betterCubeMountGen;
+    const lGen = ++betterCubeLoadGen;
+
+    const setupMoves = parseAlgMoves(scrambleStr);
+    const solMoves = parseAlgMoves(buildBetterSolString(solution));
+    const combinedMoves = [...setupMoves, ...solMoves];
+
+    activeBetterSolIdx = solution && solIdx >= 0 ? solIdx : -1;
+    betterSetupMoveCount = setupMoves.length;
+    betterCombinedMoveCount = combinedMoves.length;
+    betterIsPlaying = false;
+    betterAtEnd = solMoves.length === 0;
+    syncBetter3dControls(solution);
+    syncPreviewRowHighlight();
+
+    const tempoScale = appStore?.state?.simSpeed ?? 1;
+    const hintFacelets = appStore?.state?.showReflection ? "floating" : "none";
+    const combinedStr = combinedMoves.join(" ");
+
+    if (!betterCubeEl) {
+      betterCubeWrap.innerHTML = `<div class="quick-sim-loading">Loading 3D cube...</div>`;
+      try {
+        const SD = await loadScrambleDisplay();
+        if (!SD || mGen !== betterCubeMountGen || !modal || modal.hidden || activeSolve !== targetSolve) return;
+        const el = new SD();
+        el.event = "222";
+        el.visualization = "3D";
+        el.scramble = combinedStr;
+        if (el.player) {
+          el.player.hintFacelets = hintFacelets;
+          el.player.tempoScale = tempoScale;
+        }
+        betterCubeWrap.innerHTML = "";
+        betterCubeWrap.appendChild(el);
+        betterCubeEl = el;
+        betterCubeIndexer = null;
+        applyColorsTo3DCube(el);
+        attachBetterPlayerListeners(el);
+      } catch (err) {
+        console.warn("Solve detail 3D preview failed to mount:", err);
+        return;
+      }
+    } else {
+      try {
+        betterCubeEl.player?.pause?.();
+        if (betterCubeEl.player) {
+          betterCubeEl.player.hintFacelets = hintFacelets;
+          betterCubeEl.player.tempoScale = tempoScale;
+        }
+        betterCubeEl.scramble = combinedStr;
+        applyColorsTo3DCube(betterCubeEl);
+        betterCubeIndexer = null;
+      } catch {}
+    }
+
+    await seekBetterCubeToSetup(lGen);
+    if (autoPlay && solMoves.length > 0 && lGen === betterCubeLoadGen && !modal.hidden && activeSolve === targetSolve) {
+      setTimeout(() => {
+        if (lGen !== betterCubeLoadGen || !modal || modal.hidden || activeSolve !== targetSolve) return;
+        try { betterCubeEl?.player?.play?.(); } catch {}
+      }, 60);
+    }
+  }
+
+  async function resetBetter3dCamera() {
+    if (!betterCubeEl?.player) return;
+    try {
+      const p = await betterCubeEl.player.experimentalCurrentThreeJSPuzzleObject?.();
+      if (p) {
+        p.quaternion.set(0, 0, 0, 1);
+        p.rotation.set(0, 0, 0);
+        p.scheduleRenderCallback?.();
+      }
+    } catch {}
+    try {
+      betterCubeEl.player.cameraLatitude = 35;
+      betterCubeEl.player.cameraLongitude = 30;
+      betterCubeEl.player.cameraDistance = 6;
+    } catch {}
+    try {
+      betterCubeEl.player.experimentalModel?.twistySceneModel?.orbitCoordinatesRequest?.set?.("auto");
+    } catch {}
+  }
+
+  function teardownBetter3dCube() {
+    betterCubeMountGen++;
+    betterCubeLoadGen++;
+    try { betterCubeEl?.player?.pause?.(); } catch {}
+    if (betterCubeWrap) betterCubeWrap.innerHTML = "";
+    betterCubeEl = null;
+    betterCubeIndexer = null;
+    activeBetterSolIdx = -1;
+    betterSetupMoveCount = 0;
+    betterCombinedMoveCount = 0;
+    betterIsPlaying = false;
+    betterAtEnd = false;
+    syncBetter3dControls(null);
+  }
 
   function syncBetterScopeButtons() {
     const isAll = betterLayerScope === "all";
@@ -133,8 +334,9 @@ export function createSolveDetailModal({
       const movesText = sol.moves || "(already solved)";
       const savedMoves = (userMoves != null && sol.moveCount < userMoves) ? (userMoves - sol.moveCount) : 0;
       const isFav = Array.isArray(layerTargetFaces) && layerTargetFaces.map(f => String(f).toLowerCase()).includes(faceName.toLowerCase());
+      const isPreviewing = idx === activeBetterSolIdx;
       return `
-        <div class="layer-sol-row solve-better-layer-row">
+        <div class="layer-sol-row solve-better-layer-row${isPreviewing ? " is-previewing" : ""}" data-better-idx="${idx}">
           <div class="layer-sol-info">
             <div class="layer-sol-badges">
               <span class="face-badge face-badge-${escapeHtml(faceName)}">${escapeHtml(capitalizeFace(faceName))}${isFav ? " ★" : ""}</span>
@@ -147,7 +349,8 @@ export function createSolveDetailModal({
             <div class="layer-sol-moves">${escapeHtml(movesText)}</div>
           </div>
           <div class="layer-sol-actions">
-            ${typeof onQuickSimSolutions === "function" ? `<button type="button" class="btn btn-xs btn-secondary solve-better-sim-btn" data-better-idx="${idx}" title="Preview this option in 3D popup">${ICON_POPUP_SIM}<span>Sim</span></button>` : ""}
+            <button type="button" class="btn btn-xs btn-secondary solve-better-preview-btn" data-better-idx="${idx}" title="Preview this option on the 3D cube">▶ 3D</button>
+            ${typeof onQuickSimSolutions === "function" ? `<button type="button" class="btn btn-xs btn-subtle solve-better-sim-btn" data-better-idx="${idx}" title="Open full simulator popup">${ICON_POPUP_SIM}<span>Sim</span></button>` : ""}
             <button type="button" class="btn btn-xs btn-subtle solve-better-copy-btn" data-better-idx="${idx}" title="Copy optimal option">Copy</button>
           </div>
         </div>
@@ -166,6 +369,7 @@ export function createSolveDetailModal({
     if (!betterLayerField) return;
     if (!solve || solve.puzzle !== "222" || !solve.scramble || !solve.scramble.trim()) {
       betterLayerField.hidden = true;
+      teardownBetter3dCube();
       if (betterLayerList) betterLayerList.innerHTML = "";
       if (betterLayerSummary) betterLayerSummary.textContent = "";
       return;
@@ -183,6 +387,7 @@ export function createSolveDetailModal({
     syncBetterScopeButtons();
     syncHideBadButton(solve);
     betterLayerField.hidden = false;
+    void mountBetter3dCube(solve.scramble, { solution: null, solIdx: -1, autoPlay: false });
 
     const configuredRaw = Array.isArray(appStore?.state?.layerTargetFaces) && appStore.state.layerTargetFaces.length > 0
       ? appStore.state.layerTargetFaces.map(f => String(f || "").toLowerCase()).filter(f => ALL_222_FACES.includes(f))
@@ -282,6 +487,7 @@ export function createSolveDetailModal({
     activeSolveNum = solveNum;
     activeTwoByTwoAnalysis = null;
     betterLayerShowAll = false;
+    activeBetterSolIdx = -1;
     const sess = appStore.getActiveSession();
 
     if (titleEl) titleEl.textContent = `Solve #${solveNum} (${sess.name})`;
@@ -464,11 +670,10 @@ export function createSolveDetailModal({
         : null;
     }
 
-    void renderBetterLayerOptions(solve, activeTwoByTwoAnalysis);
-
     modalManager.open(modal, {
       onClose: () => {
         saveActiveNote();
+        teardownBetter3dCube();
         activeSolve = null;
         activeSolveNum = null;
         activeTwoByTwoAnalysis = null;
@@ -476,6 +681,7 @@ export function createSolveDetailModal({
         currentBetterSolutions = [];
       }
     });
+    void renderBetterLayerOptions(solve, activeTwoByTwoAnalysis);
     if (focusBetterLayer && betterLayerField && !betterLayerField.hidden && typeof betterLayerField.scrollIntoView === "function") {
       try {
         betterLayerField.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -573,7 +779,36 @@ export function createSolveDetailModal({
         sol.caseId ? `Leaves: ${sol.caseId}` : ""
       ].filter(Boolean).join("\n");
       void copyTextWithButtonFeedback(text, copyBtnEl, "Copy");
+      return;
     }
+
+    const rowOrPreviewEl = e.target?.closest?.(".solve-better-preview-btn, .solve-better-layer-row");
+    if (rowOrPreviewEl && activeSolve) {
+      const idx = Number(rowOrPreviewEl.dataset.betterIdx);
+      const sol = currentBetterSolutions[idx];
+      if (!sol) return;
+      void mountBetter3dCube(activeSolve.scramble, { solution: sol, solIdx: idx, autoPlay: true });
+    }
+  });
+
+  betterPlayBtn?.addEventListener("click", () => {
+    if (!betterCubeEl?.player?.controller || activeBetterSolIdx < 0) return;
+    if (betterAtEnd && betterCombinedMoveCount > betterSetupMoveCount) {
+      void seekBetterCubeToSetup().then(() => {
+        setTimeout(() => { try { betterCubeEl?.player?.play?.(); } catch {} }, 40);
+      });
+      return;
+    }
+    try { betterCubeEl.player.controller.togglePlay(); } catch {}
+  });
+
+  betterScrambleBtn?.addEventListener("click", () => {
+    if (!betterCubeEl?.player) return;
+    void seekBetterCubeToSetup();
+  });
+
+  betterResetCamBtn?.addEventListener("click", () => {
+    void resetBetter3dCamera();
   });
 
   function close() {

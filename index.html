@@ -693,7 +693,20 @@
           </div>
         </div>
         <p id="solveModalBetterLayerSummary" class="hint" style="margin: 0; font-size: 0.8rem;"></p>
-        <div id="solveModalBetterLayerList" class="solve-modal-better-layer-list"></div>
+        <div class="solve-modal-better-layer-layout">
+          <div class="solve-modal-better-3d-col">
+            <div id="solveModalBetter3dWrap" class="solve-modal-better-3d-wrap" aria-label="Interactive 3D cube preview — drag to rotate"></div>
+            <div class="solve-modal-better-3d-foot">
+              <div class="solve-modal-better-3d-actions">
+                <button type="button" id="solveModalBetterPlayBtn" class="btn btn-xs btn-primary" hidden title="Play or pause the selected option on the 3D cube">▶ Play</button>
+                <button type="button" id="solveModalBetterScrambleBtn" class="btn btn-xs btn-subtle" hidden title="Jump back to scrambled state">Scramble</button>
+                <button type="button" id="solveModalBetterResetCamBtn" class="btn btn-xs btn-subtle" title="Reset 3D camera orientation">↺ Reset Angle</button>
+              </div>
+              <span id="solveModalBetter3dCaption" class="solve-modal-better-3d-caption">Scrambled state · Drag cube to rotate</span>
+            </div>
+          </div>
+          <div id="solveModalBetterLayerList" class="solve-modal-better-layer-list"></div>
+        </div>
       </div>
       <div class="solve-modal-field" id="solveModalMovesField" hidden>
         <span class="solve-modal-label">Tracked Moves</span>

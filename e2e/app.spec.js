@@ -378,4 +378,70 @@ test.describe("Cubing.cc production E2E verification", () => {
 
     expect(errors, `Unexpected browser errors:\n${errors.join("\n")}`).toEqual([]);
   });
+
+  test("2x2 Solve Detail Options shows an interactive 3D rotatable cube and previews layer options", async ({ page }) => {
+    const errors = trackRuntimeErrors(page);
+    await page.goto("/");
+    await expect(page.locator("#solveSurface")).toBeVisible();
+
+    // Switch to 2x2 and record a Spacebar solve so the session log has a 2x2 solve with scramble
+    await page.click('.puzzle-btn[data-puzzle="222"]');
+    await expect(page.locator('.puzzle-btn[data-puzzle="222"]')).toHaveAttribute("aria-pressed", "true");
+
+    const inspBtn = page.locator("#quickToggleInspectionBtn");
+    if ((await inspBtn.getAttribute("aria-pressed")) === "true") {
+      await inspBtn.click();
+      await expect(inspBtn).toHaveAttribute("aria-pressed", "false");
+    }
+
+    await page.keyboard.press("Space");
+    await expect(page.locator("#solveOverlay")).toBeVisible();
+    await page.waitForTimeout(160);
+    await page.keyboard.press("Space");
+
+    const statsPanel = page.locator("#statsPanel");
+    if (await statsPanel.isHidden()) {
+      await page.click("#quickToggleStatsBtn");
+      await expect(statsPanel).toBeVisible();
+    }
+
+    const row = page.locator('#stats-table-container .layer-log-row[data-index]').first();
+    await expect(row).toBeVisible();
+    await row.click();
+
+    const solveModal = page.locator("#solveDetailModal");
+    await expect(solveModal).toBeVisible();
+    await expect(page.locator("#solveModalBetterLayerField")).toBeVisible();
+
+    const cubeWrap = page.locator("#solveModalBetter3dWrap");
+    const scrambleDisplay = cubeWrap.locator("scramble-display");
+    await expect(scrambleDisplay).toHaveCount(1);
+    await expect.poll(async () => {
+      return scrambleDisplay.evaluate((el) => ({
+        viz: el.visualization,
+        width: el.getBoundingClientRect().width,
+        height: el.getBoundingClientRect().height
+      }));
+    }).toMatchObject({ viz: "3D" });
+    const cubeBox = await scrambleDisplay.boundingBox();
+    expect(cubeBox).not.toBeNull();
+    expect(cubeBox.width).toBeGreaterThan(100);
+    expect(cubeBox.height).toBeGreaterThan(100);
+
+    // Wait for optimal 1st layer options to populate, then preview the first option in 3D
+    const firstOptionRow = page.locator("#solveModalBetterLayerList .solve-better-layer-row").first();
+    await expect(firstOptionRow).toBeVisible();
+    await firstOptionRow.click();
+
+    await expect(firstOptionRow).toHaveClass(/is-previewing/);
+    await expect(page.locator("#solveModalBetterPlayBtn")).toBeVisible();
+    await expect(page.locator("#solveModalBetterScrambleBtn")).toBeVisible();
+    await page.click("#solveModalBetterResetCamBtn");
+
+    await page.click("#solveModalDismissBtn");
+    await expect(solveModal).toBeHidden();
+    await expect(cubeWrap.locator("scramble-display")).toHaveCount(0);
+
+    expect(errors, `Unexpected browser errors:\n${errors.join("\n")}`).toEqual([]);
+  });
 });

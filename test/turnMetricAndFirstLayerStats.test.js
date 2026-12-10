@@ -308,7 +308,7 @@ test('Case breakdown tables default to Median / Trim 10% without Avg/Mean column
   assert.ok(!cfopHtml.includes('>Mean<'));
 });
 
-test('Settings HTML exposes Turn Metric (HTM/QTM) and Double-Turn Merge Delay controls', () => {
+test('Settings & Solve Detail HTML expose Turn Metric, Hide-Bad, and interactive 3D Better Layer preview controls', () => {
   const html = fs.readFileSync(path.join(process.cwd(), 'index.html'), 'utf8');
   assert.ok(html.includes('data-turn-metric="htm"'));
   assert.ok(html.includes('data-turn-metric="qtm"'));
@@ -316,6 +316,15 @@ test('Settings HTML exposes Turn Metric (HTM/QTM) and Double-Turn Merge Delay co
   assert.ok(html.includes('data-double-turn-delay="250"'));
   assert.ok(html.includes('id="solveModalBetterLayerField"'));
   assert.ok(html.includes('id="solveModalToggleHideBadBtn"'));
+  assert.ok(html.includes('id="solveModalBetter3dWrap"'));
+  assert.ok(html.includes('id="solveModalBetterPlayBtn"'));
+  assert.ok(html.includes('id="solveModalBetterScrambleBtn"'));
+  assert.ok(html.includes('id="solveModalBetterResetCamBtn"'));
+
+  const modalSrc = fs.readFileSync(path.join(process.cwd(), 'src/features/modals/solveDetailModal.js'), 'utf8');
+  assert.ok(modalSrc.includes('loadScrambleDisplay'));
+  assert.ok(modalSrc.includes('el.visualization = "3D"'));
+  assert.ok(modalSrc.includes('teardownBetter3dCube'));
 });
 
 test('collectBadFirstLayerSolves ranks, limits (10/25/50/100/All), hides reviewed solves, and syncs hideBadFirstLayer', async () => {
