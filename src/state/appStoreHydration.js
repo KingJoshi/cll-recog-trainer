@@ -13,6 +13,7 @@ import { sanitizeShortcutOverrides } from '../services/keyboardShortcuts.js';
 import { ALL_BOTTOM_FACES, sanitizeTrainingBottomFaces } from '../services/scrambleService.js';
 import { sanitizeTurnMetric, sanitizeDoubleTurnDelayMs } from '../services/solveStats.js';
 import { writeStorageJSON } from './storage.js';
+import { normalizeFMoveMode } from '../layerSolver.js';
 import {
   saveSessionsToIdb,
   loadAndMigrateSessionsFromIdb,
@@ -90,6 +91,7 @@ export function buildSettingsPayload(s) {
     inspectionAudioMode: ["voice", "beep", "off"].includes(s.inspectionAudioMode) ? s.inspectionAudioMode : "voice",
     showLayerSolutionsWidget: Boolean(s.showLayerSolutionsWidget),
     layerSolutionStyle: s.layerSolutionStyle === "bar" ? "bar" : "optimal",
+    layerFMoveMode: normalizeFMoveMode(s.layerFMoveMode, "sledge-only"),
     showCrossSolutionsWidget: Boolean(s.showCrossSolutionsWidget),
     showStatsPanel: s.showStatsPanel !== false,
     statsPanelVisibility: ["always", "solve-only", "hidden"].includes(s.statsPanelVisibility) ? s.statsPanelVisibility : (s.showStatsPanel === false ? "hidden" : "always"),
@@ -165,6 +167,7 @@ export function buildUiCookiePayload(s, payload) {
     inspectionAudioMode: payload.inspectionAudioMode,
     showLayerSolutionsWidget: payload.showLayerSolutionsWidget,
     layerSolutionStyle: payload.layerSolutionStyle === "bar" ? "bar" : "optimal",
+    layerFMoveMode: normalizeFMoveMode(payload.layerFMoveMode, "sledge-only"),
     showCrossSolutionsWidget: payload.showCrossSolutionsWidget,
     showStatsPanel: payload.showStatsPanel,
     statsPanelVisibility: payload.statsPanelVisibility,
@@ -325,6 +328,7 @@ export function applyHydratedSyncPayload(store, mergedPayload) {
     s.showLayerSolutionsWidget = savedSettings.showLayerSolutionsWidget ?? s.showLayerSolutionsWidget ?? false;
     const rawStyle = savedSettings.layerSolutionStyle ?? s.layerSolutionStyle;
     s.layerSolutionStyle = rawStyle === "bar" ? "bar" : "optimal";
+    s.layerFMoveMode = normalizeFMoveMode(savedSettings.layerFMoveMode ?? s.layerFMoveMode, "sledge-only");
     s.showCrossSolutionsWidget = savedSettings.showCrossSolutionsWidget ?? s.showCrossSolutionsWidget ?? false;
     s.showStatsPanel = savedSettings.showStatsPanel ?? s.showStatsPanel ?? false;
     if (["none", "basic", "advanced"].includes(savedSettings.statsDisplayMode)) {

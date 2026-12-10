@@ -8,14 +8,14 @@ import { getSolveFingerprint } from '../../services/syncMerge.js';
 import { recordTombstone } from '../../services/syncStorage.js';
 import { showToast } from '../../ui/toastService.js';
 import { copyTextWithButtonFeedback } from '../../services/clipboard.js';
-import { findLayerSolutions, findFaceSolutions } from '../../layerSolver.js';
+import { findLayerSolutions, findFaceSolutions, normalizeFMoveMode } from '../../layerSolver.js';
 import { findBarTriggerLayerSolutions } from '../../barLayerSolver.js';
 import { loadScrambleDisplay } from '../../cube/scrambleDisplayLoader.js';
 import { applyColorsTo3DCube } from '../../caseVisualizer.js';
 import { parseScrambleInput, cleanAlg } from '../../algParser.js';
 import { ICON_POPUP_SIM } from '../../ui/transportIcons.js';
 import { renderCfopStepTable } from '../solve/cfopBreakdownRenderer.js';
-import { formatLayerSolutionBadge, renderLayerSolutionMovesHtml, formatLayerSolutionCopyText } from '../solve/layerSolutionFormat.js';
+import { formatLayerSolutionBadge, renderLayerFMoveBadge, renderLayerSolutionMovesHtml, formatLayerSolutionCopyText } from '../solve/layerSolutionFormat.js';
 
 const ALL_222_FACES = ["white", "yellow", "green", "blue", "red", "orange"];
 
@@ -52,6 +52,10 @@ export function createSolveDetailModal({
   const betterStyleGroup = typeof document !== "undefined" ? document.getElementById("solveModalBetterStyleGroup") : null;
   const betterStyleOptBtn = typeof document !== "undefined" ? document.getElementById("solveModalBetterStyleOptBtn") : null;
   const betterStyleBarBtn = typeof document !== "undefined" ? document.getElementById("solveModalBetterStyleBarBtn") : null;
+  const betterFMoveGroup = typeof document !== "undefined" ? document.getElementById("solveModalBetterFMoveGroup") : null;
+  const betterFMoveNoBtn = typeof document !== "undefined" ? document.getElementById("solveModalBetterFMoveNoBtn") : null;
+  const betterFMoveSledgeBtn = typeof document !== "undefined" ? document.getElementById("solveModalBetterFMoveSledgeBtn") : null;
+  const betterFMoveAllBtn = typeof document !== "undefined" ? document.getElementById("solveModalBetterFMoveAllBtn") : null;
   const betterLayerScopeMyBtn = typeof document !== "undefined" ? document.getElementById("solveModalBetterScopeMyBtn") : null;
   const betterLayerScopeAllBtn = typeof document !== "undefined" ? document.getElementById("solveModalBetterScopeAllBtn") : null;
   const toggleHideBadBtn = typeof document !== "undefined" ? document.getElementById("solveModalToggleHideBadBtn") : null;
@@ -283,7 +287,9 @@ export function createSolveDetailModal({
   function syncBetterStyleButtons(goalMode = "layer") {
     const isFace = goalMode === "face";
     const style = appStore?.state?.layerSolutionStyle === "bar" ? "bar" : "optimal";
+    const fMoveMode = normalizeFMoveMode(appStore?.state?.layerFMoveMode, "sledge-only");
     if (betterStyleGroup) betterStyleGroup.hidden = isFace;
+    if (betterFMoveGroup) betterFMoveGroup.hidden = isFace;
     if (betterStyleOptBtn) {
       betterStyleOptBtn.classList.toggle("active", style === "optimal");
       betterStyleOptBtn.setAttribute("aria-checked", String(style === "optimal"));
@@ -292,6 +298,16 @@ export function createSolveDetailModal({
       betterStyleBarBtn.classList.toggle("active", style === "bar");
       betterStyleBarBtn.setAttribute("aria-checked", String(style === "bar"));
     }
+    [
+      [betterFMoveNoBtn, "no-f"],
+      [betterFMoveSledgeBtn, "sledge-only"],
+      [betterFMoveAllBtn, "allow"]
+    ].forEach(([btn, mode]) => {
+      if (!btn) return;
+      const active = fMoveMode === mode;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-checked", String(active));
+    });
   }
 
   function syncBetterScopeButtons() {
@@ -365,6 +381,7 @@ export function createSolveDetailModal({
             <div class="layer-sol-badges">
               <span class="face-badge face-badge-${escapeHtml(faceName)}">${escapeHtml(capitalizeFace(faceName))}${isFav ? " ★" : ""}</span>
               <span class="badge layer-sol-moves-badge">${escapeHtml(formatLayerSolutionBadge(sol, { compact: true }))}</span>
+              ${renderLayerFMoveBadge(sol)}
               ${savedMoves > 0 ? `<span class="cfop-delta-badge cfop-delta-better">-${savedMoves}m</span>` : ""}
               <span class="layer-sol-insp-chip">Insp: <strong>${escapeHtml(inspText)}</strong></span>
               ${sol.bottomPerm ? `<span class="badge ${sol.bottomPerm === "Layer Solved" ? "badge-solved" : "badge-warning"}">${escapeHtml(sol.bottomPerm)}</span>` : ""}
@@ -409,6 +426,7 @@ export function createSolveDetailModal({
       betterLayerLabel.textContent = `Better ${phaseLabel} Options`;
     }
     const activeStyle = goalMode === "face" ? "face" : (appStore?.state?.layerSolutionStyle === "bar" ? "bar" : "optimal");
+    const fMoveMode = normalizeFMoveMode(appStore?.state?.layerFMoveMode, "sledge-only");
     syncBetterStyleButtons(goalMode);
     syncBetterScopeButtons();
     syncHideBadButton(solve);
@@ -438,8 +456,8 @@ export function createSolveDetailModal({
       const sols = goalMode === "face"
         ? await findFaceSolutions(solve.scramble, targetFaces, 4)
         : (activeStyle === "bar"
-            ? await findBarTriggerLayerSolutions(solve.scramble, targetFaces)
-            : await findLayerSolutions(solve.scramble, targetFaces, 5));
+            ? await findBarTriggerLayerSolutions(solve.scramble, targetFaces, { fMoveMode })
+            : await findLayerSolutions(solve.scramble, targetFaces, 5, { fMoveMode }));
       if (gen !== betterLayerRenderGen || activeSolve !== solve) return;
       renderBetterSolutionsList(solve, sols, {
         goalMode,
@@ -750,6 +768,23 @@ export function createSolveDetailModal({
 
   betterStyleOptBtn?.addEventListener("click", () => handleBetterStyleSwitch("optimal"));
   betterStyleBarBtn?.addEventListener("click", () => handleBetterStyleSwitch("bar"));
+
+  const handleBetterFMoveSwitch = (nextMode) => {
+    const clean = normalizeFMoveMode(nextMode, "sledge-only");
+    if (normalizeFMoveMode(appStore?.state?.layerFMoveMode, "sledge-only") === clean) return;
+    if (typeof appStore?.setLayerFMoveMode === "function") {
+      appStore.setLayerFMoveMode(clean);
+    } else if (appStore?.state) {
+      appStore.state.layerFMoveMode = clean;
+      appStore.saveSettings?.();
+    }
+    betterLayerShowAll = false;
+    if (activeSolve) void renderBetterLayerOptions(activeSolve, activeTwoByTwoAnalysis);
+  };
+
+  betterFMoveNoBtn?.addEventListener("click", () => handleBetterFMoveSwitch("no-f"));
+  betterFMoveSledgeBtn?.addEventListener("click", () => handleBetterFMoveSwitch("sledge-only"));
+  betterFMoveAllBtn?.addEventListener("click", () => handleBetterFMoveSwitch("allow"));
 
   toggleHideBadBtn?.addEventListener("click", () => {
     if (!activeSolve) return;

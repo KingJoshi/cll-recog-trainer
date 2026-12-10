@@ -473,6 +473,11 @@
             <button type="button" id="layerStyleOptBtn" class="ui-seg-btn active" data-layer-style="optimal" aria-checked="true" title="Shortest raw turn count">Optimal</button>
             <button type="button" id="layerStyleBarBtn" class="ui-seg-btn" data-layer-style="bar" aria-checked="false" title="Build D-Left Bar + solve remaining 2 corners with common triggers (R U R', Righty, Sledge, Hedge) counted as 1 step">Bar + Triggers</button>
           </div>
+          <div id="layerFMoveGroup" class="ui-seg-group layer-fmove-group" role="radiogroup" aria-label="F-move preference">
+            <button type="button" id="layerFMoveNoBtn" class="ui-seg-btn" data-fmove-mode="no-f" aria-checked="false" title="Strictly avoid all F moves (pure &lt;R, U&gt; solutions)">No F</button>
+            <button type="button" id="layerFMoveSledgeBtn" class="ui-seg-btn active" data-fmove-mode="sledge-only" aria-checked="true" title="Avoid awkward F moves like F' U F, allow Sledge (R' F R F') and Hedge (F R' F' R)">Sledge/Hedge</button>
+            <button type="button" id="layerFMoveAllBtn" class="ui-seg-btn" data-fmove-mode="allow" aria-checked="false" title="Allow all F moves and front-slot inserts">All F</button>
+          </div>
         </div>
         <div class="layer-faces-picker" role="group" aria-label="Select faces to solve">
           <div class="layer-faces-header">
@@ -693,6 +698,11 @@
             <div id="solveModalBetterStyleGroup" class="ui-seg-group" role="radiogroup" aria-label="Solution style">
               <button type="button" id="solveModalBetterStyleOptBtn" class="ui-seg-btn active" data-better-style="optimal" aria-checked="true" title="Shortest raw turn count">Optimal</button>
               <button type="button" id="solveModalBetterStyleBarBtn" class="ui-seg-btn" data-better-style="bar" aria-checked="false" title="Build Left Bar + solve remaining 2 corners with triggers (R U R', Righty, Sledge, Hedge) as 1 step">Bar + Triggers</button>
+            </div>
+            <div id="solveModalBetterFMoveGroup" class="ui-seg-group" role="radiogroup" aria-label="F-move preference">
+              <button type="button" id="solveModalBetterFMoveNoBtn" class="ui-seg-btn" data-better-fmove="no-f" aria-checked="false" title="Strictly avoid all F moves (pure &lt;R, U&gt; solutions)">No F</button>
+              <button type="button" id="solveModalBetterFMoveSledgeBtn" class="ui-seg-btn active" data-better-fmove="sledge-only" aria-checked="true" title="Avoid awkward F moves like F' U F, allow Sledge and Hedge">Sledge/Hedge</button>
+              <button type="button" id="solveModalBetterFMoveAllBtn" class="ui-seg-btn" data-better-fmove="allow" aria-checked="false" title="Allow all F moves and front-slot inserts">All F</button>
             </div>
             <div class="ui-seg-group" role="radiogroup" aria-label="Solution color scope">
               <button type="button" id="solveModalBetterScopeMyBtn" class="ui-seg-btn active" data-better-scope="configured" aria-checked="true">My Colors</button>

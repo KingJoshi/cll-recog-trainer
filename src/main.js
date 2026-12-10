@@ -653,7 +653,7 @@ appStore.subscribe((evt, detail) => {
     settingsModal?.renderToggles?.();
     solvePanelView?.renderSolvePanel?.();
     statsCtrl?.updateStatsTable?.();
-  } else if (evt === "layerSolutionStyle") {
+  } else if (evt === "layerSolutionStyle" || evt === "layerFMoveMode") {
     const scr = appStore.state.currentSolveScramble || appStore.state.scrambleMoves || appStore.state.scramble;
     if (scr && appStore.state.currentPuzzle === "222") {
       solverWidgets?.updateLayerSolutions?.(scr);

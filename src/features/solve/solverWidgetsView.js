@@ -6,7 +6,8 @@ import { escapeHtml, capitalize } from '../../services/htmlUtils.js';
 import { copyTextWithButtonFeedback } from '../../services/clipboard.js';
 import { ICON_POPUP_SIM } from '../../ui/transportIcons.js';
 import { showToast } from '../../ui/toastService.js';
-import { formatLayerSolutionBadge, renderLayerSolutionMovesHtml, formatLayerSolutionCopyText } from './layerSolutionFormat.js';
+import { normalizeFMoveMode } from '../../layerSolver.js';
+import { formatLayerSolutionBadge, renderLayerFMoveBadge, renderLayerSolutionMovesHtml, formatLayerSolutionCopyText } from './layerSolutionFormat.js';
 
 export const ALL_SOLVER_FACES = ["white", "yellow", "green", "blue", "red", "orange"];
 
@@ -30,6 +31,10 @@ export function createSolverWidgetsView({
   const layerStyleGroup = typeof document !== "undefined" ? document.getElementById("layerStyleGroup") : null;
   const layerStyleOptBtn = typeof document !== "undefined" ? document.getElementById("layerStyleOptBtn") : null;
   const layerStyleBarBtn = typeof document !== "undefined" ? document.getElementById("layerStyleBarBtn") : null;
+  const layerFMoveGroup = typeof document !== "undefined" ? document.getElementById("layerFMoveGroup") : null;
+  const layerFMoveNoBtn = typeof document !== "undefined" ? document.getElementById("layerFMoveNoBtn") : null;
+  const layerFMoveSledgeBtn = typeof document !== "undefined" ? document.getElementById("layerFMoveSledgeBtn") : null;
+  const layerFMoveAllBtn = typeof document !== "undefined" ? document.getElementById("layerFMoveAllBtn") : null;
   const hideLayerSolutionsBtn = typeof document !== "undefined" ? document.getElementById("hideLayerSolutionsBtn") : null;
 
   const crossWidget = typeof document !== "undefined" ? document.getElementById("crossSolutionsWidget") : null;
@@ -107,7 +112,9 @@ export function createSolverWidgetsView({
   function syncLayerStyleUi() {
     const isFace = layerSolutionMode === "face";
     const style = appStore.state.layerSolutionStyle === "bar" ? "bar" : "optimal";
+    const fMoveMode = normalizeFMoveMode(appStore.state.layerFMoveMode, "sledge-only");
     if (layerStyleGroup) layerStyleGroup.hidden = isFace;
+    if (layerFMoveGroup) layerFMoveGroup.hidden = isFace;
     if (layerStyleOptBtn) {
       layerStyleOptBtn.classList.toggle("active", style === "optimal");
       layerStyleOptBtn.setAttribute("aria-checked", String(style === "optimal"));
@@ -116,6 +123,16 @@ export function createSolverWidgetsView({
       layerStyleBarBtn.classList.toggle("active", style === "bar");
       layerStyleBarBtn.setAttribute("aria-checked", String(style === "bar"));
     }
+    [
+      [layerFMoveNoBtn, "no-f"],
+      [layerFMoveSledgeBtn, "sledge-only"],
+      [layerFMoveAllBtn, "allow"]
+    ].forEach(([btn, mode]) => {
+      if (!btn) return;
+      const active = fMoveMode === mode;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-checked", String(active));
+    });
   }
 
   function setLayerSolutionStyle(nextStyle) {
@@ -124,6 +141,23 @@ export function createSolverWidgetsView({
       appStore.setLayerSolutionStyle(clean);
     } else {
       appStore.state.layerSolutionStyle = clean;
+      appStore.saveSettings?.();
+    }
+    syncLayerStyleUi();
+    if (layerSolutionMode === "layer") {
+      const scr = isSimulateViewMode(appStore.state)
+        ? (freeMovesCtrl?.getSequence?.() || currentLayerScramble)
+        : (appStore.state.currentSolveScramble || currentLayerScramble);
+      updateLayerSolutions(scr);
+    }
+  }
+
+  function setLayerFMoveMode(nextMode) {
+    const clean = normalizeFMoveMode(nextMode, "sledge-only");
+    if (typeof appStore.setLayerFMoveMode === "function") {
+      appStore.setLayerFMoveMode(clean);
+    } else {
+      appStore.state.layerFMoveMode = clean;
       appStore.saveSettings?.();
     }
     syncLayerStyleUi();
@@ -189,6 +223,7 @@ export function createSolverWidgetsView({
             <div class="layer-sol-badges">
               <span class="face-badge face-badge-${faceName}">${capitalize(faceName)}</span>
               <span class="badge layer-sol-moves-badge">${escapeHtml(formatLayerSolutionBadge(sol))}</span>
+              ${renderLayerFMoveBadge(sol)}
               <span class="layer-sol-insp-chip" ${inspTooltip ? `title="${escapeHtml(inspTooltip)}"` : ""}>Inspection: <strong>${escapeHtml(inspText)}</strong></span>
               ${sol.bottomPerm ? `<span class="badge ${sol.bottomPerm === "Layer Solved" ? "badge-solved" : "badge-warning"}">${escapeHtml(sol.bottomPerm)}</span>` : ""}
               <span class="badge ${caseBadgeClass}" ${caseTitle ? `title="${escapeHtml(caseTitle)}"` : ""}>${escapeHtml(caseLabel)}</span>
@@ -285,7 +320,8 @@ export function createSolverWidgetsView({
     }
     const faces = appStore.state.layerTargetFaces;
     const activeStyle = layerSolutionMode === "face" ? "face" : (appStore.state.layerSolutionStyle === "bar" ? "bar" : "optimal");
-    const facesKey = `${layerSolutionMode}:${activeStyle}:${[...faces].sort().join(",")}`;
+    const fMoveMode = normalizeFMoveMode(appStore.state.layerFMoveMode, "sledge-only");
+    const facesKey = `${layerSolutionMode}:${activeStyle}:${fMoveMode}:${[...faces].sort().join(",")}`;
     currentLayerScramble = scrambleStr;
     currentLayerFacesKey = facesKey;
     if (layerBadge) layerBadge.textContent = "searching...";
@@ -303,8 +339,8 @@ export function createSolverWidgetsView({
         const sols = layerSolutionMode === "face"
           ? await findFaceSolutionsAsync(scrambleStr, faces, 4)
           : (activeStyle === "bar"
-              ? await findBarTriggerLayerSolutionsAsync(scrambleStr, faces)
-              : await findLayerSolutionsAsync(scrambleStr, faces, 5));
+              ? await findBarTriggerLayerSolutionsAsync(scrambleStr, faces, { fMoveMode })
+              : await findLayerSolutionsAsync(scrambleStr, faces, 5, { fMoveMode }));
         if (currentLayerScramble !== scrambleStr || currentLayerFacesKey !== facesKey) return;
         renderLayerSolutions(sols, false);
       } catch (err) {
@@ -507,6 +543,9 @@ export function createSolverWidgetsView({
   if (layerModeFaceBtn) layerModeFaceBtn.addEventListener("click", () => setLayerSolutionMode("face"));
   layerStyleOptBtn?.addEventListener("click", () => setLayerSolutionStyle("optimal"));
   layerStyleBarBtn?.addEventListener("click", () => setLayerSolutionStyle("bar"));
+  layerFMoveNoBtn?.addEventListener("click", () => setLayerFMoveMode("no-f"));
+  layerFMoveSledgeBtn?.addEventListener("click", () => setLayerFMoveMode("sledge-only"));
+  layerFMoveAllBtn?.addEventListener("click", () => setLayerFMoveMode("allow"));
   syncLayerStyleUi();
   if (layerFacesChips) {
     layerFacesChips.addEventListener("click", (e) => {

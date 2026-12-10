@@ -18,6 +18,14 @@ export function formatLayerSolutionBadge(sol, { compact = false } = {}) {
 }
 
 /**
+ * Render a compact `<R, U>` / `No F` pill when a non-empty 1st-layer solution uses zero F moves.
+ */
+export function renderLayerFMoveBadge(sol) {
+  if (!sol || !sol.moveCount || sol.fMoveCount !== 0) return "";
+  return `<span class="badge layer-sol-ru-badge" title="Pure &lt;R, U&gt; (no F moves)">No F</span>`;
+}
+
+/**
  * Render the solution move sequence — highlighting Bar setup and speedcubing triggers
  * (`R U R'`, `Righty`, `Sledge`, `Hedge`, etc.) as visual chunks in Bar+Trigger mode.
  */
@@ -26,9 +34,21 @@ export function renderLayerSolutionMovesHtml(sol) {
     return `<div class="layer-sol-moves">${escapeHtml(sol?.moves || "(already solved)")}</div>`;
   }
 
-  const barBadge = sol.barMoveCount === 0
-    ? `<span class="layer-chunk-bar is-ready" title="Left bar (DFL + DBL) is already solved">Bar: Ready</span>`
-    : `<span class="layer-chunk-bar" title="Build DFL + DBL left bar in ${sol.barMoveCount} move${sol.barMoveCount === 1 ? "" : "s"}">Bar: ${escapeHtml(sol.barMoves)}</span>`;
+  let barBadge;
+  if (sol.barMoveCount === 0 && !sol.barRotation) {
+    barBadge = `<span class="layer-chunk-bar is-ready" title="Left bar (DFL + DBL) is already solved">Bar: Ready</span>`;
+  } else {
+    const turnStr = sol.barTurnMoves !== undefined ? sol.barTurnMoves : sol.barMoves;
+    const turnHtml = turnStr
+      ? `<span class="layer-chunk-bar" title="Build bar in ${sol.barMoveCount} move${sol.barMoveCount === 1 ? "" : "s"}">Bar: ${escapeHtml(turnStr)}</span>`
+      : "";
+    const rotHtml = sol.barRotation
+      ? `<span class="layer-chunk-rot" title="Cube rotation to place bar on Left">${escapeHtml(sol.barRotation)}</span>`
+      : "";
+    barBadge = turnHtml && rotHtml
+      ? `${turnHtml}<span class="layer-chunk-sep" aria-hidden="true">·</span>${rotHtml}`
+      : (turnHtml || rotHtml);
+  }
 
   const chunks = Array.isArray(sol.finishChunks) ? sol.finishChunks : [];
   const chunkHtml = chunks.map((ch) => {

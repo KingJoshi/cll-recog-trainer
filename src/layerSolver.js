@@ -40,6 +40,53 @@ const UNROTATE = {
 
 export const FACE_ORDER = { white: 0, yellow: 1, green: 2, blue: 3, red: 4, orange: 5 };
 
+export const VALID_FMOVE_MODES = ['no-f', 'sledge-only', 'allow'];
+
+/**
+ * Normalize an F-move preference string (`'no-f' | 'sledge-only' | 'allow'`).
+ */
+export function normalizeFMoveMode(val, fallback = 'allow') {
+    const clean = typeof val === 'string' ? val.trim().toLowerCase() : '';
+    return VALID_FMOVE_MODES.includes(clean) ? clean : fallback;
+}
+
+/**
+ * Count total F moves (`fMoveCount`) and standalone / awkward F moves outside
+ * Sledge (`R' F R F'`) or Hedge (`F R' F' R`) windows (`nonSledgeFCount`).
+ */
+export function countFMoveStats(moves) {
+    const tokens = Array.isArray(moves)
+        ? moves.filter(Boolean)
+        : String(moves || '').trim().split(/\s+/).filter(Boolean);
+    if (tokens.length === 0) return { fMoveCount: 0, nonSledgeFCount: 0 };
+
+    const sledgeCovered = new Uint8Array(tokens.length);
+    for (let i = 0; i <= tokens.length - 4; i++) {
+        const a = tokens[i];
+        const b = tokens[i + 1];
+        const c = tokens[i + 2];
+        const d = tokens[i + 3];
+        const isSledge = a === "R'" && b === 'F' && c === 'R' && d === "F'";
+        const isHedge = a === 'F' && b === "R'" && c === "F'" && d === 'R';
+        if (isSledge || isHedge) {
+            sledgeCovered[i] = 1;
+            sledgeCovered[i + 1] = 1;
+            sledgeCovered[i + 2] = 1;
+            sledgeCovered[i + 3] = 1;
+        }
+    }
+
+    let fMoveCount = 0;
+    let nonSledgeFCount = 0;
+    for (let i = 0; i < tokens.length; i++) {
+        if (tokens[i][0] === 'F') {
+            fMoveCount++;
+            if (!sledgeCovered[i]) nonSledgeFCount++;
+        }
+    }
+    return { fMoveCount, nonSledgeFCount };
+}
+
 export async function getSolverContext() {
     if (!solverContextPromise) {
         solverContextPromise = (async () => {
@@ -330,15 +377,19 @@ export async function findFaceSolutions(scramble, targetFaces = ['white'], maxDe
  * @param {string} scramble - The 2x2 scramble string
  * @param {Array<string>} targetFaces - Array of faces to solve (e.g. ['white'], ['white', 'yellow'], etc.)
  * @param {number} maxDepth - Max search depth (default 5, auto falls back to 6 if needed)
- * @returns {Promise<Array<{face: string, inspection: string, moves: string, moveCount: number, caseId: string, fixedCount: number, orientedDCount: number}>>}
+ * @param {{ fMoveMode?: 'no-f' | 'sledge-only' | 'allow' }} [options]
+ * @returns {Promise<Array<{face: string, inspection: string, moves: string, moveCount: number, caseId: string, fixedCount: number, orientedDCount: number, fMoveCount: number, nonSledgeFCount: number}>>}
  */
-export async function findLayerSolutions(scramble, targetFaces = ['white'], maxDepth = 5) {
-    return search2x2BottomSolutions(scramble, targetFaces, maxDepth, 'layer');
+export async function findLayerSolutions(scramble, targetFaces = ['white'], maxDepth = 5, options = {}) {
+    return search2x2BottomSolutions(scramble, targetFaces, maxDepth, 'layer', options);
 }
 
-async function search2x2BottomSolutions(scramble, targetFaces = ['white'], maxDepth = 5, goalMode = 'layer') {
+const RU_MOVES = ['R', 'R2', "R'", 'U', 'U2', "U'"];
+
+async function search2x2BottomSolutions(scramble, targetFaces = ['white'], maxDepth = 5, goalMode = 'layer', options = {}) {
     if (!scramble || !scramble.trim()) return [];
 
+    const fMoveMode = normalizeFMoveMode(options?.fMoveMode, 'allow');
     const allowedFaces = new Set((targetFaces && targetFaces.length > 0 ? targetFaces : ['white']).map(f => f.toLowerCase()));
 
     const ctx = await getSolverContext();
@@ -355,9 +406,16 @@ async function search2x2BottomSolutions(scramble, targetFaces = ['white'], maxDe
         scrambleCounts[f] = countFaceOnD(scrambled, f);
     }
 
+    const computeErgonomicCost = (count, fStats) => {
+        if (fMoveMode === 'no-f') return count + fStats.fMoveCount * 2.5;
+        if (fMoveMode === 'sledge-only') return count + fStats.nonSledgeFCount * 1.5;
+        return count;
+    };
+
     const rawSolutions = [];
 
-    const depths = maxDepth < 6 ? [maxDepth, 6] : [maxDepth];
+    const effectiveMaxDepth = fMoveMode !== 'allow' ? Math.max(maxDepth, 5) : maxDepth;
+    const depths = effectiveMaxDepth < 6 ? [effectiveMaxDepth, 6] : [effectiveMaxDepth];
     for (const curMax of depths) {
         for (const insp of ctx.orientations) {
             const orientedPattern = insp ? scrambled.applyAlg(new Alg(insp)) : scrambled;
@@ -405,33 +463,44 @@ async function search2x2BottomSolutions(scramble, targetFaces = ['white'], maxDe
                 return null;
             };
 
-            const initGoal = checkSolvedGoal(orientedPattern);
-            if (initGoal) {
+            const pushRawCandidate = (movesArr, goal) => {
+                const fStats = countFMoveStats(movesArr);
                 rawSolutions.push({
-                    face: initGoal.bottom,
+                    face: goal.bottom,
                     insp,
-                    moves: [],
-                    count: 0,
-                    caseId: initGoal.caseId,
-                    fixedCount: 4,
+                    moves: movesArr,
+                    count: movesArr.length,
+                    fMoveCount: fStats.fMoveCount,
+                    nonSledgeFCount: fStats.nonSledgeFCount,
+                    ergonomicCost: computeErgonomicCost(movesArr.length, fStats),
+                    caseId: goal.caseId,
+                    fixedCount: calcFixedCount(movesArr),
                     orientedDCount,
                     scrambleDCount,
                     keepsScrambleD,
                     inspComplexity
                 });
+            };
+
+            const initGoal = checkSolvedGoal(orientedPattern);
+            if (initGoal) {
+                pushRawCandidate([], initGoal);
             }
 
             const visitedDepth = new Map();
-            visitedDepth.set(pack2x2CornersKey(orientedPattern), 0);
-            let queue = [{ pattern: orientedPattern, moves: [] }];
+            const initKey = fMoveMode !== 'allow' ? `${pack2x2CornersKey(orientedPattern)}|0` : pack2x2CornersKey(orientedPattern);
+            visitedDepth.set(initKey, 0);
+            let queue = [{ pattern: orientedPattern, moves: [], hasF: false }];
             for (let depth = 1; depth <= curMax; depth++) {
                 const nextQueue = [];
                 for (const item of queue) {
                     const lastFace = item.moves.length > 0 ? item.moves[item.moves.length - 1][0] : '';
                     for (const m of ctx.moveNames) {
                         if (m[0] === lastFace) continue;
+                        const nextHasF = item.hasF || m[0] === 'F';
                         const nextPattern = item.pattern.applyTransformation(ctx.moveTrans[m]);
-                        const stateKey = pack2x2CornersKey(nextPattern);
+                        const rawKey = pack2x2CornersKey(nextPattern);
+                        const stateKey = fMoveMode !== 'allow' ? `${rawKey}|${nextHasF ? 1 : 0}` : rawKey;
                         const seenDepth = visitedDepth.get(stateKey);
                         if (seenDepth !== undefined && seenDepth < depth) continue;
                         if (seenDepth === undefined) visitedDepth.set(stateKey, depth);
@@ -442,24 +511,52 @@ async function search2x2BottomSolutions(scramble, targetFaces = ['white'], maxDe
                             while (nextMoves.length > 0 && nextMoves[nextMoves.length - 1][0] === 'U') {
                                 nextMoves.pop();
                             }
-                            rawSolutions.push({
-                                face: goal.bottom,
-                                insp,
-                                moves: nextMoves,
-                                count: nextMoves.length,
-                                caseId: goal.caseId,
-                                fixedCount: calcFixedCount(nextMoves),
-                                orientedDCount,
-                                scrambleDCount,
-                                keepsScrambleD,
-                                inspComplexity
-                            });
+                            pushRawCandidate(nextMoves, goal);
                         } else if (depth < curMax) {
-                            nextQueue.push({ pattern: nextPattern, moves: nextMoves });
+                            nextQueue.push({ pattern: nextPattern, moves: nextMoves, hasF: nextHasF });
                         }
                     }
                 }
                 queue = nextQueue;
+            }
+
+            // In No-F mode, when DFL + DBL already form a Left Bar, search pure <R, U> up to depth 7
+            // so a 6–7 move F-free <R, U> solution is discovered even when shorter F-move solutions exist.
+            if (fMoveMode === 'no-f' && !initGoal) {
+                const s5l = PIECE_COLORS[d.pieces[5]][(4 - d.orientation[5]) % 3];
+                const s6l = PIECE_COLORS[d.pieces[6]][(5 - d.orientation[6]) % 3];
+                if (dflIsTarget && s5l === s6l) {
+                    const ruMax = Math.max(curMax, 7);
+                    const ruVisited = new Map();
+                    ruVisited.set(pack2x2CornersKey(orientedPattern), 0);
+                    let ruQueue = [{ pattern: orientedPattern, moves: [] }];
+                    for (let depth = 1; depth <= ruMax; depth++) {
+                        const nextRuQueue = [];
+                        for (const item of ruQueue) {
+                            const lastFace = item.moves.length > 0 ? item.moves[item.moves.length - 1][0] : '';
+                            for (const m of RU_MOVES) {
+                                if (m[0] === lastFace) continue;
+                                const nextPattern = item.pattern.applyTransformation(ctx.moveTrans[m]);
+                                const stateKey = pack2x2CornersKey(nextPattern);
+                                const seenDepth = ruVisited.get(stateKey);
+                                if (seenDepth !== undefined && seenDepth < depth) continue;
+                                if (seenDepth === undefined) ruVisited.set(stateKey, depth);
+
+                                const nextMoves = [...item.moves, m];
+                                const goal = checkSolvedGoal(nextPattern);
+                                if (goal) {
+                                    while (nextMoves.length > 0 && nextMoves[nextMoves.length - 1][0] === 'U') {
+                                        nextMoves.pop();
+                                    }
+                                    pushRawCandidate(nextMoves, goal);
+                                } else if (depth < ruMax) {
+                                    nextRuQueue.push({ pattern: nextPattern, moves: nextMoves });
+                                }
+                            }
+                        }
+                        ruQueue = nextRuQueue;
+                    }
+                }
             }
         }
 
@@ -467,13 +564,15 @@ async function search2x2BottomSolutions(scramble, targetFaces = ['white'], maxDe
     }
 
     // Sort priority:
-    // 1. Move count ascending (shortest solutions first)
-    // 2. If scramble already had target color on D, strongly prefer keeping the scramble's bottom face!
-    // 3. Simpler inspection rotation ascending (none < y < x < z < compound)
-    // 4. Fixed target pieces in bottom layer throughout solution descending (more fixed pieces is better)
-    // 5. Initial target pieces on bottom after inspection descending (more on bottom is better: 3 > 2 > 1)
-    // 6. Preferred face order (white first, etc.)
+    // 1. Ergonomic cost ascending (incorporates F-move avoidance when enabled)
+    // 2. Move count ascending (shortest solutions first)
+    // 3. If scramble already had target color on D, strongly prefer keeping the scramble's bottom face!
+    // 4. Simpler inspection rotation ascending (none < y < x < z < compound)
+    // 5. Fixed target pieces in bottom layer throughout solution descending (more fixed pieces is better)
+    // 6. Initial target pieces on bottom after inspection descending (more on bottom is better: 3 > 2 > 1)
+    // 7. Preferred face order (white first, etc.)
     rawSolutions.sort((a, b) => {
+        if (Math.abs(a.ergonomicCost - b.ergonomicCost) > 1e-6) return a.ergonomicCost - b.ergonomicCost;
         if (a.count !== b.count) return a.count - b.count;
         if (a.scrambleDCount > 0 || b.scrambleDCount > 0) {
             if (a.keepsScrambleD !== b.keepsScrambleD) {
@@ -500,6 +599,8 @@ async function search2x2BottomSolutions(scramble, targetFaces = ['white'], maxDe
                 inspection: sol.insp || 'none',
                 moves: moveStr,
                 moveCount: sol.count,
+                fMoveCount: sol.fMoveCount,
+                nonSledgeFCount: sol.nonSledgeFCount,
                 caseId: sol.caseId,
                 fixedCount: sol.fixedCount,
                 orientedDCount: sol.orientedDCount,

@@ -89,6 +89,7 @@ import {
   sanitizeHexColor,
   sanitizeStoredStats
 } from './appStoreDefaults.js';
+import { normalizeFMoveMode } from '../layerSolver.js';
 import {
   buildSettingsPayload,
   buildUiCookiePayload,
@@ -378,6 +379,7 @@ export class AppStore {
       inspectionAudioMode,
       showLayerSolutionsWidget: savedSettings.showLayerSolutionsWidget ?? cookiePrefs.showLayerSolutionsWidget ?? false,
       layerSolutionStyle: (savedSettings.layerSolutionStyle === "bar" || cookiePrefs.layerSolutionStyle === "bar") ? "bar" : "optimal",
+      layerFMoveMode: normalizeFMoveMode(savedSettings.layerFMoveMode ?? cookiePrefs.layerFMoveMode, "sledge-only"),
       showCrossSolutionsWidget: savedSettings.showCrossSolutionsWidget ?? cookiePrefs.showCrossSolutionsWidget ?? false,
       showStatsPanel,
       showFreeFaceTurns: Boolean(savedSettings.showFreeFaceTurns ?? cookiePrefs.showFreeFaceTurns ?? false),
@@ -1091,6 +1093,14 @@ export class AppStore {
     this.state.layerSolutionStyle = normalized;
     this.saveSettings();
     this.notify("layerSolutionStyle", { layerSolutionStyle: normalized });
+  }
+
+  setLayerFMoveMode(nextMode) {
+    const normalized = normalizeFMoveMode(nextMode, "sledge-only");
+    if (this.state.layerFMoveMode === normalized) return;
+    this.state.layerFMoveMode = normalized;
+    this.saveSettings();
+    this.notify("layerFMoveMode", { layerFMoveMode: normalized });
   }
 
   setShowReflection(enabled) {

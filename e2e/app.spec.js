@@ -457,9 +457,21 @@ test.describe("Cubing.cc production E2E verification", () => {
     await firstBarRow.click();
     await expect(firstBarRow).toHaveClass(/is-previewing/);
 
+    // Switch F-Move preference to "No F" in Bar + Triggers mode and confirm zero F moves
+    await page.click("#solveModalBetterFMoveNoBtn");
+    await expect(page.locator("#solveModalBetterFMoveNoBtn")).toHaveAttribute("aria-checked", "true");
+    const firstNoFRow = page.locator("#solveModalBetterLayerList .solve-better-layer-row").first();
+    await expect(firstNoFRow).toBeVisible();
+    const rawNoFText = (await firstNoFRow.locator(".layer-sol-raw-moves code").textContent()) || "";
+    expect(/\bF/.test(rawNoFText)).toBe(false);
+    await firstNoFRow.click();
+    await expect(firstNoFRow).toHaveClass(/is-previewing/);
+
     await page.click("#solveModalBetterResetCamBtn");
 
-    // Reset back to Optimal so sticky setting doesn't surprise other tests/users
+    // Reset back to Sledge/Hedge + Optimal so sticky setting doesn't surprise other tests/users
+    await page.click("#solveModalBetterFMoveSledgeBtn");
+    await expect(page.locator("#solveModalBetterFMoveSledgeBtn")).toHaveAttribute("aria-checked", "true");
     await page.click("#solveModalBetterStyleOptBtn");
     await expect(page.locator("#solveModalBetterStyleOptBtn")).toHaveAttribute("aria-checked", "true");
 

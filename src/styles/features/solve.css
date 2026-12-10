@@ -560,6 +560,38 @@ button.solve-chip:active,
     margin-left: auto;
 }
 
+.layer-fmove-group {
+    flex-shrink: 0;
+}
+
+.layer-chunk-rot {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 6px;
+    border-radius: 6px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.76rem;
+    font-weight: 700;
+    background: color-mix(in srgb, #d97706 12%, var(--surface));
+    color: #b45309;
+    border: 1px solid color-mix(in srgb, #d97706 28%, transparent);
+}
+
+[data-theme="dark"] .layer-chunk-rot {
+    color: #fbbf24;
+}
+
+.layer-sol-ru-badge {
+    background: color-mix(in srgb, #16a34a 12%, var(--surface));
+    color: #15803d;
+    border: 1px solid color-mix(in srgb, #16a34a 28%, transparent);
+    font-weight: 600;
+}
+
+[data-theme="dark"] .layer-sol-ru-badge {
+    color: #4ade80;
+}
+
 .layer-sol-chunks {
     display: flex;
     flex-wrap: wrap;

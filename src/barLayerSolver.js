@@ -19,8 +19,12 @@ import {
     identifyCaseUniversal,
     countFaceOnD,
     getInspComplexity,
-    pack2x2CornersKey
+    pack2x2CornersKey,
+    normalizeFMoveMode,
+    countFMoveStats
 } from './layerSolver.js';
+
+const RU_MOVES = ['R', 'R2', "R'", 'U', 'U2', "U'"];
 
 export const BAR_FINISH_CHUNKS = [
     // Single turns (1.0 step)
@@ -231,10 +235,12 @@ export async function getBarTriggerTables(ctxArg = null) {
     }
 
     const ruChunks = BAR_FINISH_CHUNKS.filter(c => c.ruOnly);
+    const sledgeChunks = BAR_FINISH_CHUNKS.filter(c => c.ruOnly || c.id === 'sledge' || c.id === 'hedge');
     const allTable = buildDijkstraTable(BAR_FINISH_CHUNKS, singlePieceMaps);
+    const sledgeTable = buildDijkstraTable(sledgeChunks, singlePieceMaps);
     const ruTable = buildDijkstraTable(ruChunks, singlePieceMaps);
 
-    cachedBarTriggerTables = { allTable, ruTable };
+    cachedBarTriggerTables = { allTable, sledgeTable, ruTable };
     return cachedBarTriggerTables;
 }
 
@@ -265,6 +271,42 @@ export function hasSolvedBarOnLeft(pattern, face) {
         front: s5_f,
         back: s6_b
     };
+}
+
+/**
+ * Check if `pattern` has a solved Back Bar (`DBL` slot 6 + `DBR` slot 7) for bottom color `face`.
+ * Applying `y'` rotates Back Bar to Left Bar (`DFL + DBL`).
+ */
+export function hasSolvedBackBar(pattern, face) {
+    const d = pattern.patternData['CORNERS'];
+    const p = d.pieces;
+    const o = d.orientation;
+
+    const s6_d = PIECE_COLORS[p[6]][(3 - o[6]) % 3];
+    const s7_d = PIECE_COLORS[p[7]][(3 - o[7]) % 3];
+    if (s6_d !== face || s7_d !== face) return false;
+
+    const s6_b = PIECE_COLORS[p[6]][(4 - o[6]) % 3];
+    const s7_b = PIECE_COLORS[p[7]][(5 - o[7]) % 3];
+    return s6_b === s7_b;
+}
+
+/**
+ * Check if `pattern` has a solved Front Bar (`DFL` slot 5 + `DFR` slot 4) for bottom color `face`.
+ * Applying `y` rotates Front Bar to Left Bar (`DFL + DBL`).
+ */
+export function hasSolvedFrontBar(pattern, face) {
+    const d = pattern.patternData['CORNERS'];
+    const p = d.pieces;
+    const o = d.orientation;
+
+    const s5_d = PIECE_COLORS[p[5]][(3 - o[5]) % 3];
+    const s4_d = PIECE_COLORS[p[4]][(3 - o[4]) % 3];
+    if (s5_d !== face || s4_d !== face) return false;
+
+    const s5_f = PIECE_COLORS[p[5]][(5 - o[5]) % 3];
+    const s4_f = PIECE_COLORS[p[4]][(4 - o[4]) % 3];
+    return s5_f === s4_f;
 }
 
 /**
@@ -309,13 +351,20 @@ function areChunkListsEqual(a = [], b = []) {
  * Find 2x2 1st Layer solutions that first form (or reuse) a Left Bar (`DFL + DBL`)
  * and then finish the remaining 2 right-side corners (`DFR + DBR`) using common triggers
  * (R U R', Righty, Sledge, Hedge, F' U' F, etc.) weighted as 1 conceptual step each.
+ * Supports `fMoveMode`: `'no-f' | 'sledge-only' | 'allow'` (default `'sledge-only'`).
  */
-export async function findBarTriggerLayerSolutions(scramble, targetFaces = ['white'], { maxBarDepth = 2 } = {}) {
+export async function findBarTriggerLayerSolutions(
+    scramble,
+    targetFaces = ['white'],
+    { maxBarDepth = 2, fMoveMode = 'sledge-only' } = {}
+) {
     if (!scramble || !scramble.trim()) return [];
 
+    const mode = normalizeFMoveMode(fMoveMode, 'sledge-only');
     const allowedFaces = new Set((targetFaces && targetFaces.length > 0 ? targetFaces : ['white']).map(f => String(f).toLowerCase()));
     const ctx = await getSolverContext();
-    const { allTable, ruTable } = await getBarTriggerTables(ctx);
+    const { allTable, sledgeTable, ruTable } = await getBarTriggerTables(ctx);
+    const primaryTable = mode === 'no-f' ? ruTable : (mode === 'sledge-only' ? sledgeTable : allTable);
 
     let scrambled;
     try {
@@ -331,95 +380,155 @@ export async function findBarTriggerLayerSolutions(scramble, targetFaces = ['whi
 
     const rawCandidates = [];
 
+    const runBarBfs = (startPat, depthLimit, movesAllowed, onVisit) => {
+        if (depthLimit <= 0) return;
+        const visited = new Map();
+        visited.set(pack2x2CornersKey(startPat), 0);
+        let queue = [{ pattern: startPat, moves: [] }];
+        for (let depth = 1; depth <= depthLimit; depth++) {
+            const nextQueue = [];
+            for (const item of queue) {
+                const lastFace = item.moves.length > 0 ? item.moves[item.moves.length - 1][0] : '';
+                for (const m of movesAllowed) {
+                    if (m[0] === lastFace) continue;
+                    const nextPat = item.pattern.applyTransformation(ctx.moveTrans[m]);
+                    const stateKey = pack2x2CornersKey(nextPat);
+                    const seenDepth = visited.get(stateKey);
+                    if (seenDepth !== undefined && seenDepth <= depth) continue;
+                    visited.set(stateKey, depth);
+
+                    const nextMoves = [...item.moves, m];
+                    const shouldStop = onVisit(nextPat, nextMoves);
+                    if (!shouldStop && depth < depthLimit) {
+                        nextQueue.push({ pattern: nextPat, moves: nextMoves });
+                    }
+                }
+            }
+            queue = nextQueue;
+        }
+    };
+
     const searchWithBarDepth = (barLimit) => {
         for (const insp of ctx.orientations) {
             const orientedPattern = insp ? scrambled.applyAlg(new Alg(insp)) : scrambled;
             const d = orientedPattern.patternData['CORNERS'];
             const dblColor = PIECE_COLORS[d.pieces[6]][(3 - d.orientation[6]) % 3];
-            if (!allowedFaces.has(dblColor)) continue;
+            const dflColor = PIECE_COLORS[d.pieces[5]][(3 - d.orientation[5]) % 3];
+            const orientFaces = new Set([dblColor, dflColor].filter(c => allowedFaces.has(c)));
+            if (orientFaces.size === 0) continue;
 
-            const face = dblColor;
-            const orientedDCount = countFaceOnD(orientedPattern, face);
-            const scrambleDCount = scrambleCounts[face] || 0;
-            const keepsScrambleD = (!insp || insp === 'none' || insp === 'y' || insp === 'y2' || insp === "y'");
-            const inspComplexity = getInspComplexity(insp);
+            for (const face of orientFaces) {
+                const orientedDCount = countFaceOnD(orientedPattern, face);
+                const scrambleDCount = scrambleCounts[face] || 0;
+                const keepsScrambleD = (!insp || insp === 'none' || insp === 'y' || insp === 'y2' || insp === "y'");
+                const inspComplexity = getInspComplexity(insp);
 
-            const barMatches = [];
-            const visited = new Map();
-            visited.set(pack2x2CornersKey(orientedPattern), 0);
+                const canLeftBar = dblColor === face;
+                const canBackBarRU = dblColor === face;
+                const canFrontBarRU = dflColor === face;
 
-            const initBar = hasSolvedBarOnLeft(orientedPattern, face);
-            if (initBar) {
-                barMatches.push({ pattern: orientedPattern, barFrame: initBar, barMoves: [] });
-            } else if (barLimit > 0) {
-                let queue = [{ pattern: orientedPattern, moves: [] }];
-                for (let depth = 1; depth <= barLimit; depth++) {
-                    const nextQueue = [];
-                    for (const item of queue) {
-                        const lastFace = item.moves.length > 0 ? item.moves[item.moves.length - 1][0] : '';
-                        for (const m of ctx.moveNames) {
-                            if (m[0] === lastFace) continue;
-                            const nextPat = item.pattern.applyTransformation(ctx.moveTrans[m]);
-                            const stateKey = pack2x2CornersKey(nextPat);
-                            const seenDepth = visited.get(stateKey);
-                            if (seenDepth !== undefined && seenDepth <= depth) continue;
-                            visited.set(stateKey, depth);
+                const barMatches = [];
+                const initBar = canLeftBar ? hasSolvedBarOnLeft(orientedPattern, face) : null;
+                if (initBar) {
+                    barMatches.push({ pattern: orientedPattern, barFrame: initBar, barTurns: [], barRotation: '' });
+                } else if (barLimit > 0) {
+                    // Pass A: Pure <R, U> bar creation (Back Bar + y', Front Bar + y) — zero F moves
+                    if (canBackBarRU || canFrontBarRU) {
+                        runBarBfs(orientedPattern, barLimit, RU_MOVES, (nextPat, nextMoves) => {
+                            let matchedAny = false;
+                            if (canBackBarRU && hasSolvedBackBar(nextPat, face)) {
+                                const rotPat = nextPat.applyTransformation(ctx.yRots["y'"]);
+                                const barFrame = hasSolvedBarOnLeft(rotPat, face);
+                                if (barFrame) {
+                                    barMatches.push({ pattern: rotPat, barFrame, barTurns: nextMoves, barRotation: "y'" });
+                                    matchedAny = true;
+                                }
+                            }
+                            if (canFrontBarRU && hasSolvedFrontBar(nextPat, face)) {
+                                const rotPat = nextPat.applyTransformation(ctx.yRots.y);
+                                const barFrame = hasSolvedBarOnLeft(rotPat, face);
+                                if (barFrame) {
+                                    barMatches.push({ pattern: rotPat, barFrame, barTurns: nextMoves, barRotation: 'y' });
+                                    matchedAny = true;
+                                }
+                            }
+                            return matchedAny;
+                        });
+                    }
 
-                            const nextMoves = [...item.moves, m];
+                    // Pass B: Direct {R, U, F} Left Bar creation (omitted in no-f mode)
+                    if (mode !== 'no-f' && canLeftBar) {
+                        runBarBfs(orientedPattern, barLimit, ctx.moveNames, (nextPat, nextMoves) => {
                             const barFrame = hasSolvedBarOnLeft(nextPat, face);
                             if (barFrame) {
-                                // Stop expanding this branch once a bar is formed
-                                barMatches.push({ pattern: nextPat, barFrame, barMoves: nextMoves });
-                            } else if (depth < barLimit) {
-                                nextQueue.push({ pattern: nextPat, moves: nextMoves });
+                                barMatches.push({ pattern: nextPat, barFrame, barTurns: nextMoves, barRotation: '' });
+                                return true;
                             }
+                            return false;
+                        });
+                    }
+                }
+
+                for (const { pattern: barPat, barFrame, barTurns, barRotation } of barMatches) {
+                    const state = extractBarState(barPat, barFrame);
+                    if (!state) continue;
+
+                    const finishes = [];
+                    const primary = primaryTable[state.stateIdx];
+                    if (primary) finishes.push(primary);
+                    if (mode !== 'no-f') {
+                        const ruAlt = ruTable[state.stateIdx];
+                        if (ruAlt && (!primary || (!areChunkListsEqual(ruAlt.chunks, primary.chunks) && ruAlt.stepCount <= primary.stepCount + 1))) {
+                            finishes.push(ruAlt);
                         }
                     }
-                    queue = nextQueue;
-                }
-            }
 
-            for (const { pattern: barPat, barFrame, barMoves } of barMatches) {
-                const state = extractBarState(barPat, barFrame);
-                if (!state) continue;
+                    for (const finish of finishes) {
+                        const finishMovesStr = finish.chunks.map(c => c.moves).join(' ');
+                        const barTurnMoves = barTurns.join(' ');
+                        const barMovesStr = [...barTurns, ...(barRotation ? [barRotation] : [])].join(' ');
+                        const fullMovesStr = [barMovesStr, finishMovesStr].filter(Boolean).join(' ');
 
-                const finishes = [];
-                const primary = allTable[state.stateIdx];
-                if (primary) finishes.push(primary);
-                const ruAlt = ruTable[state.stateIdx];
-                if (ruAlt && (!primary || (!areChunkListsEqual(ruAlt.chunks, primary.chunks) && ruAlt.stepCount <= primary.stepCount + 1))) {
-                    finishes.push(ruAlt);
-                }
+                        const { fMoveCount, nonSledgeFCount } = countFMoveStats(fullMovesStr);
+                        if (mode === 'no-f' && fMoveCount > 0) continue;
 
-                for (const finish of finishes) {
-                    const finishMovesStr = finish.chunks.map(c => c.moves).join(' ');
-                    const barMovesStr = barMoves.join(' ');
-                    const fullMovesStr = [barMovesStr, finishMovesStr].filter(Boolean).join(' ');
+                        const finalPat = finishMovesStr ? barPat.applyAlg(new Alg(finishMovesStr)) : barPat;
+                        const solvedLayer = getSolvedBottomLayer(finalPat);
+                        if (!solvedLayer || solvedLayer.bottom !== face) continue;
 
-                    const finalPat = finishMovesStr ? barPat.applyAlg(new Alg(finishMovesStr)) : barPat;
-                    const solvedLayer = getSolvedBottomLayer(finalPat);
-                    if (!solvedLayer || solvedLayer.bottom !== face) continue;
+                        const stepCount = barTurns.length + finish.stepCount;
+                        const moveCount = barTurns.length + finish.htm;
+                        const rotPenalty = barRotation ? (mode === 'allow' ? 0.25 : 0.15) : 0;
+                        const rankScore = mode === 'sledge-only'
+                            ? stepCount + nonSledgeFCount * 0.8 + rotPenalty
+                            : stepCount + rotPenalty;
 
-                    const caseId = identifyCaseUniversal(finalPat, ctx, solvedLayer);
-                    rawCandidates.push({
-                        face,
-                        inspection: insp || 'none',
-                        moves: fullMovesStr,
-                        moveCount: barMoves.length + finish.htm,
-                        stepCount: barMoves.length + finish.stepCount,
-                        barMoves: barMovesStr,
-                        barMoveCount: barMoves.length,
-                        finishMoves: finishMovesStr,
-                        finishStepCount: finish.stepCount,
-                        finishChunks: finish.chunks,
-                        triggersUsed: finish.chunks.filter(c => c.isTrigger).map(c => c.label),
-                        caseId,
-                        style: 'bar',
-                        orientedDCount,
-                        scrambleDCount,
-                        keepsScrambleD,
-                        inspComplexity
-                    });
+                        const caseId = identifyCaseUniversal(finalPat, ctx, solvedLayer);
+                        rawCandidates.push({
+                            face,
+                            inspection: insp || 'none',
+                            moves: fullMovesStr,
+                            moveCount,
+                            stepCount,
+                            rankScore,
+                            barMoves: barMovesStr,
+                            barTurnMoves,
+                            barRotation,
+                            barMoveCount: barTurns.length,
+                            finishMoves: finishMovesStr,
+                            finishStepCount: finish.stepCount,
+                            finishChunks: finish.chunks,
+                            triggersUsed: finish.chunks.filter(c => c.isTrigger).map(c => c.label),
+                            fMoveCount,
+                            nonSledgeFCount,
+                            caseId,
+                            style: 'bar',
+                            orientedDCount,
+                            scrambleDCount,
+                            keepsScrambleD,
+                            inspComplexity
+                        });
+                    }
                 }
             }
         }
@@ -431,6 +540,7 @@ export async function findBarTriggerLayerSolutions(scramble, targetFaces = ['whi
     }
 
     rawCandidates.sort((a, b) => {
+        if (Math.abs(a.rankScore - b.rankScore) > 1e-6) return a.rankScore - b.rankScore;
         if (a.stepCount !== b.stepCount) return a.stepCount - b.stepCount;
         if (a.barMoveCount !== b.barMoveCount) return a.barMoveCount - b.barMoveCount;
         if (a.moveCount !== b.moveCount) return a.moveCount - b.moveCount;

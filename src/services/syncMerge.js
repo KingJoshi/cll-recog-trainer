@@ -57,6 +57,7 @@ const SETTINGS_SCALAR_FIELDS = [
   "visibleEvents",
   "showLayerSolutionsWidget",
   "layerSolutionStyle",
+  "layerFMoveMode",
   "showCrossSolutionsWidget",
   "showStatsPanel",
   "statsPanelVisibility",
