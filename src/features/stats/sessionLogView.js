@@ -64,6 +64,9 @@ export function createSessionLogView({
     sessionLogFilter: "all", // "all" | "target:<targetId>"
     showAllHistory: false,
     cfopAvgMetric: "median", // "median" | "trim" | "mean" | "all"
+    firstLayerBadLimit: 10,
+    firstLayerBadSort: "moves",
+    firstLayerBadShowHidden: false,
     reanalyzeSelectMode: false,
     selectedReanalyzeIndices: new Set(),
     sessionLogSort: { col: "num", dir: "desc" },
@@ -1196,6 +1199,10 @@ export function createSessionLogView({
           isOpen: true,
           twoByTwoMethod,
           layerTargetFaces: s.layerTargetFaces,
+          solveEntries: filteredEntries,
+          badLimit: viewState.firstLayerBadLimit,
+          badSort: viewState.firstLayerBadSort,
+          badShowHidden: viewState.firstLayerBadShowHidden,
           ...metricOpts
         });
       }

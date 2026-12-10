@@ -1,5 +1,9 @@
 /* In-Place 3D Quick-Simulate Popup Modal */
 @layer features {
+  #quickSimModal {
+    z-index: var(--z-modal-nested);
+  }
+
   .quick-sim-card {
     max-width: 780px;
     width: min(780px, 95vw);

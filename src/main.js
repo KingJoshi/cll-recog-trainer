@@ -380,7 +380,8 @@ solveDetailModal = createLazyViewProxy({
       getNavCtrl: () => navCtrl,
       getSimulatorCtrl: () => simulatorCtrl,
       getStatsCtrl: () => statsCtrl,
-      getSessionModal: () => sessionModal
+      getSessionModal: () => sessionModal,
+      onQuickSimSolutions: openQuickSim
     });
   },
   passiveMethods: ["close"]

@@ -7,6 +7,7 @@ import {
 } from '../../workers/solverWorkerClient.js';
 import { getSolveFingerprint } from '../../services/syncMerge.js';
 import { recordTombstone } from '../../services/syncStorage.js';
+import { BAD_FIRST_LAYER_LIMIT_OPTIONS } from '../../twoByTwoAnalyzer.js';
 import { LOG_PAGE_SIZE_OPTIONS } from '../../state/appStore.js';
 import { planSessionSplitByTarget } from '../../state/sessionStore.js';
 import { showToast } from '../../ui/toastService.js';
@@ -120,6 +121,70 @@ export function createSessionLogEventBinder({
     getSessionModal()?.populateSessionSelect?.();
     getSolvePanel()?.renderSolvePanel?.();
     onRender?.(container);
+  }
+
+  function setFirstLayerBadLimit(rawVal, container) {
+    const nextLimit = Number(rawVal);
+    if (!BAD_FIRST_LAYER_LIMIT_OPTIONS.includes(nextLimit) || nextLimit === viewState.firstLayerBadLimit) return;
+    viewState.firstLayerBadLimit = nextLimit;
+    onRender?.(container);
+  }
+
+  function setFirstLayerBadSort(nextSort, container) {
+    const clean = nextSort === "time" ? "time" : "moves";
+    if (clean === viewState.firstLayerBadSort) return;
+    viewState.firstLayerBadSort = clean;
+    onRender?.(container);
+  }
+
+  function toggleFirstLayerBadShowHidden(container) {
+    viewState.firstLayerBadShowHidden = !viewState.firstLayerBadShowHidden;
+    onRender?.(container);
+  }
+
+  function unhideAllFirstLayerBad(activeCtx, container) {
+    const now = Date.now();
+    let restored = 0;
+    for (const sv of (activeCtx?.allSessSolves || [])) {
+      if (sv && sv.hideBadFirstLayer) {
+        delete sv.hideBadFirstLayer;
+        sv.updatedAt = now;
+        restored++;
+      }
+    }
+    viewState.firstLayerBadShowHidden = false;
+    if (restored > 0) {
+      appStore.saveSessions?.();
+      showToast(`Restored ${restored} solve${restored === 1 ? "" : "s"} to bad solves list.`, "info", 2200);
+    }
+    onRender?.(container);
+  }
+
+  function toggleHideFirstLayerSolve(activeCtx, origIdx, solveNum, action, container) {
+    const solve = activeCtx?.allSessSolves?.[origIdx];
+    if (!solve) return;
+    const shouldHide = action !== "unhide";
+    if (shouldHide) {
+      solve.hideBadFirstLayer = true;
+    } else {
+      delete solve.hideBadFirstLayer;
+    }
+    solve.updatedAt = Date.now();
+    appStore.saveSessions?.();
+    showToast(
+      shouldHide
+        ? `Hidden solve #${solveNum || origIdx + 1} from bad list.`
+        : `Restored solve #${solveNum || origIdx + 1} to bad list.`,
+      "info",
+      2200
+    );
+    onRender?.(container);
+  }
+
+  function inspectFirstLayerBadSolve(activeCtx, origIdx, solveNum) {
+    const solve = activeCtx?.allSessSolves?.[origIdx];
+    if (!solve) return;
+    getSolveDetailModal()?.open?.(solve, solveNum, { focusBetterLayer: true });
   }
 
   function handleCollapseToggle(key, card, btn, curS, container) {
@@ -260,6 +325,49 @@ export function createSessionLogEventBinder({
             const genBefore = viewState.renderGen;
             appStore.setTwoByTwoMethod?.(nextMethod);
             if (viewState.renderGen === genBefore) onRender?.(container);
+            return;
+          }
+
+          const flSortBtn = closest("[data-fl-bad-sort]");
+          if (flSortBtn) {
+            e.stopPropagation();
+            setFirstLayerBadSort(flSortBtn.dataset.flBadSort, container);
+            return;
+          }
+
+          if (closest("[data-fl-bad-toggle-hidden]")) {
+            e.stopPropagation();
+            toggleFirstLayerBadShowHidden(container);
+            return;
+          }
+
+          if (closest("[data-fl-bad-unhide-all]")) {
+            e.stopPropagation();
+            unhideAllFirstLayerBad(activeCtx, container);
+            return;
+          }
+
+          const flHideBtn = closest("[data-fl-hide-index]");
+          if (flHideBtn) {
+            e.stopPropagation();
+            toggleHideFirstLayerSolve(
+              activeCtx,
+              Number(flHideBtn.dataset.flHideIndex),
+              flHideBtn.dataset.flHideNum,
+              flHideBtn.dataset.flHideAction,
+              container
+            );
+            return;
+          }
+
+          const flInspectEl = closest("[data-fl-inspect-index]");
+          if (flInspectEl) {
+            e.stopPropagation();
+            inspectFirstLayerBadSolve(
+              activeCtx,
+              Number(flInspectEl.dataset.flInspectIndex),
+              flInspectEl.dataset.flInspectNum
+            );
             return;
           }
 
@@ -467,6 +575,11 @@ export function createSessionLogEventBinder({
             return;
           }
 
+          if (target.id === "firstLayerBadLimitSelect") {
+            setFirstLayerBadLimit(target.value, container);
+            return;
+          }
+
           if (target.id === "sessionLogPageSizeSelect") {
             const sz = Number(target.value);
             if (LOG_PAGE_SIZE_OPTIONS.includes(sz)) {
@@ -580,6 +693,42 @@ export function createSessionLogEventBinder({
         const genBefore = viewState.renderGen;
         appStore.setTwoByTwoMethod?.(nextMethod);
         if (viewState.renderGen === genBefore) onRender?.(container);
+      });
+    });
+
+    container.querySelector("#firstLayerBadLimitSelect")?.addEventListener("change", (e) => {
+      setFirstLayerBadLimit(e.target?.value, container);
+    });
+    container.querySelectorAll("[data-fl-bad-sort]").forEach(btn => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        setFirstLayerBadSort(btn.dataset.flBadSort, container);
+      });
+    });
+    container.querySelector("[data-fl-bad-toggle-hidden]")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleFirstLayerBadShowHidden(container);
+    });
+    container.querySelector("[data-fl-bad-unhide-all]")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      unhideAllFirstLayerBad(ctx, container);
+    });
+    container.querySelectorAll("[data-fl-hide-index]").forEach(btn => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        toggleHideFirstLayerSolve(ctx, Number(btn.dataset.flHideIndex), btn.dataset.flHideNum, btn.dataset.flHideAction, container);
+      });
+    });
+    container.querySelectorAll(".first-layer-bad-row").forEach(row => {
+      row.addEventListener("click", (e) => {
+        if (e.target?.closest?.("[data-fl-hide-index]")) return;
+        inspectFirstLayerBadSolve(ctx, Number(row.dataset.flInspectIndex), row.dataset.flInspectNum);
+      });
+    });
+    container.querySelectorAll(".first-layer-bad-inspect-btn").forEach(btn => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        inspectFirstLayerBadSolve(ctx, Number(btn.dataset.flInspectIndex), btn.dataset.flInspectNum);
       });
     });
 

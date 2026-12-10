@@ -348,4 +348,32 @@
     line-height: 1.45;
     color: var(--text);
   }
+
+  .solve-modal-better-layer-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .solve-modal-better-layer-controls {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .solve-modal-better-layer-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 260px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .solve-better-layer-row {
+    padding: 7px 9px;
+  }
 }

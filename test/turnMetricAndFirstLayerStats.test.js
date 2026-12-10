@@ -19,8 +19,11 @@ import {
   TWO_BY_TWO_ANALYSIS_VERSION,
   initTwoByTwoAnalyzer,
   ensureSolveTwoByTwo,
-  computeFirstLayerStats
+  computeFirstLayerStats,
+  BAD_FIRST_LAYER_LIMIT_OPTIONS,
+  collectBadFirstLayerSolves
 } from '../src/twoByTwoAnalyzer.js';
+import { findLayerSolutions } from '../src/layerSolver.js';
 import {
   renderFirstLayerBreakdownHtml,
   renderCllCasesBreakdownHtml,
@@ -311,4 +314,112 @@ test('Settings HTML exposes Turn Metric (HTM/QTM) and Double-Turn Merge Delay co
   assert.ok(html.includes('data-turn-metric="qtm"'));
   assert.ok(html.includes('id="settingsDoubleTurnDelayRow"'));
   assert.ok(html.includes('data-double-turn-delay="250"'));
+  assert.ok(html.includes('id="solveModalBetterLayerField"'));
+  assert.ok(html.includes('id="solveModalToggleHideBadBtn"'));
+});
+
+test('collectBadFirstLayerSolves ranks, limits (10/25/50/100/All), hides reviewed solves, and syncs hideBadFirstLayer', async () => {
+  await initTwoByTwoAnalyzer();
+  assert.deepStrictEqual(BAD_FIRST_LAYER_LIMIT_OPTIONS, [10, 25, 50, 100, 0]);
+
+  const make222Solve = (i, moves, ms, opts = {}) => ({
+    uid: `bfl-${i}`,
+    puzzle: '222',
+    ms: ms + 1000,
+    rawMs: ms + 1000,
+    at: 10000 + i * 100,
+    updatedAt: 10000 + i * 100,
+    scramble: "R U R' F R F' U2",
+    hideBadFirstLayer: Boolean(opts.hidden),
+    twoByTwo: {
+      version: TWO_BY_TWO_ANALYSIS_VERSION,
+      method: 'cll',
+      methodPref: 'cll',
+      targetFaces: 'UD',
+      turnMetric: 'htm',
+      doubleTurnDelayMs: 250,
+      splits: { layer: ms, cll: 1000 },
+      layerColor: opts.color || 'White',
+      steps: [{ phase: 'layer', label: '1st Layer', caseId: opts.color || 'White', ms, moveCount: moves, moves: `R U R' (${moves}m)` }]
+    }
+  });
+
+  // Build 30 solves with varying move counts & times; mark solve 0 as hidden
+  const solves = Array.from({ length: 30 }, (_, i) =>
+    make222Solve(i, 4 + (i % 8), 800 + ((29 - i) * 50), {
+      hidden: i === 7, // has 11 moves (7%8=3 -> wait: let's mark highest move count!)
+      color: i % 2 === 0 ? 'White' : 'Yellow'
+    })
+  );
+  // Make index 29 clearly the highest moves (15m, fastest 900ms) and hidden
+  solves[29] = make222Solve(29, 15, 900, { hidden: true, color: 'Blue' });
+  // Make index 12 clearly slowest time (10m, 4500ms)
+  solves[12] = make222Solve(12, 10, 4500, { hidden: false, color: 'White' });
+  // Make index 5 have highest visible move count (12m, 1600ms)
+  solves[5] = make222Solve(5, 12, 1600, { hidden: false, color: 'Yellow' });
+
+  const top10Moves = collectBadFirstLayerSolves(solves, { sortBy: 'moves', limit: 10, showHidden: false });
+  assert.strictEqual(top10Moves.totalAnalyzed, 29 ? 30 : 30);
+  assert.strictEqual(top10Moves.hiddenCount, 2);
+  assert.strictEqual(top10Moves.visibleCount, 28);
+  assert.strictEqual(top10Moves.items.length, 10);
+  assert.strictEqual(top10Moves.items[0].origIdx, 5, 'Hidden 15m solve omitted; 12m solve leads moves ranking');
+
+  const top25Time = collectBadFirstLayerSolves(solves, { sortBy: 'time', limit: 25, showHidden: false });
+  assert.strictEqual(top25Time.items.length, 25);
+  assert.strictEqual(top25Time.items[0].origIdx, 12, 'Slowest 4500ms solve leads time ranking');
+
+  const allShownIncludingHidden = collectBadFirstLayerSolves(solves, { sortBy: 'moves', limit: 0, showHidden: true });
+  assert.strictEqual(allShownIncludingHidden.items.length, 30);
+  assert.strictEqual(allShownIncludingHidden.items[0].origIdx, 29, 'Unhidden view restores 15m solve first');
+  assert.strictEqual(allShownIncludingHidden.items[0].hidden, true);
+
+  // Rendered HTML exposes Show dropdown (10/25/50/100/All), Rank toggle, Options & Hide controls
+  const html = renderFirstLayerBreakdownHtml(solves, {
+    isOpen: true,
+    twoByTwoMethod: 'cll',
+    turnMetric: 'htm',
+    badLimit: 25,
+    badSort: 'moves',
+    badShowHidden: false
+  });
+  assert.ok(html.includes('id="firstLayerBadLimitSelect"'));
+  assert.ok(html.includes('<option value="10"'));
+  assert.ok(html.includes('<option value="25" selected>25</option>'));
+  assert.ok(html.includes('<option value="50"'));
+  assert.ok(html.includes('<option value="100"'));
+  assert.ok(html.includes('All (28)'));
+  assert.ok(html.includes('data-fl-bad-sort="moves"'));
+  assert.ok(html.includes('data-fl-bad-sort="time"'));
+  assert.ok(html.includes('Show Hidden (2)'));
+  assert.ok(html.includes('data-fl-inspect-index="5"'));
+  assert.ok(html.includes('data-fl-hide-index="5"'));
+  assert.ok(html.includes('>Options</button>'));
+  assert.ok(html.includes('>Hide</button>'));
+
+  // findLayerSolutions yields shorter optimal 1st layer options for a bad solve scramble
+  const options = await findLayerSolutions("R U R' F R F' U2", ['white', 'yellow', 'green', 'blue', 'red', 'orange'], 4, 'layer');
+  assert.ok(options.length > 0);
+  assert.ok(options[0].moveCount <= 4);
+
+  // Sync LWW preserves hideBadFirstLayer when updatedAt is newer
+  const localSess = {
+    id: 's-fl',
+    puzzle: '222',
+    name: '2x2 Main',
+    solves: [{ ...solves[5], hideBadFirstLayer: true, updatedAt: 50000 }]
+  };
+  const remoteSess = {
+    id: 's-fl',
+    puzzle: '222',
+    name: '2x2 Main',
+    solves: [{ ...solves[5], hideBadFirstLayer: undefined, updatedAt: 20000 }]
+  };
+  const merged = mergeSyncPayloads(
+    { schemaVersion: 1, updatedAt: 50000, hasLocalSettings: true, settings: {}, sessions: [localSess] },
+    { schemaVersion: 1, updatedAt: 20000, hasLocalSettings: true, settings: {}, sessions: [remoteSess] },
+    null,
+    55000
+  );
+  assert.strictEqual(merged.merged.sessions[0].solves[0].hideBadFirstLayer, true);
 });

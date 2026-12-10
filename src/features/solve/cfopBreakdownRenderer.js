@@ -1,7 +1,13 @@
 // Pure HTML renderers for CFOP split breakdown tables, OLL/PLL per-case stats, and GAN phase inline summaries
 
 import { ensureSolveCfop, computeOllPllCaseStats } from '../../cfopAnalyzer.js';
-import { ensureSolveTwoByTwo, computeCllCaseStats, computeFirstLayerStats } from '../../twoByTwoAnalyzer.js';
+import {
+  ensureSolveTwoByTwo,
+  computeCllCaseStats,
+  computeFirstLayerStats,
+  BAD_FIRST_LAYER_LIMIT_OPTIONS,
+  collectBadFirstLayerSolves
+} from '../../twoByTwoAnalyzer.js';
 import { getCachedCaseSvg } from '../../caseVisualizer.js';
 import { escapeHtml, formatCfopSplitMs } from '../../services/htmlUtils.js';
 import { computeMedianDelta, countMovesForMetric, sanitizeTurnMetric, sanitizeDoubleTurnDelayMs } from '../../services/solveStats.js';
@@ -685,7 +691,126 @@ export function renderFirstLayerMoveHistogramHtml(moveDistribution = [], medianM
   `;
 }
 
-export function renderFirstLayerBreakdownHtml(solvesList, { isOpen = true, twoByTwoMethod = "cll", layerTargetFaces = null, turnMetric = undefined, doubleTurnDelayMs = undefined } = {}) {
+function renderBadFirstLayerSolvesSectionHtml(solvesList, {
+  phaseLabel = "1st Layer",
+  twoByTwoMethod = "cll",
+  layerTargetFaces = null,
+  metricOpts = {},
+  solveEntries = null,
+  badLimit = 10,
+  badSort = "moves",
+  badShowHidden = false
+} = {}) {
+  const badData = collectBadFirstLayerSolves(solvesList, {
+    solveEntries,
+    twoByTwoMethod,
+    layerTargetFaces,
+    ...metricOpts,
+    sortBy: badSort,
+    limit: badLimit,
+    showHidden: badShowHidden
+  });
+  if (!badData || badData.totalAnalyzed === 0) return "";
+
+  const availableTotal = badData.showHidden ? badData.totalAnalyzed : badData.visibleCount;
+  const limitOptionsHtml = BAD_FIRST_LAYER_LIMIT_OPTIONS.map(opt => {
+    const label = opt === 0 ? `All (${availableTotal})` : String(opt);
+    const selected = opt === badData.limit ? "selected" : "";
+    return `<option value="${opt}" ${selected}>${escapeHtml(label)}</option>`;
+  }).join("");
+
+  const rowsHtml = badData.items.map(item => {
+    const rawSeq = item.layerMoves || "-";
+    const shortSeq = rawSeq.length > 32 ? `${rawSeq.slice(0, 31)}…` : rawSeq;
+    const rawScr = item.scramble || "-";
+    const shortScr = rawScr.length > 28 ? `${rawScr.slice(0, 27)}…` : rawScr;
+    return `
+      <tr class="first-layer-bad-row ${item.hidden ? "is-hidden-reviewed" : ""}" data-fl-inspect-index="${item.origIdx}" data-fl-inspect-num="${item.num}" title="Click to inspect better ${escapeHtml(phaseLabel)} options for solve #${item.num}">
+        <td>
+          <strong>#${item.num}</strong>
+          ${item.hidden ? '<span class="badge badge-subtle">Hidden</span>' : ""}
+        </td>
+        <td class="first-layer-color-cell">${renderColorDotHtml(item.color)}<span>${escapeHtml(item.color)}</span></td>
+        <td><strong>${item.moveCount}m</strong></td>
+        <td><strong>${formatCfopSplitMs(item.ms)}</strong></td>
+        <td class="first-layer-bad-moves-cell" title="${escapeHtml(rawSeq)}"><code>${escapeHtml(shortSeq)}</code></td>
+        <td class="first-layer-bad-moves-cell" title="${escapeHtml(rawScr)}"><code>${escapeHtml(shortScr)}</code></td>
+        <td>
+          <div class="first-layer-bad-actions">
+            <button type="button" class="btn btn-xs btn-secondary first-layer-bad-inspect-btn" data-fl-inspect-index="${item.origIdx}" data-fl-inspect-num="${item.num}" title="Inspect optimal ${escapeHtml(phaseLabel)} options for this scramble">Options</button>
+            <button type="button" class="btn btn-xs btn-subtle first-layer-bad-hide-btn" data-fl-hide-index="${item.origIdx}" data-fl-hide-num="${item.num}" data-fl-hide-action="${item.hidden ? "unhide" : "hide"}" title="${item.hidden ? "Restore this solve to the review list" : "Hide this solve from the bad list after inspecting"}">${item.hidden ? "Unhide" : "Hide"}</button>
+          </div>
+        </td>
+      </tr>
+    `;
+  }).join("");
+
+  const bodyContent = badData.items.length > 0
+    ? `
+      <div class="cfop-table-scroll first-layer-bad-scroll">
+        <table class="layer-log-table cfop-cases-table first-layer-bad-table">
+          <thead>
+            <tr>
+              <th scope="col">#</th>
+              <th scope="col">Color</th>
+              <th scope="col">Moves</th>
+              <th scope="col">Time</th>
+              <th scope="col">Your ${escapeHtml(phaseLabel)}</th>
+              <th scope="col">Scramble</th>
+              <th scope="col">Actions</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+    `
+    : `<div class="first-layer-bad-empty">All ${badData.hiddenCount} solve${badData.hiddenCount === 1 ? " has" : "s have"} been reviewed and hidden. Click <strong>Show Hidden (${badData.hiddenCount})</strong> to inspect them again.</div>`;
+
+  const shownCountText = `Showing ${badData.items.length} of ${availableTotal}`;
+  const hiddenCountText = badData.hiddenCount > 0 ? ` · ${badData.hiddenCount} hidden` : "";
+
+  return `
+    <div class="first-layer-bad-section">
+      <div class="first-layer-bad-head">
+        <div>
+          <h4 class="first-layer-bad-title">Bad ${escapeHtml(phaseLabel)} Solves to Review</h4>
+          <span class="cfop-sub-meta">Click any row or Options to see shorter optimal ${escapeHtml(phaseLabel.toLowerCase())} solutions · Hide after reviewing</span>
+        </div>
+      </div>
+      <div class="ui-filter-bar first-layer-bad-toolbar" role="region" aria-label="Filter bad ${escapeHtml(phaseLabel)} solves">
+        <div class="first-layer-bad-filter-controls">
+          <span class="ui-filter-bar-label">Filter</span>
+          <label class="first-layer-bad-select-label" for="firstLayerBadLimitSelect">
+            <span>Show:</span>
+            <select id="firstLayerBadLimitSelect" class="sim-select" aria-label="Number of bad ${escapeHtml(phaseLabel)} solves to display">${limitOptionsHtml}</select>
+          </label>
+          <div class="ui-seg-group" role="radiogroup" aria-label="Rank bad solves by">
+            <button type="button" class="ui-seg-btn ${badData.sortBy === "moves" ? "active" : ""}" data-fl-bad-sort="moves" role="radio" aria-checked="${badData.sortBy === "moves" ? "true" : "false"}">Most Moves</button>
+            <button type="button" class="ui-seg-btn ${badData.sortBy === "time" ? "active" : ""}" data-fl-bad-sort="time" role="radio" aria-checked="${badData.sortBy === "time" ? "true" : "false"}">Slowest</button>
+          </div>
+        </div>
+        <div class="ui-action-group">
+          <span class="cfop-sub-meta">${escapeHtml(shownCountText + hiddenCountText)}</span>
+          ${badData.hiddenCount > 0 ? `<button type="button" class="btn btn-xs btn-subtle" data-fl-bad-toggle-hidden="1">${badData.showHidden ? "Hide Reviewed" : `Show Hidden (${badData.hiddenCount})`}</button>` : ""}
+          ${badData.showHidden && badData.hiddenCount > 0 ? `<button type="button" class="btn btn-xs btn-subtle" data-fl-bad-unhide-all="1" title="Restore all hidden solves to the review list">Unhide All</button>` : ""}
+        </div>
+      </div>
+      ${bodyContent}
+    </div>
+  `;
+}
+
+export function renderFirstLayerBreakdownHtml(solvesList, {
+  isOpen = true,
+  twoByTwoMethod = "cll",
+  layerTargetFaces = null,
+  turnMetric = undefined,
+  doubleTurnDelayMs = undefined,
+  solveEntries = null,
+  badLimit = 10,
+  badSort = "moves",
+  badShowHidden = false
+} = {}) {
   const metricOpts = {
     turnMetric: sanitizeTurnMetric(turnMetric),
     doubleTurnDelayMs: sanitizeDoubleTurnDelayMs(doubleTurnDelayMs)
@@ -757,6 +882,16 @@ export function renderFirstLayerBreakdownHtml(solvesList, { isOpen = true, twoBy
               <tbody>${colorRowsHtml}</tbody>
             </table>
           </div>
+          ${renderBadFirstLayerSolvesSectionHtml(solvesList, {
+            phaseLabel: stats.phaseLabel,
+            twoByTwoMethod,
+            layerTargetFaces,
+            metricOpts,
+            solveEntries,
+            badLimit,
+            badSort,
+            badShowHidden
+          })}
         </div>
       </div>
     </div>

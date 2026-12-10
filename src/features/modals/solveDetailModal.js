@@ -8,7 +8,16 @@ import { getSolveFingerprint } from '../../services/syncMerge.js';
 import { recordTombstone } from '../../services/syncStorage.js';
 import { showToast } from '../../ui/toastService.js';
 import { copyTextWithButtonFeedback } from '../../services/clipboard.js';
+import { findLayerSolutions } from '../../layerSolver.js';
+import { ICON_POPUP_SIM } from '../../ui/transportIcons.js';
 import { renderCfopStepTable } from '../solve/cfopBreakdownRenderer.js';
+
+const ALL_222_FACES = ["white", "yellow", "green", "blue", "red", "orange"];
+
+function capitalizeFace(str) {
+  if (!str) return "";
+  return String(str).charAt(0).toUpperCase() + String(str).slice(1);
+}
 
 export function createSolveDetailModal({
   appStore,
@@ -18,7 +27,8 @@ export function createSolveDetailModal({
   getNavCtrl = () => null,
   getSimulatorCtrl = () => null,
   getStatsCtrl = () => null,
-  getSessionModal = () => null
+  getSessionModal = () => null,
+  onQuickSimSolutions = null
 } = {}) {
   const modal = typeof document !== "undefined" ? document.getElementById("solveDetailModal") : null;
   const titleEl = typeof document !== "undefined" ? document.getElementById("solveModalTitle") : null;
@@ -32,6 +42,13 @@ export function createSolveDetailModal({
   const cfopField = typeof document !== "undefined" ? document.getElementById("solveModalCfopField") : null;
   const cfopLabel = typeof document !== "undefined" ? document.getElementById("solveModalCfopLabel") : null;
   const cfopContent = typeof document !== "undefined" ? document.getElementById("solveModalCfopContent") : null;
+  const betterLayerField = typeof document !== "undefined" ? document.getElementById("solveModalBetterLayerField") : null;
+  const betterLayerLabel = typeof document !== "undefined" ? document.getElementById("solveModalBetterLayerLabel") : null;
+  const betterLayerScopeMyBtn = typeof document !== "undefined" ? document.getElementById("solveModalBetterScopeMyBtn") : null;
+  const betterLayerScopeAllBtn = typeof document !== "undefined" ? document.getElementById("solveModalBetterScopeAllBtn") : null;
+  const toggleHideBadBtn = typeof document !== "undefined" ? document.getElementById("solveModalToggleHideBadBtn") : null;
+  const betterLayerSummary = typeof document !== "undefined" ? document.getElementById("solveModalBetterLayerSummary") : null;
+  const betterLayerList = typeof document !== "undefined" ? document.getElementById("solveModalBetterLayerList") : null;
   const movesField = typeof document !== "undefined" ? document.getElementById("solveModalMovesField") : null;
   const movesCountEl = typeof document !== "undefined" ? document.getElementById("solveModalMovesCount") : null;
   const tpsEl = typeof document !== "undefined" ? document.getElementById("solveModalTps") : null;
@@ -51,6 +68,156 @@ export function createSolveDetailModal({
 
   let activeSolve = null;
   let activeSolveNum = null;
+  let activeTwoByTwoAnalysis = null;
+  let betterLayerRenderGen = 0;
+  let betterLayerScope = "configured"; // "configured" | "all"
+  let betterLayerShowAll = false;
+  let currentBetterSolutions = [];
+
+  function syncBetterScopeButtons() {
+    const isAll = betterLayerScope === "all";
+    if (betterLayerScopeMyBtn) {
+      betterLayerScopeMyBtn.classList.toggle("active", !isAll);
+      betterLayerScopeMyBtn.setAttribute("aria-checked", String(!isAll));
+    }
+    if (betterLayerScopeAllBtn) {
+      betterLayerScopeAllBtn.classList.toggle("active", isAll);
+      betterLayerScopeAllBtn.setAttribute("aria-checked", String(isAll));
+    }
+  }
+
+  function syncHideBadButton(solve) {
+    if (!toggleHideBadBtn) return;
+    const isHidden = Boolean(solve?.hideBadFirstLayer);
+    toggleHideBadBtn.classList.toggle("active", isHidden);
+    toggleHideBadBtn.setAttribute("aria-pressed", String(isHidden));
+    toggleHideBadBtn.textContent = isHidden ? "Unhide in Bad List" : "✓ Hide from Bad List";
+    toggleHideBadBtn.title = isHidden
+      ? "Restore this solve to the Bad 1st Layer Solves list"
+      : "Hide this solve from the Bad 1st Layer Solves list after inspecting";
+  }
+
+  function renderBetterSolutionsList(solve, solutions, { goalMode, phaseLabel, userMoves, userColor, layerTargetFaces }) {
+    if (!betterLayerList) return;
+    currentBetterSolutions = solutions;
+
+    if (!solutions || solutions.length === 0) {
+      if (betterLayerSummary) {
+        betterLayerSummary.textContent = `No optimal ${phaseLabel.toLowerCase()} solution found within 5 moves for the selected colors.`;
+      }
+      betterLayerList.innerHTML = `<div class="hint" style="font-size:0.8rem;">Try switching to <strong>All 6 (CN)</strong> to inspect color-neutral options.</div>`;
+      return;
+    }
+
+    const bestMoves = solutions[0].moveCount;
+    const parts = [];
+    if (userMoves != null) {
+      parts.push(`Your ${phaseLabel}: ${userMoves}m${userColor ? ` (${capitalizeFace(userColor)})` : ""}`);
+    }
+    parts.push(`Best option: ${bestMoves}m (${capitalizeFace(solutions[0].face)})`);
+    if (userMoves != null && bestMoves < userMoves) {
+      const saved = userMoves - bestMoves;
+      parts.push(`saves ${saved} move${saved === 1 ? "" : "s"}`);
+    } else if (userMoves != null && bestMoves === userMoves) {
+      parts.push("already optimal move count");
+    }
+    if (betterLayerSummary) {
+      betterLayerSummary.textContent = parts.join(" · ");
+    }
+
+    const displayed = betterLayerShowAll ? solutions : solutions.slice(0, 6);
+    const itemsHtml = displayed.map((sol, idx) => {
+      const faceName = sol.face || "white";
+      const inspText = sol.inspection && sol.inspection !== "none" ? sol.inspection : "none";
+      const caseLabel = sol.caseId === "PBL" ? "Leaves PBL" : (sol.caseId ? `Leaves ${sol.caseId}` : "");
+      const movesText = sol.moves || "(already solved)";
+      const savedMoves = (userMoves != null && sol.moveCount < userMoves) ? (userMoves - sol.moveCount) : 0;
+      const isFav = Array.isArray(layerTargetFaces) && layerTargetFaces.map(f => String(f).toLowerCase()).includes(faceName.toLowerCase());
+      return `
+        <div class="layer-sol-row solve-better-layer-row">
+          <div class="layer-sol-info">
+            <div class="layer-sol-badges">
+              <span class="face-badge face-badge-${escapeHtml(faceName)}">${escapeHtml(capitalizeFace(faceName))}${isFav ? " ★" : ""}</span>
+              <span class="badge layer-sol-moves-badge">${sol.moveCount}m</span>
+              ${savedMoves > 0 ? `<span class="cfop-delta-badge cfop-delta-better">-${savedMoves}m</span>` : ""}
+              <span class="layer-sol-insp-chip">Insp: <strong>${escapeHtml(inspText)}</strong></span>
+              ${sol.bottomPerm ? `<span class="badge ${sol.bottomPerm === "Layer Solved" ? "badge-solved" : "badge-warning"}">${escapeHtml(sol.bottomPerm)}</span>` : ""}
+              ${caseLabel ? `<span class="badge badge-case">${escapeHtml(caseLabel)}</span>` : ""}
+            </div>
+            <div class="layer-sol-moves">${escapeHtml(movesText)}</div>
+          </div>
+          <div class="layer-sol-actions">
+            ${typeof onQuickSimSolutions === "function" ? `<button type="button" class="btn btn-xs btn-secondary solve-better-sim-btn" data-better-idx="${idx}" title="Preview this option in 3D popup">${ICON_POPUP_SIM}<span>Sim</span></button>` : ""}
+            <button type="button" class="btn btn-xs btn-subtle solve-better-copy-btn" data-better-idx="${idx}" title="Copy optimal option">Copy</button>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    const toggleFooter = solutions.length > 6
+      ? `<div class="layer-sol-footer"><button type="button" id="solveBetterShowToggleBtn" class="btn btn-xs btn-subtle">${betterLayerShowAll ? "Show fewer options" : `Show all ${solutions.length} options`}</button></div>`
+      : "";
+
+    betterLayerList.innerHTML = itemsHtml + toggleFooter;
+    betterLayerList.dataset.goalMode = goalMode;
+  }
+
+  async function renderBetterLayerOptions(solve, analysis) {
+    if (!betterLayerField) return;
+    if (!solve || solve.puzzle !== "222" || !solve.scramble || !solve.scramble.trim()) {
+      betterLayerField.hidden = true;
+      if (betterLayerList) betterLayerList.innerHTML = "";
+      if (betterLayerSummary) betterLayerSummary.textContent = "";
+      return;
+    }
+
+    const goalMode = (solve.target === "face" || appStore?.state?.twoByTwoMethod === "ortega") ? "face" : "layer";
+    const phaseLabel = goalMode === "face" ? "1st Face" : "1st Layer";
+    const userLayerStep = analysis?.steps?.find(st => st.phase === "layer" || st.phase === "face") || null;
+    const userMoves = userLayerStep?.moveCount ?? null;
+    const userColor = (analysis?.layerColor || "").toLowerCase();
+
+    if (betterLayerLabel) {
+      betterLayerLabel.textContent = `Better ${phaseLabel} Options`;
+    }
+    syncBetterScopeButtons();
+    syncHideBadButton(solve);
+    betterLayerField.hidden = false;
+
+    const configuredRaw = Array.isArray(appStore?.state?.layerTargetFaces) && appStore.state.layerTargetFaces.length > 0
+      ? appStore.state.layerTargetFaces.map(f => String(f || "").toLowerCase()).filter(f => ALL_222_FACES.includes(f))
+      : ["white"];
+    const facesSet = new Set(betterLayerScope === "all" ? ALL_222_FACES : configuredRaw);
+    if (userColor && ALL_222_FACES.includes(userColor)) {
+      facesSet.add(userColor);
+    }
+    const targetFaces = [...facesSet];
+
+    const gen = ++betterLayerRenderGen;
+    if (betterLayerSummary) {
+      betterLayerSummary.textContent = `Searching optimal ${phaseLabel.toLowerCase()} options…`;
+    }
+    if (betterLayerList) {
+      betterLayerList.innerHTML = "";
+    }
+
+    try {
+      const sols = await findLayerSolutions(solve.scramble, targetFaces, 4, goalMode);
+      if (gen !== betterLayerRenderGen || activeSolve !== solve) return;
+      renderBetterSolutionsList(solve, sols, {
+        goalMode,
+        phaseLabel,
+        userMoves,
+        userColor,
+        layerTargetFaces: appStore?.state?.layerTargetFaces
+      });
+    } catch {
+      if (gen !== betterLayerRenderGen || activeSolve !== solve) return;
+      if (betterLayerSummary) {
+        betterLayerSummary.textContent = `Could not compute optimal ${phaseLabel.toLowerCase()} options for this scramble.`;
+      }
+    }
+  }
 
   function saveActiveNote() {
     if (!activeSolve || !noteInput) return;
@@ -109,10 +276,12 @@ export function createSolveDetailModal({
     getStatsCtrl()?.updateStatsTable?.();
   }
 
-  function open(solve, solveNum) {
+  function open(solve, solveNum, { focusBetterLayer = false } = {}) {
     if (!solve || !modal) return;
     activeSolve = solve;
     activeSolveNum = solveNum;
+    activeTwoByTwoAnalysis = null;
+    betterLayerShowAll = false;
     const sess = appStore.getActiveSession();
 
     if (titleEl) titleEl.textContent = `Solve #${solveNum} (${sess.name})`;
@@ -172,6 +341,7 @@ export function createSolveDetailModal({
           layerTargetFaces: appStore?.state?.layerTargetFaces,
           ...metricOpts
         });
+        activeTwoByTwoAnalysis = analysis || null;
         if (analysis && (analysis.steps?.length > 0 || analysis.cllCase || analysis.egCase)) {
           cfopField.hidden = false;
           const totalPauses = analysis.pauses
@@ -294,14 +464,117 @@ export function createSolveDetailModal({
         : null;
     }
 
+    void renderBetterLayerOptions(solve, activeTwoByTwoAnalysis);
+
     modalManager.open(modal, {
       onClose: () => {
         saveActiveNote();
         activeSolve = null;
         activeSolveNum = null;
+        activeTwoByTwoAnalysis = null;
+        betterLayerRenderGen++;
+        currentBetterSolutions = [];
       }
     });
+    if (focusBetterLayer && betterLayerField && !betterLayerField.hidden && typeof betterLayerField.scrollIntoView === "function") {
+      try {
+        betterLayerField.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      } catch {}
+    }
   }
+
+  betterLayerScopeMyBtn?.addEventListener("click", () => {
+    if (betterLayerScope === "configured") return;
+    betterLayerScope = "configured";
+    betterLayerShowAll = false;
+    if (activeSolve) void renderBetterLayerOptions(activeSolve, activeTwoByTwoAnalysis);
+  });
+
+  betterLayerScopeAllBtn?.addEventListener("click", () => {
+    if (betterLayerScope === "all") return;
+    betterLayerScope = "all";
+    betterLayerShowAll = false;
+    if (activeSolve) void renderBetterLayerOptions(activeSolve, activeTwoByTwoAnalysis);
+  });
+
+  toggleHideBadBtn?.addEventListener("click", () => {
+    if (!activeSolve) return;
+    const nextHidden = !Boolean(activeSolve.hideBadFirstLayer);
+    if (nextHidden) {
+      activeSolve.hideBadFirstLayer = true;
+    } else {
+      delete activeSolve.hideBadFirstLayer;
+    }
+    activeSolve.updatedAt = Date.now();
+    appStore.saveSessions?.();
+    syncHideBadButton(activeSolve);
+    getStatsCtrl()?.updateStatsTable?.();
+    showToast(
+      nextHidden
+        ? `Hidden solve #${activeSolveNum ?? ""} from bad 1st layer list.`
+        : `Restored solve #${activeSolveNum ?? ""} to bad 1st layer list.`,
+      "info",
+      2200
+    );
+  });
+
+  betterLayerList?.addEventListener("click", (e) => {
+    const showBtn = e.target?.closest?.("#solveBetterShowToggleBtn");
+    if (showBtn) {
+      betterLayerShowAll = !betterLayerShowAll;
+      if (activeSolve) {
+        const goalMode = betterLayerList.dataset.goalMode || "layer";
+        const phaseLabel = goalMode === "face" ? "1st Face" : "1st Layer";
+        const userLayerStep = activeTwoByTwoAnalysis?.steps?.find(st => st.phase === "layer" || st.phase === "face") || null;
+        renderBetterSolutionsList(activeSolve, currentBetterSolutions, {
+          goalMode,
+          phaseLabel,
+          userMoves: userLayerStep?.moveCount ?? null,
+          userColor: (activeTwoByTwoAnalysis?.layerColor || "").toLowerCase(),
+          layerTargetFaces: appStore?.state?.layerTargetFaces
+        });
+      }
+      return;
+    }
+
+    const simBtnEl = e.target?.closest?.(".solve-better-sim-btn");
+    if (simBtnEl && activeSolve && typeof onQuickSimSolutions === "function") {
+      const idx = Number(simBtnEl.dataset.betterIdx);
+      const goalMode = betterLayerList.dataset.goalMode || "layer";
+      onQuickSimSolutions({
+        puzzle: "222",
+        scramble: activeSolve.scramble,
+        solutions: currentBetterSolutions.map(s => ({
+          label: `${capitalizeFace(s.face)} (${s.moveCount}m)`,
+          face: s.face,
+          moves: s.moves,
+          moveCount: s.moveCount,
+          inspection: s.inspection || "none",
+          bottomPerm: s.bottomPerm || null,
+          caseId: s.caseId || null
+        })),
+        activeIndex: Number.isFinite(idx) ? idx : 0,
+        title: goalMode === "face" ? "2x2 1st Face Option Simulator" : "2x2 1st Layer Option Simulator"
+      });
+      return;
+    }
+
+    const copyBtnEl = e.target?.closest?.(".solve-better-copy-btn");
+    if (copyBtnEl && activeSolve) {
+      const sol = currentBetterSolutions[Number(copyBtnEl.dataset.betterIdx)];
+      if (!sol) return;
+      const goalMode = betterLayerList.dataset.goalMode || "layer";
+      const label = goalMode === "face" ? "1st Face" : "1st Layer";
+      const text = [
+        `Scramble: ${activeSolve.scramble}`,
+        `Face: ${capitalizeFace(sol.face || "white")}`,
+        sol.inspection && sol.inspection !== "none" ? `Inspection: ${sol.inspection}` : "",
+        `${label}: ${sol.moves || "(already solved)"}`,
+        sol.caseId ? `Leaves: ${sol.caseId}` : ""
+      ].filter(Boolean).join("\n");
+      void copyTextWithButtonFeedback(text, copyBtnEl, "Copy");
+    }
+  });
 
   function close() {
     if (modal) modalManager.close(modal);

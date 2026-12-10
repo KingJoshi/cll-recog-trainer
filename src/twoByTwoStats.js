@@ -409,3 +409,83 @@ export function computeFirstLayerStats(solves = [], options = {}) {
     moveDistribution
   };
 }
+
+export const BAD_FIRST_LAYER_LIMIT_OPTIONS = [10, 25, 50, 100, 0];
+
+/**
+ * Collect and rank bad 2x2 1st Layer / 1st Face solves for review & better-option learning.
+ * Supports top-N limits (`10, 25, 50, 100, 0=All`), sorting by `moves` or `time`,
+ * and hiding reviewed solves (`sv.hideBadFirstLayer === true`).
+ */
+export function collectBadFirstLayerSolves(solves = [], options = {}) {
+  const entries = Array.isArray(options?.solveEntries)
+    ? options.solveEntries
+    : (Array.isArray(solves) ? solves : []).map((sv, i) => ({ sv, origIdx: i, windowNum: i + 1 }));
+
+  const methodPref = ["cll", "auto", "ortega", "eg"].includes(options?.twoByTwoMethod)
+    ? options.twoByTwoMethod
+    : "cll";
+  const phaseLabel = methodPref === "ortega" ? "1st Face" : "1st Layer";
+  const sortBy = options?.sortBy === "time" ? "time" : "moves";
+  const rawLimit = Number(options?.limit);
+  const limit = BAD_FIRST_LAYER_LIMIT_OPTIONS.includes(rawLimit) ? rawLimit : 10;
+  const showHidden = Boolean(options?.showHidden);
+
+  const all = [];
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    const sv = entry?.sv;
+    if (!sv || sv.penalty === "DNF" || sv.penalty === -1) continue;
+    if (sv.puzzle && sv.puzzle !== "222") continue;
+
+    const two = getTwoByTwoAnalysis(sv, options);
+    if (!two || !Array.isArray(two.steps)) continue;
+    const layerStep = two.steps.find(st => st.phase === "layer" || st.phase === "face");
+    if (!layerStep || !(layerStep.ms > 0) || !(layerStep.moveCount > 0)) continue;
+
+    const ms = layerStep.ms;
+    const moveCount = layerStep.moveCount;
+    const tps = Number((moveCount / (ms / 1000)).toFixed(2));
+    all.push({
+      solve: sv,
+      origIdx: typeof entry.origIdx === "number" ? entry.origIdx : i,
+      num: entry.windowNum ?? (i + 1),
+      color: two.layerColor || layerStep.caseId || "White",
+      phaseLabel,
+      ms,
+      moveCount,
+      tps,
+      pauseCount: Number(layerStep.pauseCount || 0),
+      pauseMs: Number(layerStep.pauseMs || 0),
+      layerMoves: layerStep.moves || layerStep.rawMoves || "",
+      scramble: sv.scramble || "",
+      totalMs: Number(sv.ms ?? sv.rawMs ?? 0),
+      at: Number(sv.at || 0),
+      hidden: Boolean(sv.hideBadFirstLayer)
+    });
+  }
+
+  const totalAnalyzed = all.length;
+  const hiddenCount = all.filter(e => e.hidden).length;
+  const visibleCount = totalAnalyzed - hiddenCount;
+
+  const pool = showHidden ? all : all.filter(e => !e.hidden);
+  const sorted = [...pool].sort((a, b) => {
+    if (sortBy === "time") {
+      return (b.ms - a.ms) || (b.moveCount - a.moveCount) || (b.at - a.at) || (b.num - a.num);
+    }
+    return (b.moveCount - a.moveCount) || (b.ms - a.ms) || (b.at - a.at) || (b.num - a.num);
+  });
+
+  const items = limit > 0 ? sorted.slice(0, limit) : sorted;
+  return {
+    items,
+    totalAnalyzed,
+    visibleCount,
+    hiddenCount,
+    sortBy,
+    limit,
+    showHidden,
+    phaseLabel
+  };
+}

@@ -22,10 +22,18 @@ import {
   registerEnsureSolveTwoByTwo,
   computeTwoByTwoAverages,
   computeCllCaseStats,
-  computeFirstLayerStats
+  computeFirstLayerStats,
+  BAD_FIRST_LAYER_LIMIT_OPTIONS,
+  collectBadFirstLayerSolves
 } from './twoByTwoStats.js';
 
-export { computeTwoByTwoAverages, computeCllCaseStats, computeFirstLayerStats };
+export {
+  computeTwoByTwoAverages,
+  computeCllCaseStats,
+  computeFirstLayerStats,
+  BAD_FIRST_LAYER_LIMIT_OPTIONS,
+  collectBadFirstLayerSolves
+};
 
 export const TWO_BY_TWO_COLOR_NAMES = ["White", "Yellow", "Green", "Blue", "Red", "Orange"];
 export const TWO_BY_TWO_ANALYSIS_VERSION = 9;

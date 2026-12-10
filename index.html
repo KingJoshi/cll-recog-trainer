@@ -681,6 +681,20 @@
         <span id="solveModalCfopLabel" class="solve-modal-label">CFOP Phase Splits, Cases &amp; Pauses</span>
         <div id="solveModalCfopContent" class="solve-modal-cfop-content"></div>
       </div>
+      <div class="solve-modal-field" id="solveModalBetterLayerField" hidden>
+        <div class="solve-modal-better-layer-head">
+          <span id="solveModalBetterLayerLabel" class="solve-modal-label">Better 1st Layer Options</span>
+          <div class="solve-modal-better-layer-controls">
+            <div class="ui-seg-group" role="radiogroup" aria-label="Solution color scope">
+              <button type="button" id="solveModalBetterScopeMyBtn" class="ui-seg-btn active" data-better-scope="configured" aria-checked="true">My Colors</button>
+              <button type="button" id="solveModalBetterScopeAllBtn" class="ui-seg-btn" data-better-scope="all" aria-checked="false">All 6 (CN)</button>
+            </div>
+            <button type="button" id="solveModalToggleHideBadBtn" class="btn btn-xs btn-subtle" title="Hide this solve from the Bad 1st Layer Solves list after inspecting">✓ Hide from Bad List</button>
+          </div>
+        </div>
+        <p id="solveModalBetterLayerSummary" class="hint" style="margin: 0; font-size: 0.8rem;"></p>
+        <div id="solveModalBetterLayerList" class="solve-modal-better-layer-list"></div>
+      </div>
       <div class="solve-modal-field" id="solveModalMovesField" hidden>
         <span class="solve-modal-label">Tracked Moves</span>
         <div class="solve-modal-moves-stats">
