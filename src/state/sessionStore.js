@@ -8,9 +8,19 @@ import {
   idbBatchWrite,
   onIndexedDbCacheReset
 } from './indexedDbStore.js';
-import { inferSolvePuzzleAndTarget } from '../services/syncMerge.js';
+import {
+  inferSolvePuzzleAndTarget,
+  normalizeSessionTimingMode,
+  inferSolveTimingMode,
+  getTimingModeLabel
+} from '../services/syncMerge.js';
 
-export { inferSolvePuzzleAndTarget };
+export {
+  inferSolvePuzzleAndTarget,
+  normalizeSessionTimingMode,
+  inferSolveTimingMode,
+  getTimingModeLabel
+};
 
 export const SESSIONS_STORAGE_KEY = "cllTrainerSessions";
 export const SESSIONS_INDEX_KEY = "cllTrainerSessionsIndex";
@@ -29,12 +39,33 @@ export const LEGACY_SESSION_STORAGE_KEYS = [
 ];
 export const ACTIVE_SESSION_STORAGE_KEY = "cll_active_session_id_v2";
 
+export function getEffectiveSessionTimingMode(sess) {
+  const explicit = normalizeSessionTimingMode(sess?.timingMode);
+  if (explicit) return explicit;
+  const solves = Array.isArray(sess?.solves) ? sess.solves : [];
+  if (solves.length === 0) {
+    const tgt = sess?.target || "full";
+    return (tgt === "full" || tgt === "timer-drill") ? "timer" : "cube";
+  }
+  let hasTimer = false;
+  let hasCube = false;
+  for (const sv of solves) {
+    if (!sv) continue;
+    const mode = inferSolveTimingMode(sv, "timer");
+    if (mode === "timer") hasTimer = true;
+    else hasCube = true;
+    if (hasTimer && hasCube) return "mixed";
+  }
+  return hasCube ? "cube" : "timer";
+}
+
 export function createDefaultSession(puzzle = "222", name = "Session 1") {
   return {
     id: "session-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
     puzzle,
     name: name || (puzzle === "333" ? "3x3 Session" : "2x2 Session"),
     target: "full",
+    timingMode: "timer",
     size: "medium",
     showCube: true,
     inspection: true,
@@ -43,6 +74,7 @@ export function createDefaultSession(puzzle = "222", name = "Session 1") {
 }
 
 function normalizeSession(s) {
+  const timingMode = normalizeSessionTimingMode(s.timingMode);
   const out = {
     ...s,
     id: s.id || "session-" + Math.random().toString(36).slice(2, 7),
@@ -55,6 +87,9 @@ function normalizeSession(s) {
     hiddenFromDropdown: Boolean(s.hiddenFromDropdown),
     solves: Array.isArray(s.solves) ? s.solves : []
   };
+  if (timingMode) {
+    out.timingMode = timingMode;
+  }
   if (typeof s.lastUsedAt === "number" && Number.isFinite(s.lastUsedAt) && s.lastUsedAt > 0) {
     out.lastUsedAt = s.lastUsedAt;
   }
@@ -214,6 +249,7 @@ export function mergeSessionLists(primarySessions = [], secondarySessions = []) 
       existing.name = norm.name;
       existing.puzzle = norm.puzzle || existing.puzzle;
       existing.target = norm.target || existing.target;
+      if (norm.timingMode) existing.timingMode = norm.timingMode;
       existing.size = norm.size || existing.size;
       existing.showCube = norm.showCube;
       existing.inspection = norm.inspection;
@@ -225,6 +261,7 @@ export function mergeSessionLists(primarySessions = [], secondarySessions = []) 
       if (incomingSplitAt > existingSplitAt) {
         existing.puzzle = norm.puzzle || existing.puzzle;
         existing.target = norm.target || existing.target;
+        if (norm.timingMode) existing.timingMode = norm.timingMode;
       }
     }
     const maxLastUsed = Math.max(Number(existing.lastUsedAt || 0), Number(norm.lastUsedAt || 0));
@@ -233,9 +270,12 @@ export function mergeSessionLists(primarySessions = [], secondarySessions = []) 
     if (maxSplitAt > 0) {
       const homePuzzle = existing.puzzle || "222";
       const homeTarget = existing.target || "full";
+      const homeTiming = normalizeSessionTimingMode(existing.timingMode);
       mergedSolves = mergedSolves.filter(sv => {
         const inferred = inferSolvePuzzleAndTarget(sv, homePuzzle, homeTarget);
-        return inferred.puzzle === homePuzzle && inferred.target === homeTarget;
+        if (inferred.puzzle !== homePuzzle || inferred.target !== homeTarget) return false;
+        if (homeTiming && inferSolveTimingMode(sv, homeTiming) !== homeTiming) return false;
+        return true;
       });
     }
     existing.solves = mergedSolves;
@@ -293,6 +333,7 @@ function sessionPersistSignature(sess) {
     sess?.name || "",
     sess?.puzzle || "",
     sess?.target || "",
+    sess?.timingMode || "",
     sess?.size || "",
     sess?.showCube !== false ? 1 : 0,
     sess?.inspection !== false ? 1 : 0,
@@ -618,7 +659,7 @@ export function getDropdownSessionsForPuzzle(sessions = [], puzzle = "222", acti
  */
 export function collectDeletableEmptySessions(
   sessions = [],
-  { puzzleFilter = "all", targetFilter = "all", activeSessionId = "" } = {}
+  { puzzleFilter = "all", targetFilter = "all", timingFilter = "all", activeSessionId = "" } = {}
 ) {
   const list = Array.isArray(sessions) ? sessions.filter(Boolean) : [];
   const byPuzzle = new Map();
@@ -630,7 +671,8 @@ export function collectDeletableEmptySessions(
 
   const matchesFilters = (sess) => (
     (puzzleFilter === "all" || (sess.puzzle || "222") === puzzleFilter) &&
-    (targetFilter === "all" || (sess.target || "full") === targetFilter)
+    (targetFilter === "all" || (sess.target || "full") === targetFilter) &&
+    (timingFilter === "all" || getEffectiveSessionTimingMode(sess) === timingFilter)
   );
 
   const deletableIds = new Set();
@@ -872,36 +914,61 @@ export function planSessionSplitByTarget(
   const list = Array.isArray(sessions) ? sessions : [];
   const sess = list.find(s => s && s.id === sessionId) || null;
   if (!sess || !Array.isArray(sess.solves) || sess.solves.length === 0) {
-    return { canSplit: false, needsRetargetOnly: false, movedCount: 0, legacyUntaggedCount: 0, destinations: [] };
+    return {
+      canSplit: false,
+      needsRetargetOnly: false,
+      hasTargetSplit: false,
+      hasTimingSplit: false,
+      movedCount: 0,
+      legacyUntaggedCount: 0,
+      destinations: []
+    };
   }
 
   const sessPuzzle = sess.puzzle || "222";
   const sessTarget = sess.target || "full";
+  const explicitSessTiming = normalizeSessionTimingMode(sess.timingMode);
+  const defaultTiming = explicitSessTiming || "timer";
   const byGroup = new Map();
   let legacyUntaggedCount = 0;
 
   for (const sv of sess.solves) {
     const { puzzle: p, target: t, inferredFromLegacy } = inferSolvePuzzleAndTarget(sv, sessPuzzle, sessTarget);
     if (inferredFromLegacy) legacyUntaggedCount += 1;
-    const key = `${p}::${t}`;
-    if (!byGroup.has(key)) byGroup.set(key, { puzzle: p, target: t, solves: [] });
+    const tm = inferSolveTimingMode(sv, defaultTiming);
+    const key = `${p}::${t}::${tm}`;
+    if (!byGroup.has(key)) byGroup.set(key, { puzzle: p, target: t, timingMode: tm, solves: [] });
     byGroup.get(key).solves.push(sv);
   }
 
   if (byGroup.size === 1) {
     const [onlyGroup] = byGroup.values();
-    if (onlyGroup.puzzle === sessPuzzle && onlyGroup.target === sessTarget) {
-      return { canSplit: false, needsRetargetOnly: false, movedCount: 0, legacyUntaggedCount, destinations: [] };
+    const samePuzzleTarget = onlyGroup.puzzle === sessPuzzle && onlyGroup.target === sessTarget;
+    const sameTiming = !explicitSessTiming || onlyGroup.timingMode === explicitSessTiming;
+    if (samePuzzleTarget && sameTiming) {
+      return {
+        canSplit: false,
+        needsRetargetOnly: false,
+        hasTargetSplit: false,
+        hasTimingSplit: false,
+        movedCount: 0,
+        legacyUntaggedCount,
+        destinations: []
+      };
     }
     return {
       canSplit: true,
       needsRetargetOnly: true,
+      hasTargetSplit: !samePuzzleTarget,
+      hasTimingSplit: !sameTiming,
       sourceSessionId: sess.id,
       sourceSessionName: sess.name,
       puzzle: sessPuzzle,
       keepPuzzle: onlyGroup.puzzle,
       keepTarget: onlyGroup.target,
       keepTargetLabel: getTargetLabel(onlyGroup.target, onlyGroup.puzzle),
+      keepTimingMode: onlyGroup.timingMode,
+      keepTimingLabel: getTimingModeLabel(onlyGroup.timingMode),
       keepSolves: onlyGroup.solves,
       keepCount: onlyGroup.solves.length,
       movedCount: 0,
@@ -910,20 +977,25 @@ export function planSessionSplitByTarget(
     };
   }
 
-  const homeKey = `${sessPuzzle}::${sessTarget}`;
-  let keepKey = homeKey;
-  if (!byGroup.has(homeKey)) {
-    let bestKey = null;
+  const homeExactKey = explicitSessTiming ? `${sessPuzzle}::${sessTarget}::${explicitSessTiming}` : null;
+  let keepKey = (homeExactKey && byGroup.has(homeExactKey)) ? homeExactKey : null;
+  if (!keepKey) {
+    const matchingHome = [...byGroup.entries()].filter(
+      ([, grp]) => grp.puzzle === sessPuzzle && grp.target === sessTarget
+    );
+    const candidates = matchingHome.length > 0 ? matchingHome : [...byGroup.entries()];
     let bestCount = -1;
-    for (const [k, grp] of byGroup.entries()) {
+    for (const [k, grp] of candidates) {
       if (grp.solves.length > bestCount) {
         bestCount = grp.solves.length;
-        bestKey = k;
+        keepKey = k;
       }
     }
-    keepKey = bestKey;
   }
   const keepGroup = byGroup.get(keepKey);
+  const groups = [...byGroup.values()];
+  const hasTargetSplit = groups.some(g => g.puzzle !== keepGroup.puzzle || g.target !== keepGroup.target);
+  const hasTimingSplit = groups.some(g => g.timingMode !== keepGroup.timingMode);
 
   const reservedNames = Array.isArray(reservedSessions) ? reservedSessions : [...list];
   const destinations = [];
@@ -934,20 +1006,31 @@ export function planSessionSplitByTarget(
     movedCount += grp.solves.length;
     const matches = destinationMode === "create"
       ? []
-      : list.filter(
-          s => s && s.id !== sess.id && (s.puzzle || "222") === grp.puzzle && (s.target || "full") === grp.target
-        );
+      : list.filter((s) => {
+          if (!s || s.id === sess.id) return false;
+          if ((s.puzzle || "222") !== grp.puzzle || (s.target || "full") !== grp.target) return false;
+          if (hasTimingSplit) {
+            const explicitTm = normalizeSessionTimingMode(s.timingMode);
+            if (explicitTm) return explicitTm === grp.timingMode;
+            const effTm = getEffectiveSessionTimingMode(s);
+            return effTm === grp.timingMode;
+          }
+          return true;
+        });
     const existingDest = matches.length > 0 ? rankBestMatchingSession(matches) : null;
     const pShort = typeof getPuzzleShortName === "function"
       ? getPuzzleShortName(grp.puzzle)
       : (grp.puzzle === sessPuzzle ? (puzzleShortName || grp.puzzle) : grp.puzzle);
     const targetLabel = getTargetLabel(grp.target, grp.puzzle);
+    const timingLabel = getTimingModeLabel(grp.timingMode);
     if (existingDest) {
       destinations.push({
         puzzle: grp.puzzle,
         puzzleLabel: pShort,
         target: grp.target,
         targetLabel,
+        timingMode: grp.timingMode,
+        timingLabel,
         count: grp.solves.length,
         solves: grp.solves,
         action: "merge",
@@ -955,7 +1038,14 @@ export function planSessionSplitByTarget(
         sessionName: existingDest.name
       });
     } else {
-      const baseName = `${pShort || grp.puzzle} ${targetLabel}`.trim();
+      let baseName;
+      if (hasTimingSplit && grp.puzzle === keepGroup.puzzle && grp.target === keepGroup.target) {
+        baseName = `${sess.name} (${timingLabel})`;
+      } else if (hasTimingSplit) {
+        baseName = `${pShort || grp.puzzle} ${targetLabel} (${timingLabel})`.trim();
+      } else {
+        baseName = `${pShort || grp.puzzle} ${targetLabel}`.trim();
+      }
       const newName = makeUniqueSessionName(reservedNames, baseName);
       reservedNames.push({ name: newName });
       destinations.push({
@@ -963,6 +1053,8 @@ export function planSessionSplitByTarget(
         puzzleLabel: pShort,
         target: grp.target,
         targetLabel,
+        timingMode: grp.timingMode,
+        timingLabel,
         count: grp.solves.length,
         solves: grp.solves,
         action: "create",
@@ -975,12 +1067,16 @@ export function planSessionSplitByTarget(
   return {
     canSplit: destinations.length > 0,
     needsRetargetOnly: false,
+    hasTargetSplit,
+    hasTimingSplit,
     sourceSessionId: sess.id,
     sourceSessionName: sess.name,
     puzzle: sessPuzzle,
     keepPuzzle: keepGroup.puzzle,
     keepTarget: keepGroup.target,
     keepTargetLabel: getTargetLabel(keepGroup.target, keepGroup.puzzle),
+    keepTimingMode: keepGroup.timingMode,
+    keepTimingLabel: getTimingModeLabel(keepGroup.timingMode),
     keepSolves: keepGroup.solves,
     keepCount: keepGroup.solves.length,
     movedCount,
@@ -989,20 +1085,22 @@ export function planSessionSplitByTarget(
   };
 }
 
-function stampSolvePuzzleTarget(sv, puzzle, target, now = 0) {
+function stampSolvePuzzleTarget(sv, puzzle, target, now = 0, timingMode = null) {
   if (!sv || typeof sv !== "object") return sv;
-  if (sv.puzzle === puzzle && sv.target === target) return sv;
+  const tm = normalizeSessionTimingMode(timingMode);
+  if (sv.puzzle === puzzle && sv.target === target && (!tm || sv.timingMode === tm)) return sv;
   return {
     ...sv,
     puzzle,
     target,
+    ...(tm ? { timingMode: tm } : {}),
     ...(now > 0 ? { updatedAt: Math.max(Number(sv.updatedAt || 0), now) } : {})
   };
 }
 
 /**
- * Execute a puzzle/target split (or single-target mismatch fix) on `sessionId`,
- * stamping normalized `puzzle` and `target` on kept and moved solves so sessions stay unmixed.
+ * Execute a puzzle/target/timing split (or single-target/timing mismatch fix) on `sessionId`,
+ * stamping normalized `puzzle`, `target`, and `timingMode` on kept and moved solves so sessions stay unmixed.
  */
 export function splitSessionByTarget(
   sessions = [],
@@ -1025,9 +1123,13 @@ export function splitSessionByTarget(
 
   const finalKeepPuzzle = plan.keepPuzzle || plan.puzzle;
   const finalKeepTarget = plan.keepTarget || "full";
+  const finalKeepTiming = (plan.hasTimingSplit || normalizeSessionTimingMode(sess.timingMode))
+    ? (plan.keepTimingMode || "timer")
+    : null;
   sess.puzzle = finalKeepPuzzle;
   sess.target = finalKeepTarget;
-  sess.solves = plan.keepSolves.map(sv => stampSolvePuzzleTarget(sv, finalKeepPuzzle, finalKeepTarget, now));
+  if (finalKeepTiming) sess.timingMode = finalKeepTiming;
+  sess.solves = plan.keepSolves.map(sv => stampSolvePuzzleTarget(sv, finalKeepPuzzle, finalKeepTarget, now, finalKeepTiming));
   sess.splitAt = Math.max(Number(sess.splitAt || 0), now);
   sess.updatedAt = now;
   modifiedSessions.push(sess);
@@ -1035,11 +1137,17 @@ export function splitSessionByTarget(
   for (const dest of plan.destinations) {
     const destPuzzle = dest.puzzle || plan.puzzle;
     const destTarget = dest.target || "full";
-    const stampedSolves = dest.solves.map(sv => stampSolvePuzzleTarget(sv, destPuzzle, destTarget, now));
+    const destTiming = (plan.hasTimingSplit || normalizeSessionTimingMode(dest.timingMode))
+      ? (dest.timingMode || "timer")
+      : null;
+    const stampedSolves = dest.solves.map(sv => stampSolvePuzzleTarget(sv, destPuzzle, destTarget, now, destTiming));
 
     if (dest.action === "merge") {
       const targetSess = list.find(s => s && s.id === dest.sessionId);
       if (targetSess) {
+        if (destTiming && !normalizeSessionTimingMode(targetSess.timingMode)) {
+          targetSess.timingMode = destTiming;
+        }
         targetSess.solves = mergeSolveLists(targetSess.solves || [], stampedSolves);
         targetSess.updatedAt = now;
         modifiedSessions.push(targetSess);
@@ -1050,6 +1158,7 @@ export function splitSessionByTarget(
         puzzle: destPuzzle,
         name: dest.sessionName,
         target: destTarget,
+        ...(destTiming ? { timingMode: destTiming } : {}),
         size: sess.size || "medium",
         showCube: sess.showCube ?? true,
         inspection: sess.inspection ?? true,
@@ -1070,14 +1179,15 @@ export function splitSessionByTarget(
 }
 
 /**
- * Dry-run preview of bulk-splitting / restructuring all mixed or target-mismatched sessions
- * matching `puzzleFilter` and `targetFilter`.
+ * Dry-run preview of bulk-splitting / restructuring all mixed or mismatched sessions
+ * matching `puzzleFilter`, `targetFilter`, and `timingFilter`.
  */
 export function planRestructureSessionsByTarget(
   sessions = [],
   {
     puzzleFilter = "all",
     targetFilter = "all",
+    timingFilter = "all",
     destinationMode = "merge",
     getPuzzleShortName = null,
     getTargetLabel = (t) => t || "Full Solve"
@@ -1092,8 +1202,10 @@ export function planRestructureSessionsByTarget(
   for (const sess of list) {
     const pid = sess.puzzle || "222";
     const tgt = sess.target || "full";
+    const tm = getEffectiveSessionTimingMode(sess);
     if (puzzleFilter !== "all" && pid !== puzzleFilter) continue;
     if (targetFilter !== "all" && tgt !== targetFilter) continue;
+    if (timingFilter !== "all" && tm !== timingFilter) continue;
 
     const pShort = typeof getPuzzleShortName === "function" ? getPuzzleShortName(pid) : pid;
     const plan = planSessionSplitByTarget(list, sess.id, {
@@ -1118,14 +1230,15 @@ export function planRestructureSessionsByTarget(
 }
 
 /**
- * Bulk split/restructure every mixed or mismatched session matching `(puzzleFilter, targetFilter)`
- * into clean single-target sessions.
+ * Bulk split/restructure every mixed or mismatched session matching `(puzzleFilter, targetFilter, timingFilter)`
+ * into clean single-target, single-timing sessions.
  */
 export function restructureSessionsByTarget(
   sessions = [],
   {
     puzzleFilter = "all",
     targetFilter = "all",
+    timingFilter = "all",
     destinationMode = "merge",
     getPuzzleShortName = null,
     getTargetLabel = (t) => t || "Full Solve",
@@ -1136,7 +1249,8 @@ export function restructureSessionsByTarget(
   const candidateIds = working
     .filter(sess => (
       (puzzleFilter === "all" || (sess.puzzle || "222") === puzzleFilter) &&
-      (targetFilter === "all" || (sess.target || "full") === targetFilter)
+      (targetFilter === "all" || (sess.target || "full") === targetFilter) &&
+      (timingFilter === "all" || getEffectiveSessionTimingMode(sess) === timingFilter)
     ))
     .map(s => s.id);
 

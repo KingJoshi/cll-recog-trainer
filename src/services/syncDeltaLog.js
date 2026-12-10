@@ -16,6 +16,7 @@ const SESSION_META_FIELDS = [
   "name",
   "puzzle",
   "target",
+  "timingMode",
   "size",
   "showCube",
   "inspection",
@@ -25,7 +26,7 @@ const SESSION_META_FIELDS = [
   "splitAt"
 ];
 
-const OPTIONAL_DELETABLE_META_FIELDS = new Set(["puzzle", "updatedAt", "lastUsedAt", "splitAt"]);
+const OPTIONAL_DELETABLE_META_FIELDS = new Set(["puzzle", "timingMode", "updatedAt", "lastUsedAt", "splitAt"]);
 
 function stripSingleSession(sess) {
   if (!sess || typeof sess !== "object") return null;

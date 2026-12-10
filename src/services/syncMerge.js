@@ -144,6 +144,28 @@ export function inferSolvePuzzleAndTarget(sv, fallbackPuzzle = "222", fallbackTa
   };
 }
 
+export function normalizeSessionTimingMode(val) {
+  const s = typeof val === "string" ? val.trim().toLowerCase() : "";
+  if (s === "timer" || s === "cube") return s;
+  return null;
+}
+
+export function inferSolveTimingMode(sv, fallbackTimingMode = "timer") {
+  const explicit = normalizeSessionTimingMode(sv?.timingMode);
+  if (explicit) return explicit;
+  if (sv && (sv.timer || sv.pickupMs != null || sv.putdownMs != null)) {
+    return "timer";
+  }
+  if (sv && (sv.smartCube || (Array.isArray(sv.moves) && sv.moves.length > 0))) {
+    return "cube";
+  }
+  return normalizeSessionTimingMode(fallbackTimingMode) || "timer";
+}
+
+export function getTimingModeLabel(timingMode) {
+  return normalizeSessionTimingMode(timingMode) === "cube" ? "No Timer" : "With Timer";
+}
+
 export function getCanonicalSolveKey(solve) {
   if (!solve || typeof solve !== "object") return "";
   if (solve.uid) return `uid:${String(solve.uid)}`;
@@ -603,14 +625,22 @@ function partitionDisplacedSolvesBySplit(sess, displacedBySplit) {
   }
   const outPuzzle = sess.puzzle || "222";
   const outTarget = sess.target || "full";
+  const outTiming = normalizeSessionTimingMode(sess.timingMode);
   const kept = [];
 
   for (const sv of sess.solves) {
     if (!sv || typeof sv !== "object") continue;
     const { puzzle: svPuzzle, target: svTarget } = inferSolvePuzzleAndTarget(sv, outPuzzle, outTarget);
-    if (svPuzzle === outPuzzle && svTarget === outTarget) {
-      if (!sv.puzzle || !sv.target) {
-        kept.push({ ...sv, puzzle: outPuzzle, target: outTarget });
+    const svTiming = inferSolveTimingMode(sv, outTiming || "timer");
+    const matchesTiming = !outTiming || svTiming === outTiming;
+    if (svPuzzle === outPuzzle && svTarget === outTarget && matchesTiming) {
+      if (!sv.puzzle || !sv.target || (outTiming && !sv.timingMode)) {
+        kept.push({
+          ...sv,
+          puzzle: outPuzzle,
+          target: outTarget,
+          ...(outTiming ? { timingMode: outTiming } : {})
+        });
       } else {
         kept.push(sv);
       }
@@ -619,6 +649,7 @@ function partitionDisplacedSolvesBySplit(sess, displacedBySplit) {
         solve: sv,
         puzzle: svPuzzle,
         target: svTarget,
+        timingMode: outTiming ? svTiming : null,
         fromSessionId: sess.id,
         splitAt
       });
@@ -708,6 +739,8 @@ function mergeSessions(localSessions = [], remoteSessions = [], mergedTombstones
     const maxUpdated = Math.max(lUpdated, rUpdated);
     const maxLastUsed = Math.max(Number(lSess.lastUsedAt || 0), Number(rSess.lastUsedAt || 0));
 
+    const resolvedTiming = normalizeSessionTimingMode(targetMetaWinner.timingMode)
+      || normalizeSessionTimingMode(targetMetaOther.timingMode);
     const outSess = {
       id,
       name: metaWinner.name || metaOther.name || "Session",
@@ -719,6 +752,7 @@ function mergeSessions(localSessions = [], remoteSessions = [], mergedTombstones
       hiddenFromDropdown: Boolean(metaWinner.hiddenFromDropdown),
       solves: mergedSolves
     };
+    if (resolvedTiming) outSess.timingMode = resolvedTiming;
     if (effectiveSplitAt > 0) outSess.splitAt = effectiveSplitAt;
     if (maxUpdated > 0) outSess.updatedAt = maxUpdated;
     if (maxLastUsed > 0) outSess.lastUsedAt = maxLastUsed;
@@ -743,12 +777,19 @@ function mergeSessions(localSessions = [], remoteSessions = [], mergedTombstones
         ...deepClone(item.solve),
         puzzle: item.puzzle,
         target: item.target,
+        ...(item.timingMode ? { timingMode: item.timingMode } : {}),
         updatedAt: Math.max(Number(item.solve.updatedAt || item.solve.at || 0), item.splitAt)
       };
 
-      const matches = mergedSessions.filter(
-        s => s.id !== item.fromSessionId && (s.puzzle || "222") === item.puzzle && (s.target || "full") === item.target
-      );
+      const matches = mergedSessions.filter((s) => {
+        if (s.id === item.fromSessionId) return false;
+        if ((s.puzzle || "222") !== item.puzzle || (s.target || "full") !== item.target) return false;
+        if (item.timingMode) {
+          const st = normalizeSessionTimingMode(s.timingMode);
+          return !st || st === item.timingMode;
+        }
+        return true;
+      });
       if (matches.length > 0) {
         let dest = matches[0];
         let bestTs = getMergedSessionLastUsedAt(dest);
@@ -763,11 +804,13 @@ function mergeSessions(localSessions = [], remoteSessions = [], mergedTombstones
         dest.solves.sort((a, b) => (a.at || 0) - (b.at || 0));
         dest.updatedAt = Math.max(Number(dest.updatedAt || 0), item.splitAt);
       } else {
+        const timingSuffix = item.timingMode ? `-${item.timingMode}` : "";
         mergedSessions.push({
-          id: `session-split-${item.puzzle}-${item.target}`,
+          id: `session-split-${item.puzzle}-${item.target}${timingSuffix}`,
           puzzle: item.puzzle,
           target: item.target,
-          name: `${item.puzzle} ${item.target}`,
+          ...(item.timingMode ? { timingMode: item.timingMode } : {}),
+          name: `${item.puzzle} ${item.target}${item.timingMode ? ` (${getTimingModeLabel(item.timingMode)})` : ""}`,
           size: "medium",
           showCube: true,
           inspection: true,

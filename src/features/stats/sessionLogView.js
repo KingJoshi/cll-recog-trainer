@@ -23,6 +23,7 @@ import {
   isCllSvgsPrewarmed
 } from '../../caseVisualizer.js';
 import { getSolveTime } from '../../services/solveStats.js';
+import { inferSolveTimingMode, normalizeSessionTimingMode } from '../../services/syncMerge.js';
 import { LOG_PAGE_SIZE_OPTIONS, MAX_DISPLAY_SOLVES } from '../../state/appStore.js';
 import {
   escapeHtml,
@@ -64,6 +65,7 @@ export function createSessionLogView({
     sessionLogFilter: "all", // "all" | "target:<targetId>"
     showAllHistory: false,
     cfopAvgMetric: "median", // "median" | "trim" | "mean" | "all"
+    firstLayerScope: "auto", // "auto" | "last100" | "all"
     firstLayerBadLimit: 10,
     firstLayerBadSort: "moves",
     firstLayerBadShowHidden: false,
@@ -71,9 +73,9 @@ export function createSessionLogView({
     selectedReanalyzeIndices: new Set(),
     sessionLogSort: { col: "num", dir: "desc" },
     ollPllBreakdownSort: {
-      oll: { col: "medianMs", dir: "desc" },
-      pll: { col: "medianMs", dir: "desc" },
-      cll: { col: "medianMs", dir: "desc" }
+      oll: { col: null, dir: "desc" },
+      pll: { col: null, dir: "desc" },
+      cll: { col: null, dir: "desc" }
     },
     renderGen: 0
   };
@@ -173,9 +175,13 @@ export function createSessionLogView({
     let cached = analyticsCache.key === analyticsKey ? analyticsCache.data : null;
     if (!cached) {
       const targetCounts = new Map();
+      const timingCounts = new Map();
+      const defaultSessTiming = normalizeSessionTimingMode(sess.timingMode) || "timer";
       for (const sv of sessSolves) {
         const tgt = sv?.target || "full";
         targetCounts.set(tgt, (targetCounts.get(tgt) || 0) + 1);
+        const tm = inferSolveTimingMode(sv, defaultSessTiming);
+        timingCounts.set(tm, (timingCounts.get(tm) || 0) + 1);
       }
       const targetBuckets = [...targetCounts.entries()]
         .map(([targetId, tCount]) => ({
@@ -185,10 +191,16 @@ export function createSessionLogView({
         }))
         .sort((a, b) => b.count - a.count);
 
+      const hasMixedTimings = timingCounts.size >= 2;
       let filterTarget = null;
+      let filterTiming = null;
       if (viewState.sessionLogFilter.startsWith("target:")) {
         const requested = viewState.sessionLogFilter.slice("target:".length);
         if (targetCounts.has(requested)) filterTarget = requested;
+        else viewState.sessionLogFilter = "all";
+      } else if (viewState.sessionLogFilter.startsWith("timing:")) {
+        const requested = viewState.sessionLogFilter.slice("timing:".length);
+        if (hasMixedTimings && timingCounts.has(requested)) filterTiming = requested;
         else viewState.sessionLogFilter = "all";
       } else if (viewState.sessionLogFilter !== "all") {
         viewState.sessionLogFilter = "all";
@@ -199,9 +211,11 @@ export function createSessionLogView({
         windowNum: windowOffset + i + 1,
         origIdx: windowOffset + i
       }));
-      const filteredEntries = filterTarget
-        ? indexedWindow.filter(e => (e.sv?.target || "full") === filterTarget)
-        : indexedWindow;
+      const filteredEntries = indexedWindow.filter((e) => {
+        if (filterTarget && (e.sv?.target || "full") !== filterTarget) return false;
+        if (filterTiming && inferSolveTimingMode(e.sv, defaultSessTiming) !== filterTiming) return false;
+        return true;
+      });
       const displaySolves = filteredEntries.map(e => e.sv);
 
       const analysisCache = new Map();
@@ -231,7 +245,7 @@ export function createSessionLogView({
       const hasLast100Comparison = Boolean(count > 100 && last100Avg?.median && sessionAvg?.median);
 
       const distinctPuzzles = new Set(sessSolves.map(sv => sv?.puzzle || sessPuzzle));
-      const hasMultipleTargets = targetBuckets.length >= 2 || distinctPuzzles.size >= 2;
+      const hasMultipleTargets = targetBuckets.length >= 2 || distinctPuzzles.size >= 2 || hasMixedTimings;
       const isAnalyzableSolve = (sv) => Boolean((is2x2Puzzle || is3x3Puzzle) && sv && Array.isArray(sv.moves) && sv.moves.length > 0);
       const analyzableEntries = filteredEntries.filter(e => isAnalyzableSolve(e.sv));
       const analyzableOrigIdxSet = new Set(analyzableEntries.map(e => e.origIdx));
@@ -240,19 +254,22 @@ export function createSessionLogView({
       if (is3x3Puzzle && isAdvanced) {
         if (last5Avg) cfopScopes.push({ id: "last5", title: "Last 5", meta: "(5 solves)", avg: last5Avg, rowClass: "" });
         if (last12Avg) cfopScopes.push({ id: "last12", title: "Last 12", meta: "(12 solves)", avg: last12Avg, rowClass: "" });
-        if (last100Avg) cfopScopes.push({ id: "last100", title: "Last 100", meta: "(100 solves)", avg: last100Avg, rowClass: "" });
+        if (last100Avg) cfopScopes.push({ id: "last100", title: "Last 100", meta: "(100 solves)", avg: last100Avg, rowClass: "cfop-trim-highlight-row" });
         cfopScopes.push({
           id: "session",
           title: "Session",
           meta: `(${count.toLocaleString()} ${count === 1 ? "solve" : "solves"})`,
           avg: sessionAvg,
-          rowClass: "cfop-session-avg-row"
+          rowClass: last100Avg ? "" : "cfop-session-avg-row"
         });
       }
 
       cached = {
         targetBuckets,
+        timingCounts,
+        hasMixedTimings,
         filterTarget,
+        filterTiming,
         filteredEntries,
         displaySolves,
         count,
@@ -275,7 +292,10 @@ export function createSessionLogView({
 
     const {
       targetBuckets,
+      timingCounts,
+      hasMixedTimings,
       filterTarget,
+      filterTiming,
       filteredEntries,
       displaySolves,
       count,
@@ -366,7 +386,9 @@ export function createSessionLogView({
     const pageSolves = pageRows.map(r => r.s);
     const pageAvg = is2x2Puzzle ? computeTwoByTwoAverages(pageSolves, twoByTwoOpts) : computeCfopAverages(pageSolves, metricOpts);
 
-    const activeFilterLabel = filterTarget ? getSolveTargetLabel(sessPuzzle, filterTarget) : "All Solves";
+    const activeFilterLabel = filterTarget
+      ? getSolveTargetLabel(sessPuzzle, filterTarget)
+      : (filterTiming === "timer" ? "With Timer" : (filterTiming === "cube" ? "No Timer" : "All Solves"));
     const isAnalyzableSolve = (sv) => Boolean((is2x2Puzzle || is3x3Puzzle) && sv && Array.isArray(sv.moves) && sv.moves.length > 0);
     for (const idx of [...viewState.selectedReanalyzeIndices]) {
       if (!analyzableOrigIdxSet.has(idx)) viewState.selectedReanalyzeIndices.delete(idx);
@@ -386,16 +408,27 @@ export function createSessionLogView({
       ? `<button type="button" id="toggleHistoryCapBtn" class="stats-subfilter-action-btn" title="Show up to ${MAX_DISPLAY_SOLVES.toLocaleString()} most recent solves for speed, or expand all ${allSessSolves.length.toLocaleString()} stored solves">${isCapped ? `Latest ${MAX_DISPLAY_SOLVES.toLocaleString()} of ${allSessSolves.length.toLocaleString()} &middot; Show All` : `Showing all ${allSessSolves.length.toLocaleString()} &middot; Cap at ${MAX_DISPLAY_SOLVES.toLocaleString()}`}</button>`
       : "";
     const splitBtnHtml = hasMultipleTargets
-      ? `<button type="button" id="splitSessionByTargetBtn" class="stats-subfilter-action-btn stats-split-session-btn" title="Move solves with different targets out of this mixed session into their own dedicated sessions">✂️ Split by Target</button>`
+      ? `<button type="button" id="splitSessionByTargetBtn" class="stats-subfilter-action-btn stats-split-session-btn" title="${hasMixedTimings ? "Split mixed timed/no-timer and target solves into their own dedicated sessions" : "Move solves with different targets out of this mixed session into their own dedicated sessions"}">✂️ ${hasMixedTimings ? "Split Mixed" : "Split by Target"}</button>`
       : "";
     const reanalyzeToggleBtnHtml = analyzableCount > 0
       ? `<button type="button" id="toggleReanalyzeSelectBtn" class="stats-subfilter-action-btn ${showCbCol ? "active" : ""}" aria-pressed="${showCbCol ? "true" : "false"}" title="Select solves to re-run phase &amp; case analysis">&#x21BB; Re-analyze</button>`
+      : "";
+
+    const timingFilterBtnsHtml = hasMixedTimings
+      ? [
+          { id: "timer", label: "⏱ With Timer", count: timingCounts.get("timer") || 0 },
+          { id: "cube", label: "🧊 No Timer", count: timingCounts.get("cube") || 0 }
+        ].map(b => {
+          const filterKey = `timing:${b.id}`;
+          return `<button type="button" class="stats-subfilter-btn ${viewState.sessionLogFilter === filterKey ? "active" : ""}" data-log-filter="${filterKey}">${b.label} (${b.count.toLocaleString()})</button>`;
+        }).join("")
       : "";
 
     let html = `
       <div class="stats-subfilter-bar">
         <span class="stats-subfilter-label">Filter:</span>
         <button type="button" class="stats-subfilter-btn ${viewState.sessionLogFilter === "all" ? "active" : ""}" data-log-filter="all">All (${sessSolves.length.toLocaleString()})</button>
+        ${timingFilterBtnsHtml}
         ${targetBuckets.map(b => {
           const filterKey = `target:${b.targetId}`;
           return `<button type="button" class="stats-subfilter-btn ${viewState.sessionLogFilter === filterKey ? "active" : ""}" data-log-filter="${escapeHtml(filterKey)}">${escapeHtml(b.label)} (${b.count.toLocaleString()})</button>`;
@@ -559,13 +592,13 @@ export function createSessionLogView({
       const twoScopes = [];
       if (last5Avg) twoScopes.push({ id: "last5", title: "Last 5", meta: "(5 solves)", avg: last5Avg, rowClass: "" });
       if (last12Avg) twoScopes.push({ id: "last12", title: "Last 12", meta: "(12 solves)", avg: last12Avg, rowClass: "" });
-      if (last100Avg) twoScopes.push({ id: "last100", title: "Last 100", meta: "(100 solves)", avg: last100Avg, rowClass: "" });
+      if (last100Avg) twoScopes.push({ id: "last100", title: "Last 100", meta: "(100 solves)", avg: last100Avg, rowClass: "cfop-trim-highlight-row" });
       twoScopes.push({
         id: "session",
         title: "Session",
         meta: `(${count.toLocaleString()} ${count === 1 ? "solve" : "solves"})`,
         avg: sessionAvg,
-        rowClass: "cfop-session-avg-row"
+        rowClass: last100Avg ? "" : "cfop-session-avg-row"
       });
 
       const metricLabels = {
@@ -956,6 +989,31 @@ export function createSessionLogView({
                 <td>${formatPauseSummary(pageAvg.trimMean?.pauseCount, pageAvg.trimMean?.pauseMs)}</td>
                 <td colspan="2"><small class="cfop-sub-meta">Page Trim 10%</small></td>
               </tr>
+              ${hasLast100Comparison ? `
+                <tr class="cfop-tfoot-last100 cfop-delta-row">
+                  ${showCbCol ? "<td></td>" : ""}
+                  <th scope="row" title="Last 100 median vs Session median">L100</th>
+                  <td><div class="cfop-cell-stack"><strong>${last100Avg.median.totalMs != null ? formatSolveTime(last100Avg.median.totalMs) : "-"}</strong>${renderInlineDeltaHtml(last100Avg.median.totalMs, sessionAvg.median.totalMs, {
+                    label: "Total",
+                    recentLabel: last100Avg.median.totalMs != null ? formatSolveTime(last100Avg.median.totalMs) : null,
+                    sessionLabel: sessionAvg.median.totalMs != null ? formatSolveTime(sessionAvg.median.totalMs) : null
+                  })}</div></td>
+                  <td><div class="cfop-cell-stack"><strong>${formatCfopSplitMs(last100Avg.median.cubeMs)}</strong>${renderInlineDeltaHtml(last100Avg.median.cubeMs, sessionAvg.median.cubeMs, { label: "Cube" })}</div></td>
+                  <td><small class="cfop-sub-meta">${formatCfopSplitMs(last100Avg.median.inspectionMs)}</small></td>
+                  <td><div class="cfop-cell-stack"><span>${formatCfopSplitMs(last100Avg.median.pickupMs)}</span>${renderInlineDeltaHtml(last100Avg.median.pickupMs, sessionAvg.median.pickupMs, { label: "Pick-up" })}</div></td>
+                  <td><div class="cfop-cell-stack"><span>${formatCfopSplitMs(last100Avg.median.cross)}</span>${renderInlineDeltaHtml(last100Avg.median.cross, sessionAvg.median.cross, { label: "Cross" })}</div></td>
+                  <td><div class="cfop-cell-stack"><span>${formatCfopSplitMs(last100Avg.median.f2l1)}</span>${renderInlineDeltaHtml(last100Avg.median.f2l1, sessionAvg.median.f2l1, { label: "F2L 1" })}</div></td>
+                  <td><div class="cfop-cell-stack"><span>${formatCfopSplitMs(last100Avg.median.f2l2)}</span>${renderInlineDeltaHtml(last100Avg.median.f2l2, sessionAvg.median.f2l2, { label: "F2L 2" })}</div></td>
+                  <td><div class="cfop-cell-stack"><span>${formatCfopSplitMs(last100Avg.median.f2l3)}</span>${renderInlineDeltaHtml(last100Avg.median.f2l3, sessionAvg.median.f2l3, { label: "F2L 3" })}</div></td>
+                  <td><div class="cfop-cell-stack"><span>${formatCfopSplitMs(last100Avg.median.f2l4)}</span>${renderInlineDeltaHtml(last100Avg.median.f2l4, sessionAvg.median.f2l4, { label: "F2L 4" })}</div></td>
+                  <td><div class="cfop-cell-stack"><strong>${formatCfopSplitMs(last100Avg.median.f2lTotal)}</strong>${renderInlineDeltaHtml(last100Avg.median.f2lTotal, sessionAvg.median.f2lTotal, { label: "F2L" })}</div></td>
+                  <td><div class="cfop-cell-stack"><span>${formatCfopSplitMs(last100Avg.median.oll)}</span>${renderInlineDeltaHtml(last100Avg.median.oll, sessionAvg.median.oll, { label: "OLL" })}</div></td>
+                  <td><div class="cfop-cell-stack"><span>${formatCfopSplitMs(last100Avg.median.pll)}</span>${renderInlineDeltaHtml(last100Avg.median.pll, sessionAvg.median.pll, { label: "PLL" })}</div></td>
+                  <td><div class="cfop-cell-stack"><span>${formatCfopSplitMs(last100Avg.median.putdownMs)}</span>${renderInlineDeltaHtml(last100Avg.median.putdownMs, sessionAvg.median.putdownMs, { label: "Put-down" })}</div></td>
+                  <td><div class="cfop-cell-stack">${formatPauseSummary(last100Avg.median.pauseCount, last100Avg.median.pauseMs)}${renderInlineDeltaHtml(last100Avg.median.pauseMs, sessionAvg.median.pauseMs, { label: "Pauses" })}</div></td>
+                  <td colspan="2"><small class="cfop-sub-meta">Last 100 vs All</small></td>
+                </tr>
+              ` : ""}
               <tr class="cfop-tfoot-session-avg">
                 <th scope="row">All</th>
                 <td colspan="${showCbCol ? 17 : 16}">
@@ -1172,6 +1230,25 @@ export function createSessionLogView({
                 <td>${formatPauseSummary(pageAvg.trimMean?.pauseCount, pageAvg.trimMean?.pauseMs)}</td>
                 <td colspan="2"><small class="cfop-sub-meta">Page Trim 10%</small></td>
               </tr>
+              ${hasLast100Comparison ? `
+                <tr class="cfop-tfoot-last100 cfop-delta-row">
+                  ${showCbCol ? "<td></td>" : ""}
+                  <th scope="row" title="Last 100 median vs Session median">L100</th>
+                  <td><div class="cfop-cell-stack"><strong>${last100Avg.median.totalMs != null ? formatSolveTime(last100Avg.median.totalMs) : "-"}</strong>${renderInlineDeltaHtml(last100Avg.median.totalMs, sessionAvg.median.totalMs, {
+                    label: "Total",
+                    recentLabel: last100Avg.median.totalMs != null ? formatSolveTime(last100Avg.median.totalMs) : null,
+                    sessionLabel: sessionAvg.median.totalMs != null ? formatSolveTime(sessionAvg.median.totalMs) : null
+                  })}</div></td>
+                  <td><div class="cfop-cell-stack"><strong>${formatCfopSplitMs(last100Avg.median.cubeMs)}</strong>${renderInlineDeltaHtml(last100Avg.median.cubeMs, sessionAvg.median.cubeMs, { label: "Cube" })}</div></td>
+                  <td><small class="cfop-sub-meta">${formatCfopSplitMs(last100Avg.median.inspectionMs)}</small></td>
+                  <td><div class="cfop-cell-stack"><span>${formatCfopSplitMs(last100Avg.median.pickupMs)}</span>${renderInlineDeltaHtml(last100Avg.median.pickupMs, sessionAvg.median.pickupMs, { label: "Pick-up" })}</div></td>
+                  <td><div class="cfop-cell-stack"><span>${formatCfopSplitMs(pickLayerVal(last100Avg.median))}</span>${renderInlineDeltaHtml(pickLayerVal(last100Avg.median), pickLayerVal(sessionAvg.median), { label: layerHdr })}</div></td>
+                  <td><div class="cfop-cell-stack"><span>${formatCfopSplitMs(pickLlVal(last100Avg.median))}</span>${renderInlineDeltaHtml(pickLlVal(last100Avg.median), pickLlVal(sessionAvg.median), { label: llHdr })}</div></td>
+                  <td><div class="cfop-cell-stack"><span>${formatCfopSplitMs(last100Avg.median.putdownMs)}</span>${renderInlineDeltaHtml(last100Avg.median.putdownMs, sessionAvg.median.putdownMs, { label: "Put-down" })}</div></td>
+                  <td><div class="cfop-cell-stack">${formatPauseSummary(last100Avg.median.pauseCount, last100Avg.median.pauseMs)}${renderInlineDeltaHtml(last100Avg.median.pauseMs, sessionAvg.median.pauseMs, { label: "Pauses" })}</div></td>
+                  <td colspan="2"><small class="cfop-sub-meta">Last 100 vs All</small></td>
+                </tr>
+              ` : ""}
               <tr class="cfop-tfoot-session-avg">
                 <th scope="row">All</th>
                 <td colspan="${showCbCol ? 11 : 10}">
@@ -1203,6 +1280,7 @@ export function createSessionLogView({
           badLimit: viewState.firstLayerBadLimit,
           badSort: viewState.firstLayerBadSort,
           badShowHidden: viewState.firstLayerBadShowHidden,
+          scope: viewState.firstLayerScope,
           ...metricOpts
         });
       }
@@ -1403,6 +1481,7 @@ export function createSessionLogView({
       isPageAllSelected,
       allIndexed,
       totalPages,
+      hasLast100Breakdown: displaySolves.length > 100,
       showCbCol,
       is2x2Puzzle,
       twoByTwoOpts,

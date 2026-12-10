@@ -6,6 +6,7 @@ import { smartCube } from '../../smartCube.js';
 import { ensureSolveCfop } from '../../cfopAnalyzer.js';
 import { ensureSolveTwoByTwo } from '../../twoByTwoAnalyzer.js';
 import { MAX_SOLVES, isTimerViewMode, isExperimentalEnabled, sanitizePostSolveCooldownSec } from '../../state/appStore.js';
+import { getEffectiveSessionTimingMode, normalizeSessionTimingMode } from '../../state/sessionStore.js';
 import { playInspectionCallout, cancelInspectionCallout, startMetronome, stopMetronome, playPauseAlert } from '../../services/audioService.js';
 import { formatSolveTime, formatSolveDisplay } from '../../services/htmlUtils.js';
 import { applySolvePenalty, countMovesForMetric, sanitizeTurnMetric, sanitizeDoubleTurnDelayMs } from '../../services/solveStats.js';
@@ -312,12 +313,33 @@ export function createTimerController({
     }, 100);
   }
 
+  let lastTimingBlockToastAt = 0;
+  function showTimingModeToast(msg) {
+    const t = nowFn();
+    if (t - lastTimingBlockToastAt >= 2800) {
+      lastTimingBlockToastAt = t;
+      showToast(msg, "warning", 3400);
+    }
+  }
+
+  function isNoTimerSession() {
+    return getEffectiveSessionTimingMode(appStore.getActiveSession?.()) === "cube";
+  }
+
+  function isNoTimerSmartCubeBlocked() {
+    return isNoTimerSession() && smartCube.getStatus().connected;
+  }
+
   function armSolve(inputSource = null) {
     const s = appStore.state;
     if (!isTimerViewMode(s) || (solveState !== "idle" && solveState !== "inspecting")) return;
     if (solveState === "idle" && isInPostSolveCooldown()) return;
     if (s.solveTarget === "cll" && !s.currentCaseId) return;
     if (isExternalTimerConnected()) return;
+    if (isNoTimerSmartCubeBlocked()) {
+      showTimingModeToast("This session is set to No Timer (Smart Cube) — just turn the cube to start, or switch to a With Timer session.");
+      return;
+    }
 
     solveState = "armed";
     armedByInput = inputSource || lastInputType || "keyboard";
@@ -464,11 +486,18 @@ export function createTimerController({
     const tpsBaseMs = phases?.cubeMs != null ? phases.cubeMs : rawMs;
     const tps = hasMoves && tpsBaseMs > 0 ? Number((moveCount / (tpsBaseMs / 1000)).toFixed(2)) : null;
 
+    const resolvedTimingMode = hadTimerStart
+      ? "timer"
+      : ((hasMoves || smartCubeName)
+          ? "cube"
+          : (getEffectiveSessionTimingMode(appStore.getActiveSession?.()) === "cube" ? "cube" : "timer"));
+
     const lastSolve = {
       uid: "s-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
       puzzle: s.currentPuzzle,
       track: s.currentTrackId,
       target: s.solveTarget,
+      timingMode: resolvedTimingMode,
       id: isCaseTarget ? (s.currentCaseId || null) : null,
       ms: finalMs,
       rawMs: Math.round(rawMs),
@@ -632,6 +661,12 @@ export function createTimerController({
   function showGanTimerHandsOverlay(state) {
     const s = appStore.state;
     if (!isTimerViewMode(s) || (solveState !== "idle" && solveState !== "inspecting")) return;
+    if (isNoTimerSession()) {
+      if (state === "GET_SET") {
+        showTimingModeToast("This session is set to No Timer — switch to a With Timer session to use the Smart Timer.");
+      }
+      return;
+    }
     if (solveState === "idle" && isInPostSolveCooldown()) return;
     if (s.solveTarget === "cll" && !s.currentCaseId) return;
     if (solveOverlay) {
@@ -663,6 +698,10 @@ export function createTimerController({
 
   function startTimerDrivenSolve(ts, { timerSource = "" } = {}) {
     const s = appStore.state;
+    if (isNoTimerSession()) {
+      showTimingModeToast("This session is set to No Timer — switch to a With Timer session to use the Smart Timer.");
+      return;
+    }
     const scUi = getSmartCubeUi();
     if (!isTimerViewMode(s) || solveState === "running") return;
     if (s.solveTarget === "cll" && !s.currentCaseId) return;
@@ -697,7 +736,8 @@ export function createTimerController({
     }
     const cubeTracking = smartCube.getStatus().connected &&
       (stage === "inspecting" || stage === "ready");
-    const useHandlingTimerMode = cubeTracking && !isInstantTimedDrillMode(s);
+    const explicitSessionTiming = normalizeSessionTimingMode(appStore.getActiveSession?.()?.timingMode);
+    const useHandlingTimerMode = cubeTracking && (explicitSessionTiming === "timer" || (explicitSessionTiming !== "cube" && !isInstantTimedDrillMode(s)));
 
     if (useHandlingTimerMode) {
       scUi?.setSmartCubeStage?.("solving");

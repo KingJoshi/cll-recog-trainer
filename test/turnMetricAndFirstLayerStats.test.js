@@ -432,3 +432,83 @@ test('collectBadFirstLayerSolves ranks, limits (10/25/50/100/All), hides reviewe
   );
   assert.strictEqual(merged.merged.sessions[0].solves[0].hideBadFirstLayer, true);
 });
+
+test('CLL breakdown defaults to Last 100 Med column & sort, and 1st Layer Breakdown toggles Last 100 vs All when >100 solves', () => {
+  const solves = [];
+  // First 30 solves: T1 slow (2200ms) + slow White 1st layer (3000ms)
+  for (let i = 0; i < 30; i++) {
+    solves.push({
+      uid: `old-${i}`,
+      puzzle: '222',
+      ms: 5200,
+      rawMs: 5200,
+      at: 1000 + i * 100,
+      twoByTwo: {
+        version: TWO_BY_TWO_ANALYSIS_VERSION,
+        method: 'cll',
+        methodPref: 'cll',
+        targetFaces: 'UD',
+        turnMetric: 'htm',
+        doubleTurnDelayMs: 250,
+        splits: { layer: 3000, cll: 2200 },
+        layerColor: 'White',
+        cllCase: { id: 'T1', shortName: 'T1', group: 'T', ms: 2200, pauseCount: 0, pauseMs: 0 },
+        steps: [
+          { phase: 'layer', label: '1st Layer', caseId: 'White', ms: 3000, moveCount: 6, execMs: 3000 },
+          { phase: 'cll', label: 'CLL', caseId: 'T1', ms: 2200, moveCount: 8, execMs: 1800, recogMs: 400 }
+        ]
+      }
+    });
+  }
+  // Last 100 solves: 50 fast T1 (650ms) + 50 slower H1 (1750ms) with fast 700ms 1st layer
+  for (let i = 0; i < 100; i++) {
+    const isH1 = i % 2 === 0;
+    const cllId = isH1 ? 'H1' : 'T1';
+    const cllMs = isH1 ? 1750 : 650;
+    solves.push({
+      uid: `new-${i}`,
+      puzzle: '222',
+      ms: 700 + cllMs,
+      rawMs: 700 + cllMs,
+      at: 20000 + i * 100,
+      twoByTwo: {
+        version: TWO_BY_TWO_ANALYSIS_VERSION,
+        method: 'cll',
+        methodPref: 'cll',
+        targetFaces: 'UD',
+        turnMetric: 'htm',
+        doubleTurnDelayMs: 250,
+        splits: { layer: 700, cll: cllMs },
+        layerColor: 'Yellow',
+        cllCase: { id: cllId, shortName: cllId, group: isH1 ? 'H' : 'T', ms: cllMs, pauseCount: 0, pauseMs: 0 },
+        steps: [
+          { phase: 'layer', label: '1st Layer', caseId: 'Yellow', ms: 700, moveCount: 3, execMs: 700 },
+          { phase: 'cll', label: 'CLL', caseId: cllId, ms: cllMs, moveCount: 7, execMs: cllMs - 200, recogMs: 200 }
+        ]
+      }
+    });
+  }
+
+  const cllHtml = renderCllCasesBreakdownHtml(solves, { cllOpen: true, twoByTwoMethod: 'cll' });
+  assert.ok(cllHtml.includes('data-breakdown-sort="last100MedianMs"'));
+  assert.ok(cllHtml.includes('Last 100 Med'));
+  assert.ok(cllHtml.includes('vs Session'));
+  assert.ok(cllHtml.includes('Session Med'));
+  assert.ok(cllHtml.includes('Sorted by slowest Last 100 Median first'));
+  // Even though T1 overall session median includes 30 very slow 2.2s solves, H1 (1.75s) beats T1 (0.65s) in Last 100!
+  const h1Pos = cllHtml.indexOf('data-case-solves-id="H1"');
+  const t1Pos = cllHtml.indexOf('data-case-solves-id="T1"');
+  assert.ok(h1Pos > 0 && t1Pos > 0 && h1Pos < t1Pos, 'H1 should sort before T1 by Last 100 Med');
+
+  // 1st Layer Breakdown defaults to Last 100 when >100 solves
+  const flDefaultHtml = renderFirstLayerBreakdownHtml(solves, { isOpen: true, twoByTwoMethod: 'cll', scope: 'auto' });
+  assert.ok(flDefaultHtml.includes('data-fl-scope="last100"'));
+  assert.ok(flDefaultHtml.includes('data-fl-scope="all"'));
+  assert.ok(flDefaultHtml.includes('Last 100 of 130'));
+  assert.ok(flDefaultHtml.includes('Last 100 Med'));
+  assert.ok(!flDefaultHtml.includes('>White<'), 'Older 30 White solves are outside Last 100');
+
+  const flAllHtml = renderFirstLayerBreakdownHtml(solves, { isOpen: true, twoByTwoMethod: 'cll', scope: 'all' });
+  assert.ok(flAllHtml.includes('(130 solves)'));
+  assert.ok(flAllHtml.includes('White'), 'All scope includes the older 30 White solves');
+});

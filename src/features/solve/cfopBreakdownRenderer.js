@@ -415,14 +415,22 @@ function renderBreakdownCaseTable({
     `;
   }
 
-  const sortState = sortStateByTrack[trackId] || { col: "medianMs", dir: "desc" };
+  const rawSort = sortStateByTrack[trackId];
+  const defaultCol = showLast100Col ? "last100MedianMs" : "medianMs";
+  let resolvedCol = rawSort?.col || defaultCol;
+  if (!showLast100Col && (resolvedCol === "last100MedianMs" || resolvedCol === "delta100Ms")) {
+    resolvedCol = "medianMs";
+  }
+  const sortState = { col: resolvedCol, dir: rawSort?.dir || "desc" };
   const sortedItems = sortBreakdownItems(items, sortState);
   const sortArrow = (col) => sortState.col === col ? (sortState.dir === "asc" ? " ▲" : " ▼") : "";
 
-  // Collect top slowest non-skip drillable case IDs for the one-click "Drill Weakest" button
+  // Collect top slowest non-skip drillable case IDs (Last 100 first when >100 solves)
   const weakestByMedian = [...items]
     .filter(item => !item.isSkip)
-    .sort((a, b) => (b.medianMs || 0) - (a.medianMs || 0));
+    .sort((a, b) => showLast100Col
+      ? ((b.last100MedianMs ?? b.medianMs ?? 0) - (a.last100MedianMs ?? a.medianMs ?? 0))
+      : ((b.medianMs || 0) - (a.medianMs || 0)));
   const weakestIds = [];
   const weakestSeen = new Set();
   for (const item of weakestByMedian) {
@@ -449,24 +457,28 @@ function renderBreakdownCaseTable({
       ? `<span class="cfop-slot-tag">Solved</span>`
       : getCachedCaseSvg(puzzleId, trackId, item.svgCaseId || item.id);
     const solvesBtnHtml = `<button type="button" class="cfop-case-solves-btn" data-case-solves-btn="1" data-case-solves-puzzle="${escapeHtml(puzzleId)}" data-case-solves-track="${escapeHtml(trackId)}" data-case-solves-id="${escapeHtml(item.id)}" data-case-solves-label="${escapeHtml(item.shortName)}" data-case-solves-name="${escapeHtml(item.name || item.shortName)}" data-case-solves-svg="${escapeHtml(item.svgCaseId || item.id)}" title="Inspect all ${item.attempts} solve${item.attempts === 1 ? "" : "s"} for ${escapeHtml(item.shortName)} (Recog, Exec, Moves, Pauses)">${item.attempts} <span aria-hidden="true">&#x2197;</span></button>`;
-    let last100CellHtml = "";
+    let last100CellsHtml = "";
     if (showLast100Col) {
+      const l100Td = item.last100MedianMs != null
+        ? `<td title="${escapeHtml(`Median in last 100 solves (${item.last100Attempts} solve${item.last100Attempts === 1 ? "" : "s"})`)}"><strong>${formatCfopSplitMs(item.last100MedianMs)}</strong> <small class="cfop-sub-meta">(${item.last100Attempts})</small></td>`
+        : `<td><span class="cfop-muted-dash" title="Not seen in the last 100 solves">-</span></td>`;
+      let vsSessTd;
       if (item.delta100) {
         const d = item.delta100;
         const tone = d.direction === "same" ? "neutral" : (d.direction === "faster" ? "better" : "worse");
         const pctText = d.formattedPct && d.direction !== "same" ? ` (${d.formattedPct})` : "";
         const tip = `Last 100 median (${formatCfopSplitMs(item.last100MedianMs)}, ${item.last100Attempts} solve${item.last100Attempts === 1 ? "" : "s"}) vs Session median (${formatCfopSplitMs(item.medianMs)}): ${d.formattedDelta}${pctText}`;
-        last100CellHtml = `
+        vsSessTd = `
           <td class="cfop-delta-cell cfop-delta-${tone}" title="${escapeHtml(tip)}">
-            <div class="cfop-cell-stack">
-              <span class="cfop-split-val">${formatCfopSplitMs(item.last100MedianMs)} <small class="cfop-sub-meta">(${item.last100Attempts})</small></span>
-              <span class="cfop-delta-badge cfop-delta-${tone}">${escapeHtml(d.formattedDelta)}${escapeHtml(pctText)}</span>
-            </div>
+            <span class="cfop-delta-badge cfop-delta-${tone}">${escapeHtml(d.formattedDelta)}${escapeHtml(pctText)}</span>
           </td>
         `;
       } else {
-        last100CellHtml = `<td><span class="cfop-muted-dash" title="Not seen in the last 100 solves">-</span></td>`;
+        vsSessTd = `<td><span class="cfop-muted-dash" title="Not seen in the last 100 solves">-</span></td>`;
       }
+      last100CellsHtml = `${l100Td}${vsSessTd}<td>${formatCfopSplitMs(item.medianMs)}</td>`;
+    } else {
+      last100CellsHtml = `<td><strong>${formatCfopSplitMs(item.medianMs)}</strong></td>`;
     }
     const medPauseCount = item.medianPauseCount ?? item.avgPauseCount ?? 0;
     const medPauseMs = item.medianPauseMs ?? item.avgPauseMs ?? 0;
@@ -481,8 +493,7 @@ function renderBreakdownCaseTable({
         <td class="case-svg-cell"><div class="case-table-svg">${svgDiagram}</div></td>
         ${showGroupCol ? `<td class="cfop-case-group-cell">${escapeHtml(item.group)}</td>` : ""}
         <td>${solvesBtnHtml}</td>
-        <td><strong>${formatCfopSplitMs(item.medianMs)}</strong></td>
-        ${last100CellHtml}
+        ${last100CellsHtml}
         <td><strong>${formatCfopSplitMs(item.trimMeanMs)}</strong></td>
         <td>${formatCfopSplitMs(item.bestMs)}</td>
         <td>${formatCfopSplitMs(item.worstMs)}</td>
@@ -517,8 +528,11 @@ function renderBreakdownCaseTable({
                 <th scope="col">Cube</th>
                 ${showGroupCol ? `<th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="group">Group<span class="sort-icon">${sortArrow("group")}</span></th>` : ""}
                 <th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="attempts">Solves<span class="sort-icon">${sortArrow("attempts")}</span></th>
-                <th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="medianMs" title="Median time (1st priority)">Median<span class="sort-icon">${sortArrow("medianMs")}</span></th>
-                ${showLast100Col ? `<th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="delta100Ms" title="Median in the last 100 solves vs overall session median (click to sort by change)">Last 100<span class="sort-icon">${sortArrow("delta100Ms")}</span></th>` : ""}
+                ${showLast100Col ? `
+                  <th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="last100MedianMs" title="Median time in the last 100 solves (default sort)">Last 100 Med<span class="sort-icon">${sortArrow("last100MedianMs")}</span></th>
+                  <th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="delta100Ms" title="Last 100 median vs overall session median (click to sort by change)">vs Session<span class="sort-icon">${sortArrow("delta100Ms")}</span></th>
+                  <th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="medianMs" title="Overall session median time">Session Med<span class="sort-icon">${sortArrow("medianMs")}</span></th>
+                ` : `<th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="medianMs" title="Median time (1st priority)">Median<span class="sort-icon">${sortArrow("medianMs")}</span></th>`}
                 <th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="trimMeanMs" title="Trimmed mean (excludes top & bottom 10%)">Trim 10%<span class="sort-icon">${sortArrow("trimMeanMs")}</span></th>
                 <th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="bestMs">Best<span class="sort-icon">${sortArrow("bestMs")}</span></th>
                 <th scope="col" class="sortable" data-breakdown-track="${trackId}" data-breakdown-sort="worstMs">Worst<span class="sort-icon">${sortArrow("worstMs")}</span></th>
@@ -588,7 +602,7 @@ export function renderOllPllCasesBreakdownHtml(solvesList, { ollOpen = true, pll
       <div class="layer-log-header" style="margin-top: 20px;">
         <div class="layer-log-title-wrap">
           <h3 class="layer-log-title">3x3 OLL &amp; PLL Case Performance &amp; Pauses (Where to Improve)</h3>
-          <span class="layer-log-hint">Sorted by slowest Median first · Click a row or Solves count to inspect solves · Click badge to drill</span>
+          <span class="layer-log-hint">Sorted by slowest ${hasLast100 ? "Last 100 Median" : "Median"} first · Click a row or Solves count to inspect solves · Click badge to drill</span>
         </div>
       </div>
       <div class="cfop-cases-grid">
@@ -809,13 +823,21 @@ export function renderFirstLayerBreakdownHtml(solvesList, {
   solveEntries = null,
   badLimit = 10,
   badSort = "moves",
-  badShowHidden = false
+  badShowHidden = false,
+  scope = "auto"
 } = {}) {
   const metricOpts = {
     turnMetric: sanitizeTurnMetric(turnMetric),
     doubleTurnDelayMs: sanitizeDoubleTurnDelayMs(doubleTurnDelayMs)
   };
-  const stats = computeFirstLayerStats(solvesList, {
+  const hasLast100 = Array.isArray(solvesList) && solvesList.length > 100;
+  const effectiveScope = hasLast100 ? (scope === "all" ? "all" : "last100") : "all";
+  const scopedSolves = effectiveScope === "last100" ? solvesList.slice(-100) : solvesList;
+  const scopedEntries = (effectiveScope === "last100" && Array.isArray(solveEntries))
+    ? solveEntries.slice(-100)
+    : solveEntries;
+
+  const stats = computeFirstLayerStats(scopedSolves, {
     twoByTwoMethod,
     layerTargetFaces,
     ...metricOpts
@@ -823,6 +845,17 @@ export function renderFirstLayerBreakdownHtml(solvesList, {
   if (!stats || stats.totalSolves === 0) {
     return "";
   }
+  const allStats = (effectiveScope === "last100")
+    ? computeFirstLayerStats(solvesList, { twoByTwoMethod, layerTargetFaces, ...metricOpts })
+    : null;
+  const scopeToggleHtml = hasLast100
+    ? `
+      <div class="cfop-metric-pills" role="group" aria-label="1st Layer breakdown scope">
+        <button type="button" class="cfop-metric-pill ${effectiveScope === "last100" ? "active" : ""}" data-fl-scope="last100" aria-pressed="${effectiveScope === "last100" ? "true" : "false"}">Last 100</button>
+        <button type="button" class="cfop-metric-pill ${effectiveScope === "all" ? "active" : ""}" data-fl-scope="all" aria-pressed="${effectiveScope === "all" ? "true" : "false"}">All (${solvesList.length.toLocaleString()})</button>
+      </div>
+    `
+    : "";
 
   const metricTag = metricOpts.turnMetric.toUpperCase();
   const colorRowsHtml = stats.byColor.map(row => `
@@ -840,20 +873,25 @@ export function renderFirstLayerBreakdownHtml(solvesList, {
     </tr>
   `).join("");
 
+  const titleCountMeta = effectiveScope === "last100"
+    ? `Last 100 of ${solvesList.length.toLocaleString()}`
+    : `${stats.totalSolves} solve${stats.totalSolves === 1 ? "" : "s"}`;
+
   return `
     <div class="cfop-cases-improvement-section first-layer-breakdown-section">
       <div class="cfop-case-breakdown-card stats-subwidget ${isOpen ? "" : "is-collapsed"}" data-stats-widget="firstLayerBreakdown">
         <div class="cfop-case-breakdown-head stats-subwidget-head">
           <button type="button" class="stats-subwidget-toggle" data-stats-collapse="firstLayerBreakdown" aria-expanded="${isOpen ? "true" : "false"}">
             <span class="chevron" aria-hidden="true"></span>
-            <span class="stats-subwidget-title">2x2 ${escapeHtml(stats.phaseLabel)} Breakdown (${stats.totalSolves} solve${stats.totalSolves === 1 ? "" : "s"})</span>
+            <span class="stats-subwidget-title">2x2 ${escapeHtml(stats.phaseLabel)} Breakdown (${titleCountMeta})</span>
             <span class="cfop-case-breakdown-sub">By color, move count (${metricTag}), time &amp; move distributions — Median &amp; Trim 10%</span>
           </button>
+          ${scopeToggleHtml}
         </div>
         <div class="stats-subwidget-body">
           <div class="first-layer-summary-grid">
             <div class="case-solves-stat"><span class="case-solves-stat-label">Solves</span><strong class="case-solves-stat-val">${stats.totalSolves}</strong></div>
-            <div class="case-solves-stat is-median"><span class="case-solves-stat-label">Median</span><strong class="case-solves-stat-val">${formatCfopSplitMs(stats.medianMs)}</strong></div>
+            <div class="case-solves-stat is-median"><span class="case-solves-stat-label">${effectiveScope === "last100" ? "Last 100 Med" : "Median"}</span><strong class="case-solves-stat-val">${formatCfopSplitMs(stats.medianMs)}${allStats?.medianMs != null ? ` <small class="cfop-sub-meta">(All: ${formatCfopSplitMs(allStats.medianMs)})</small>` : ""}</strong></div>
             <div class="case-solves-stat is-trim"><span class="case-solves-stat-label">Trim 10%</span><strong class="case-solves-stat-val">${formatCfopSplitMs(stats.trimMeanMs)}</strong></div>
             <div class="case-solves-stat is-best"><span class="case-solves-stat-label">Best / Worst</span><strong class="case-solves-stat-val">${formatCfopSplitMs(stats.bestMs)} <small class="cfop-sub-meta">/ ${formatCfopSplitMs(stats.worstMs)}</small></strong></div>
             <div class="case-solves-stat"><span class="case-solves-stat-label">Moves (${metricTag}) Med / Trim</span><strong class="case-solves-stat-val">${stats.medianMoves ?? "-"} <small class="cfop-sub-meta">/ ${stats.trimMoves ?? "-"}</small></strong></div>
@@ -882,12 +920,12 @@ export function renderFirstLayerBreakdownHtml(solvesList, {
               <tbody>${colorRowsHtml}</tbody>
             </table>
           </div>
-          ${renderBadFirstLayerSolvesSectionHtml(solvesList, {
+          ${renderBadFirstLayerSolvesSectionHtml(scopedSolves, {
             phaseLabel: stats.phaseLabel,
             twoByTwoMethod,
             layerTargetFaces,
             metricOpts,
-            solveEntries,
+            solveEntries: scopedEntries,
             badLimit,
             badSort,
             badShowHidden
@@ -922,7 +960,7 @@ export function renderCllCasesBreakdownHtml(solvesList, { cllOpen = true, sortSt
       <div class="layer-log-header" style="margin-top: 20px;">
         <div class="layer-log-title-wrap">
           <h3 class="layer-log-title">2x2 CLL Case Performance &amp; Pauses (Where to Improve)</h3>
-          <span class="layer-log-hint">Color-neutral 1st Layer + CLL · Sorted by slowest Median first · Click a row or Solves count to inspect solves · Click badge to drill</span>
+          <span class="layer-log-hint">Color-neutral 1st Layer + CLL · Sorted by slowest ${hasLast100 ? "Last 100 Median" : "Median"} first · Click a row or Solves count to inspect solves · Click badge to drill</span>
         </div>
       </div>
       <div class="cfop-cases-grid">

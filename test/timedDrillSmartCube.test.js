@@ -233,3 +233,77 @@ test('Spacebar start in CLL Timed Drill with Smart Cube connected auto-stops on 
     smartCube.currentHardwareScramble = prevHwScramble;
   }
 });
+
+test('Session timingMode enforces Spacebar/Timer vs Smart Cube auto-start', async () => {
+  await getSolvedPatterns('222');
+
+  const prevStatus = smartCube.status;
+  const prevName = smartCube.deviceName;
+  const prevPattern = smartCube.currentPattern;
+  const prevSolvedPatterns = smartCube.solvedPatterns;
+  const prevHwScramble = smartCube.currentHardwareScramble;
+  const prevPerfNow = performance.now;
+
+  let nowMs = 60000;
+  performance.now = () => nowMs;
+  smartCube.status = 'connected';
+  smartCube.deviceName = 'TestMoYu222';
+
+  let stage = 'ready';
+  const scUi = {
+    getSmartCubeStage: () => stage,
+    setSmartCubeStage: (next) => { stage = next; },
+    updateSmartCubeIndicator: () => {},
+    clearScrambleCorrectionDelay: () => {},
+    resetScrambleTracker: () => {},
+    renderSmartScrambleAssistant: () => {}
+  };
+
+  const store = new AppStore();
+  store.state.mode = 'solve';
+  store.state.currentPuzzle = '222';
+  store.state.solveTarget = 'full';
+  store.state.solveInspection = false;
+
+  const timerCtrl = createTimerController({
+    appStore: store,
+    solveReplayViewer: { open: () => {} },
+    getSmartCubeUi: () => scUi,
+    nowFn: () => nowMs
+  });
+
+  try {
+    // 1. No Timer ("cube") session blocks Spacebar arming when Smart Cube is connected
+    const sess = store.getActiveSession();
+    sess.timingMode = 'cube';
+    timerCtrl.armSolve();
+    assert.strictEqual(timerCtrl.getSolveState(), 'idle', 'No Timer session must block Spacebar arming with Smart Cube connected');
+
+    // 2. With Timer ("timer") session allows Spacebar arming and records pickupMs + timingMode: "timer"
+    sess.timingMode = 'timer';
+    await smartCube.setScramble("R U R' U'", '222');
+    timerCtrl.armSolve();
+    assert.strictEqual(timerCtrl.getSolveState(), 'armed');
+
+    nowMs = 60150;
+    timerCtrl.onSolveKeyUp({ code: 'Space', preventDefault: () => {} });
+    assert.strictEqual(timerCtrl.getSolveState(), 'running');
+    assert.strictEqual(timerCtrl.isTimerDriven(), true);
+
+    nowMs = 60400; // 250ms pickup
+    timerCtrl.recordRunningMove('U', false);
+    nowMs = 61000;
+    timerCtrl.stopSolve(false);
+
+    assert.strictEqual(store.state.lastSolve.timingMode, 'timer');
+    assert.strictEqual(store.state.lastSolve.pickupMs, 250);
+  } finally {
+    timerCtrl.cancelSolve();
+    performance.now = prevPerfNow;
+    smartCube.status = prevStatus;
+    smartCube.deviceName = prevName;
+    smartCube.currentPattern = prevPattern;
+    smartCube.solvedPatterns = prevSolvedPatterns;
+    smartCube.currentHardwareScramble = prevHwScramble;
+  }
+});

@@ -83,11 +83,11 @@ export function createSessionLogEventBinder({
     });
     if (!plan.canSplit) return;
     const destLines = plan.destinations
-      .map(d => `- Move ${d.count} ${d.puzzleLabel ? `${d.puzzleLabel} ` : ""}"${d.targetLabel}" solve${d.count === 1 ? "" : "s"} -> ${d.action === "merge" ? "existing session" : "new session"} "${d.sessionName}"`)
+      .map(d => `- Move ${d.count} ${d.puzzleLabel ? `${d.puzzleLabel} ` : ""}"${d.targetLabel}${d.timingLabel ? ` · ${d.timingLabel}` : ""}" solve${d.count === 1 ? "" : "s"} -> ${d.action === "merge" ? "existing session" : "new session"} "${d.sessionName}"`)
       .join("\n");
     const ok = await modalManager.confirmDialog({
       title: "Split Mixed Session",
-      message: `"${curSess.name}" contains solves from multiple targets or puzzles.\n\nKeep ${plan.keepCount} "${plan.keepTargetLabel}" solve${plan.keepCount === 1 ? "" : "s"} in "${curSess.name}":\n${destLines}`,
+      message: `"${curSess.name}" contains solves from multiple ${plan.hasTimingSplit && plan.hasTargetSplit ? "targets and timing modes" : (plan.hasTimingSplit ? "timing modes (With Timer vs No Timer)" : "targets or puzzles")}.\n\nKeep ${plan.keepCount} "${plan.keepTargetLabel}${plan.keepTimingLabel ? ` · ${plan.keepTimingLabel}` : ""}" solve${plan.keepCount === 1 ? "" : "s"} in "${curSess.name}":\n${destLines}`,
       confirmLabel: `Split ${plan.movedCount} Solve${plan.movedCount === 1 ? "" : "s"}`
     });
     if (!ok) return;
@@ -347,6 +347,17 @@ export function createSessionLogEventBinder({
             return;
           }
 
+          const flScopeBtn = closest("[data-fl-scope]");
+          if (flScopeBtn) {
+            e.stopPropagation();
+            const nextScope = flScopeBtn.dataset.flScope === "all" ? "all" : "last100";
+            if (viewState.firstLayerScope !== nextScope) {
+              viewState.firstLayerScope = nextScope;
+              onRender?.(container);
+            }
+            return;
+          }
+
           const flHideBtn = closest("[data-fl-hide-index]");
           if (flHideBtn) {
             e.stopPropagation();
@@ -403,9 +414,13 @@ export function createSessionLogEventBinder({
             const trackId = bdSortTh.dataset.breakdownTrack || "oll";
             const col = bdSortTh.dataset.breakdownSort;
             if (!col) return;
-            const cur = viewState.ollPllBreakdownSort[trackId] || { col: "medianMs", dir: "desc" };
-            if (cur.col === col) cur.dir = cur.dir === "asc" ? "desc" : "asc";
-            else {
+            const defaultCol = activeCtx.hasLast100Breakdown ? "last100MedianMs" : "medianMs";
+            const cur = viewState.ollPllBreakdownSort[trackId] || { col: null, dir: "desc" };
+            const effectiveCurCol = cur.col || defaultCol;
+            if (effectiveCurCol === col) {
+              cur.col = col;
+              cur.dir = cur.dir === "asc" ? "desc" : "asc";
+            } else {
               cur.col = col;
               cur.dir = (col === "shortName" || col === "group" || col === "bestMs" || col === "delta100Ms") ? "asc" : "desc";
             }
@@ -753,14 +768,29 @@ export function createSessionLogEventBinder({
       });
     });
 
+    container.querySelectorAll("[data-fl-scope]").forEach(btn => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const nextScope = btn.dataset.flScope === "all" ? "all" : "last100";
+        if (viewState.firstLayerScope !== nextScope) {
+          viewState.firstLayerScope = nextScope;
+          onRender?.(container);
+        }
+      });
+    });
+
     container.querySelectorAll("th[data-breakdown-sort]").forEach(th => {
       th.addEventListener("click", () => {
         const trackId = th.dataset.breakdownTrack || "oll";
         const col = th.dataset.breakdownSort;
         if (!col) return;
-        const cur = viewState.ollPllBreakdownSort[trackId] || { col: "medianMs", dir: "desc" };
-        if (cur.col === col) cur.dir = cur.dir === "asc" ? "desc" : "asc";
-        else {
+        const defaultCol = ctx.hasLast100Breakdown ? "last100MedianMs" : "medianMs";
+        const cur = viewState.ollPllBreakdownSort[trackId] || { col: null, dir: "desc" };
+        const effectiveCurCol = cur.col || defaultCol;
+        if (effectiveCurCol === col) {
+          cur.col = col;
+          cur.dir = cur.dir === "asc" ? "desc" : "asc";
+        } else {
           cur.col = col;
           cur.dir = (col === "shortName" || col === "group" || col === "bestMs" || col === "delta100Ms") ? "asc" : "desc";
         }

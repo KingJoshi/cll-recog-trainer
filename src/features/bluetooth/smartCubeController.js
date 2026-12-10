@@ -9,6 +9,7 @@ import { escapeHtml } from '../../services/htmlUtils.js';
 import { playScrambleCompleteChime, playDisconnectAlertSound } from '../../services/audioService.js';
 import { showToast } from '../../ui/toastService.js';
 import { isTimerViewMode, isExperimentalEnabled } from '../../state/appStore.js';
+import { getEffectiveSessionTimingMode } from '../../state/sessionStore.js';
 import { isInstantTimedDrillMode } from '../solve/timerController.js';
 
 const SCRAMBLE_CORRECTION_DELAY_MS = 180;
@@ -152,6 +153,7 @@ export function createSmartCubeController({
   let scrambleSuppressTransient = false;
   let scrambleErrorVisible = false;
   let pendingSolveCubeUpdateRaf = null;
+  let lastTimerRequiredToastAt = 0;
 
   function resolveTrackerScramble(scrambleStr) {
     return scrambleStr || "";
@@ -913,6 +915,20 @@ export function createSmartCubeController({
       if (solveState !== "running" && solveState !== "armed" &&
           (solveState === "inspecting" || smartCubeStage === "inspecting" || (smartCubeStage === "ready" && solveState === "idle"))) {
         if (isRotation) return;
+        const sessionTiming = getEffectiveSessionTimingMode(appStore.getActiveSession?.());
+        if (sessionTiming === "timer") {
+          const nowTs = Date.now();
+          if (nowTs - lastTimerRequiredToastAt >= 2800) {
+            lastTimerRequiredToastAt = nowTs;
+            showToast(
+              "This session requires a timer — press Spacebar (or start your Smart Timer) before solving, or switch to a No Timer session.",
+              "warning",
+              3400
+            );
+          }
+          request3DCubeUpdate();
+          return;
+        }
         smartCubeStage = "solving";
         timerCtrl.startSolveFromFirstSmartMove(move);
         request3DCubeUpdate();

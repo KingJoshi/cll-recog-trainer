@@ -27,7 +27,7 @@ import { getSolveTime, computeMedianDelta, computeMedianFloat, minOf, maxOf } fr
 import { escapeHtml, formatSolveTime, formatCfopSplitMs } from '../../services/htmlUtils.js';
 
 export function createCaseSolveStatsView({ appStore, onStartAlgDrill = null, onOpenCaseSolves = null } = {}) {
-  const sortState = { col: "median", dir: "desc" };
+  const sortState = { col: null, dir: "desc" };
 
   function render(container) {
     if (!container) return;
@@ -128,14 +128,24 @@ export function createCaseSolveStatsView({ appStore, onStartAlgDrill = null, onO
     const showCubeSvgCol = isOllTrack || isPllTrack || isCllTrack;
     const showGroupCol = !isPllTrack;
 
+    let resolvedSortCol = sortState.col || (hasLast100 ? "last100Median" : "median");
+    if (!hasLast100 && (resolvedSortCol === "last100Median" || resolvedSortCol === "delta100Ms")) {
+      resolvedSortCol = "median";
+    }
+
     const sortCols = [
       { key: "case", label: "Case" },
       ...(showCubeSvgCol ? [{ key: "cube", label: "Cube", unsortable: true }] : []),
       ...(showGroupCol ? [{ key: "name", label: isOllTrack ? "Group" : "Name / Group" }] : []),
       { key: "attempts", label: "Attempts" },
       { key: "best", label: "Best", title: "Best time" },
-      { key: "median", label: "Median", title: "Median time (1st priority)" },
-      ...(hasLast100 ? [{ key: "delta100Ms", label: "Last 100", title: "Median in the last 100 solves vs overall session median (click to sort by change)" }] : []),
+      ...(hasLast100 ? [
+        { key: "last100Median", label: "Last 100 Med", title: "Median time in the last 100 solves (default sort)" },
+        { key: "delta100Ms", label: "vs Session", title: "Last 100 median vs overall session median (click to sort by change)" },
+        { key: "median", label: "Session Med", title: "Overall session median time" }
+      ] : [
+        { key: "median", label: "Median", title: "Median time (1st priority)" }
+      ]),
       { key: "trimMean", label: "TrimMean 10%", title: "Trimmed mean (excludes top & bottom 10%)" },
       { key: "worst", label: "Worst", title: "Worst time" },
       { key: "medianPauseCount", label: "Pauses (Med)", title: "Median pauses per solve" },
@@ -148,7 +158,7 @@ export function createCaseSolveStatsView({ appStore, onStartAlgDrill = null, onO
         html += `<th scope="col">${col.label}</th>`;
         return;
       }
-      const isSorted = sortState.col === col.key;
+      const isSorted = resolvedSortCol === col.key;
       const arrow = isSorted ? (sortState.dir === "asc" ? " ▲" : " ▼") : "";
       html += `<th scope="col" class="sortable" data-sort="${col.key}" title="${col.title || ("Sort by " + col.label)}">${col.label}<span class="sort-icon">${arrow}</span></th>`;
     });
@@ -187,12 +197,12 @@ export function createCaseSolveStatsView({ appStore, onStartAlgDrill = null, onO
     });
 
     caseStatsList.sort((a, b) => {
-      let valA = a[sortState.col];
-      let valB = b[sortState.col];
-      if (sortState.col === "case") {
+      let valA = a[resolvedSortCol];
+      let valB = b[resolvedSortCol];
+      if (resolvedSortCol === "case") {
         valA = caseOrderMap.get(a.id) ?? 0;
         valB = caseOrderMap.get(b.id) ?? 0;
-      } else if (sortState.col === "delta100Ms") {
+      } else if (resolvedSortCol === "delta100Ms" || resolvedSortCol === "last100Median") {
         const aOk = typeof valA === "number" && Number.isFinite(valA);
         const bOk = typeof valB === "number" && Number.isFinite(valB);
         if (!aOk && !bOk) return (b.median || 0) - (a.median || 0);
@@ -205,7 +215,9 @@ export function createCaseSolveStatsView({ appStore, onStartAlgDrill = null, onO
     });
 
     const weakestCaseIds = [...caseStatsList]
-      .sort((a, b) => (b.median || 0) - (a.median || 0))
+      .sort((a, b) => hasLast100
+        ? ((b.last100Median ?? b.median ?? 0) - (a.last100Median ?? a.median ?? 0))
+        : ((b.median || 0) - (a.median || 0)))
       .slice(0, 5)
       .map(x => x.id);
 
@@ -219,20 +231,21 @@ export function createCaseSolveStatsView({ appStore, onStartAlgDrill = null, onO
       const attemptsHtml = typeof onOpenCaseSolves === "function"
         ? `<button type="button" class="cfop-case-solves-btn" data-stats-case-solves="${escapeHtml(stat.id)}" data-case-solves-name="${escapeHtml(stat.name)}" title="Inspect all ${stat.attempts} solve${stat.attempts === 1 ? "" : "s"} for ${escapeHtml(stat.id)}">${stat.attempts} <span aria-hidden="true">&#x2197;</span></button>`
         : `${stat.attempts}`;
-      const renderLast100Td = (lastMed, sessMed, lastAttempts, d) => {
-        if (!hasLast100) return "";
-        if (!d) return `<td><span class="cfop-muted-dash" title="Not seen in the last 100 solves">-</span></td>`;
-        const tone = d.direction === "same" ? "neutral" : (d.direction === "faster" ? "better" : "worse");
-        const pctText = d.formattedPct && d.direction !== "same" ? ` (${d.formattedPct})` : "";
-        const tip = `Last 100 median (${formatSolveTime(lastMed)}, ${lastAttempts} solve${lastAttempts === 1 ? "" : "s"}) vs Session median (${formatSolveTime(sessMed)}): ${d.formattedDelta}${pctText}`;
-        return `
-          <td class="cfop-delta-cell cfop-delta-${tone}" title="${escapeHtml(tip)}">
-            <div class="cfop-cell-stack">
-              <span class="cfop-split-val">${formatSolveTime(lastMed)} <small class="cfop-sub-meta">(${lastAttempts})</small></span>
-              <span class="cfop-delta-badge cfop-delta-${tone}">${escapeHtml(d.formattedDelta)}${escapeHtml(pctText)}</span>
-            </div>
-          </td>
-        `;
+      const renderLast100Cols = (lastMed, sessMed, lastAttempts, d) => {
+        if (!hasLast100) return `<td><strong>${formatSolveTime(sessMed)}</strong></td>`;
+        const l100Td = lastMed != null
+          ? `<td title="${escapeHtml(`Median in last 100 solves (${lastAttempts} solve${lastAttempts === 1 ? "" : "s"})`)}"><strong>${formatSolveTime(lastMed)}</strong> <small class="cfop-sub-meta">(${lastAttempts})</small></td>`
+          : `<td><span class="cfop-muted-dash" title="Not seen in the last 100 solves">-</span></td>`;
+        let vsSessTd;
+        if (d) {
+          const tone = d.direction === "same" ? "neutral" : (d.direction === "faster" ? "better" : "worse");
+          const pctText = d.formattedPct && d.direction !== "same" ? ` (${d.formattedPct})` : "";
+          const tip = `Last 100 median (${formatSolveTime(lastMed)}, ${lastAttempts} solve${lastAttempts === 1 ? "" : "s"}) vs Session median (${formatSolveTime(sessMed)}): ${d.formattedDelta}${pctText}`;
+          vsSessTd = `<td class="cfop-delta-cell cfop-delta-${tone}" title="${escapeHtml(tip)}"><span class="cfop-delta-badge cfop-delta-${tone}">${escapeHtml(d.formattedDelta)}${escapeHtml(pctText)}</span></td>`;
+        } else {
+          vsSessTd = `<td><span class="cfop-muted-dash" title="Not seen in the last 100 solves">-</span></td>`;
+        }
+        return `${l100Td}${vsSessTd}<td>${formatSolveTime(sessMed)}</td>`;
       };
 
       html += `<tr class="${typeof onOpenCaseSolves === "function" ? "cfop-case-row-clickable" : ""}" data-stats-case-solves="${escapeHtml(stat.id)}" data-case-solves-name="${escapeHtml(stat.name)}">
@@ -241,8 +254,7 @@ export function createCaseSolveStatsView({ appStore, onStartAlgDrill = null, onO
         ${showGroupCol ? `<td class="case-stat-name-cell">${escapeHtml(stat.name)}</td>` : ""}
         <td>${attemptsHtml}</td>
         <td>${formatSolveTime(stat.best)}</td>
-        <td><strong>${formatSolveTime(stat.median)}</strong></td>
-        ${renderLast100Td(stat.last100Median, stat.median, stat.last100Attempts, stat.delta100)}
+        ${renderLast100Cols(stat.last100Median, stat.median, stat.last100Attempts, stat.delta100)}
         <td><strong>${formatSolveTime(stat.trimMean)}</strong></td>
         <td>${formatSolveTime(stat.worst)}</td>
         <td>${stat.medianPauseCount}</td>
@@ -273,15 +285,20 @@ export function createCaseSolveStatsView({ appStore, onStartAlgDrill = null, onO
       const totalMedian = computeMedian(allTimes);
       const totalLast100Med = hasLast100 && allRecentTimes.length > 0 ? computeMedian(allRecentTimes) : null;
       const totalDelta100 = totalLast100Med != null ? computeMedianDelta(totalLast100Med, totalMedian) : null;
-      let totalLast100Td = "";
-      if (hasLast100) {
+      let totalColsHtml;
+      if (!hasLast100) {
+        totalColsHtml = `<td><strong>${formatSolveTime(totalMedian)}</strong></td>`;
+      } else {
+        const l100Td = totalLast100Med != null
+          ? `<td><strong>${formatSolveTime(totalLast100Med)}</strong> <small class="cfop-sub-meta">(${allRecentTimes.length})</small></td>`
+          : `<td>-</td>`;
+        let vsSessTd = `<td>-</td>`;
         if (totalDelta100) {
           const tone = totalDelta100.direction === "same" ? "neutral" : (totalDelta100.direction === "faster" ? "better" : "worse");
           const pctText = totalDelta100.formattedPct && totalDelta100.direction !== "same" ? ` (${totalDelta100.formattedPct})` : "";
-          totalLast100Td = `<td class="cfop-delta-cell cfop-delta-${tone}"><div class="cfop-cell-stack"><span class="cfop-split-val">${formatSolveTime(totalLast100Med)} <small class="cfop-sub-meta">(${allRecentTimes.length})</small></span><span class="cfop-delta-badge cfop-delta-${tone}">${escapeHtml(totalDelta100.formattedDelta)}${escapeHtml(pctText)}</span></div></td>`;
-        } else {
-          totalLast100Td = `<td>-</td>`;
+          vsSessTd = `<td class="cfop-delta-cell cfop-delta-${tone}"><span class="cfop-delta-badge cfop-delta-${tone}">${escapeHtml(totalDelta100.formattedDelta)}${escapeHtml(pctText)}</span></td>`;
         }
+        totalColsHtml = `${l100Td}${vsSessTd}<td>${formatSolveTime(totalMedian)}</td>`;
       }
       html += `<tfoot><tr>
         <th scope="row">Total</th>
@@ -289,8 +306,7 @@ export function createCaseSolveStatsView({ appStore, onStartAlgDrill = null, onO
         ${showGroupCol ? `<td class="case-stat-name-cell">${caseStatsList.length} cases</td>` : ""}
         <td>${totalAttempts}</td>
         <td>${formatSolveTime(minOf(allTimes))}</td>
-        <td><strong>${formatSolveTime(totalMedian)}</strong></td>
-        ${totalLast100Td}
+        ${totalColsHtml}
         <td><strong>${formatSolveTime(computeTrimmedMean(allTimes, 0.10))}</strong></td>
         <td>${formatSolveTime(maxOf(allTimes))}</td>
         <td>${computeMedianFloat(allPauseCounts, 1) ?? 0}</td>
@@ -308,7 +324,7 @@ export function createCaseSolveStatsView({ appStore, onStartAlgDrill = null, onO
       ` + html;
     }
     container.innerHTML = html;
-    attachSortListeners(container);
+    attachSortListeners(container, hasLast100 ? "last100Median" : "median");
     if (typeof onOpenCaseSolves === "function") {
       const openStatsCaseSolves = (el) => {
         const id = el?.dataset?.statsCaseSolves;
@@ -351,16 +367,18 @@ export function createCaseSolveStatsView({ appStore, onStartAlgDrill = null, onO
     }
   }
 
-  function attachSortListeners(container) {
+  function attachSortListeners(container, activeDefaultCol = "median") {
     container.querySelectorAll("th.sortable").forEach(th => {
       th.addEventListener("click", () => {
         const col = th.dataset.sort;
         if (!col) return;
-        if (sortState.col === col) {
+        const effectiveCurCol = sortState.col || activeDefaultCol;
+        if (effectiveCurCol === col) {
+          sortState.col = col;
           sortState.dir = sortState.dir === "asc" ? "desc" : "asc";
         } else {
           sortState.col = col;
-          sortState.dir = ["case", "name", "best", "median", "delta100Ms", "trimMean", "worst"].includes(col) ? "asc" : "desc";
+          sortState.dir = ["case", "name", "best", "delta100Ms", "trimMean", "worst"].includes(col) ? "asc" : "desc";
         }
         render(container);
       });

@@ -33,6 +33,7 @@ test.describe("Cubing.cc production E2E verification", () => {
     const scrambleText = page.locator("#solveScrambleText");
 
     await expect(solveSurface).toBeVisible();
+    await expect(page.locator("#solveSessionTimingBadge")).toBeVisible();
     await expect(displayContainer).toBeVisible();
     await expect(displayContainer.locator("scramble-display")).toHaveCount(1);
     await expect(scrambleText).toBeVisible();
@@ -156,6 +157,14 @@ test.describe("Cubing.cc production E2E verification", () => {
     await targetFilter.selectOption("full");
     await expect(targetFilter).toHaveValue("full");
     await targetFilter.selectOption("all");
+    const timingFilter = page.locator("#settingsSessionsTimingFilter");
+    await expect(timingFilter).toBeVisible();
+    await expect(timingFilter).toHaveValue("all");
+    await timingFilter.selectOption("timer");
+    await expect(timingFilter).toHaveValue("timer");
+    await timingFilter.selectOption("cube");
+    await expect(timingFilter).toHaveValue("cube");
+    await timingFilter.selectOption("all");
     await expect(page.locator("#settingsSessionsRestructureBtn")).toBeVisible();
 
     // Verify zero horizontal overflow and distinct action tiers inside Sessions panel
@@ -168,6 +177,7 @@ test.describe("Cubing.cc production E2E verification", () => {
         "settingsNewSessionBtn",
         "settingsSessionsMergeBtn",
         "settingsSessionsRestructureBtn",
+        "settingsSessionsTimingFilter",
         "settingsSessionsShowAllBtn",
         "settingsSessionsHideEmptyBtn",
         "settingsSessionsDeleteEmptyBtn"

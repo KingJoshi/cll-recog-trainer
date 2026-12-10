@@ -2,7 +2,11 @@
 
 import { PUZZLES, getSolveTargetsForPuzzle } from '../../data/algRegistry.js';
 import { isBetaTrack, isTrackEnabled } from '../../state/appStore.js';
-import { getDropdownSessionsForPuzzle } from '../../state/sessionStore.js';
+import {
+  getDropdownSessionsForPuzzle,
+  getEffectiveSessionTimingMode,
+  normalizeSessionTimingMode
+} from '../../state/sessionStore.js';
 import { escapeHtml } from '../../services/htmlUtils.js';
 import { recordTombstone } from '../../services/syncStorage.js';
 import { showToast } from '../../ui/toastService.js';
@@ -18,6 +22,7 @@ export function createSessionModalController({
   const titleEl = typeof document !== "undefined" ? document.getElementById("sessionModalTitle") : null;
   const nameInput = typeof document !== "undefined" ? document.getElementById("sessionNameInput") : null;
   const defaultTarget = typeof document !== "undefined" ? document.getElementById("sessionDefaultTarget") : null;
+  const timingModeSelect = typeof document !== "undefined" ? document.getElementById("sessionTimingModeSelect") : null;
   const showCubeCheckbox = typeof document !== "undefined" ? document.getElementById("sessionShowCubeCheckbox") : null;
   const inspectionCheckbox = typeof document !== "undefined" ? document.getElementById("sessionInspectionCheckbox") : null;
   const showInDropdownCheckbox = typeof document !== "undefined" ? document.getElementById("sessionShowInDropdownCheckbox") : null;
@@ -27,11 +32,36 @@ export function createSessionModalController({
   const saveBtn = typeof document !== "undefined" ? document.getElementById("sessionModalSaveBtn") : null;
 
   const solveSessionSelect = typeof document !== "undefined" ? document.getElementById("solveSessionSelect") : null;
+  const sessionTimingBadge = typeof document !== "undefined" ? document.getElementById("solveSessionTimingBadge") : null;
   const newSessionBtn = typeof document !== "undefined" ? document.getElementById("newSessionBtn") : null;
   const renameSessionBtn = typeof document !== "undefined" ? document.getElementById("renameSessionBtn") : null;
   const deleteSessionBtn = typeof document !== "undefined" ? document.getElementById("deleteSessionBtn") : null;
 
   let sessionModalMode = "create";
+  let timingTouchedByUser = false;
+
+  function getDefaultTimingForTarget(tgt) {
+    return (!tgt || tgt === "full" || tgt === "timer-drill") ? "timer" : "cube";
+  }
+
+  function updateSessionTimingBadge(sess = appStore.getActiveSession?.()) {
+    if (!sessionTimingBadge || !sess) return;
+    const mode = getEffectiveSessionTimingMode(sess);
+    if (mode === "mixed") {
+      sessionTimingBadge.textContent = "Mixed Timing";
+      sessionTimingBadge.title = "Contains both timed and no-timer solves — split in Stats or Settings to separate";
+      sessionTimingBadge.dataset.timingMode = "mixed";
+    } else if (mode === "cube") {
+      sessionTimingBadge.textContent = "🧊 No Timer";
+      sessionTimingBadge.title = "No Timer session — Smart Cube auto-starts and stops without pick-up/put-down";
+      sessionTimingBadge.dataset.timingMode = "cube";
+    } else {
+      sessionTimingBadge.textContent = "⏱ Timer";
+      sessionTimingBadge.title = "With Timer session — start Spacebar or Smart Timer before solving";
+      sessionTimingBadge.dataset.timingMode = "timer";
+    }
+    sessionTimingBadge.hidden = false;
+  }
 
   function populateSessionSelect() {
     const s = appStore.state;
@@ -41,6 +71,7 @@ export function createSessionModalController({
         `<option value="${escapeHtml(sess.id)}" ${sess.id === s.activeSessionId ? "selected" : ""}>${escapeHtml(sess.name)} (${sess.solves ? sess.solves.length : 0})</option>`
       ).join("");
     }
+    updateSessionTimingBadge();
   }
 
   function populateTargetOptions(puzzleId, selectedTarget) {
@@ -60,6 +91,7 @@ export function createSessionModalController({
   function open(mode = "create") {
     if (!modal) return;
     sessionModalMode = mode;
+    timingTouchedByUser = false;
     const s = appStore.state;
     const current = appStore.getActiveSession();
     const targetField = document.getElementById("sessionTargetField");
@@ -90,8 +122,18 @@ export function createSessionModalController({
           defaultTarget.removeAttribute("title");
         }
       }
+      if (timingModeSelect) {
+        const effTiming = getEffectiveSessionTimingMode(current);
+        timingModeSelect.value = effTiming === "cube" ? "cube" : "timer";
+        timingModeSelect.disabled = hasSolves;
+        if (hasSolves) {
+          timingModeSelect.title = "Timing mode is locked once a session has recorded solves so timed and no-timer solves never mix.";
+        } else {
+          timingModeSelect.removeAttribute("title");
+        }
+      }
       if (hasSolves && optionsScopeHint) {
-        optionsScopeHint.textContent = `${optionsScopeHint.textContent} Solve target is locked while this session has recorded solves.`;
+        optionsScopeHint.textContent = `${optionsScopeHint.textContent} Target & timing mode are locked while this session has recorded solves.`;
       }
       if (showCubeCheckbox) showCubeCheckbox.checked = current.showCube ?? defaultShowCube;
       if (inspectionCheckbox) inspectionCheckbox.checked = current.inspection ?? defaultInspection;
@@ -100,6 +142,11 @@ export function createSessionModalController({
       if (defaultTarget) {
         defaultTarget.disabled = false;
         defaultTarget.removeAttribute("title");
+      }
+      if (timingModeSelect) {
+        timingModeSelect.disabled = false;
+        timingModeSelect.removeAttribute("title");
+        timingModeSelect.value = getDefaultTimingForTarget(defaultTarget?.value || "full");
       }
       const pName = PUZZLES[s.currentPuzzle]?.shortName || PUZZLES[s.currentPuzzle]?.name || s.currentPuzzle;
       if (titleEl) titleEl.textContent = `New ${pName} Session`;
@@ -175,6 +222,7 @@ export function createSessionModalController({
     }
     const s = appStore.state;
     const target = defaultTarget?.value || "full";
+    const timingMode = normalizeSessionTimingMode(timingModeSelect?.value) || getDefaultTimingForTarget(target);
     const defaultShowCube = Boolean(s.globalSolveShowCube ?? s.solveShowCube ?? true);
     const defaultInspection = Boolean(s.globalSolveInspection ?? s.solveInspection ?? true);
     const showCube = showCubeCheckbox ? showCubeCheckbox.checked : defaultShowCube;
@@ -188,8 +236,10 @@ export function createSessionModalController({
       sess.name = name;
       if (!hasSolves) {
         const prevTarget = sess.target || "full";
+        const prevTiming = normalizeSessionTimingMode(sess.timingMode);
         sess.target = target;
-        if (target !== prevTarget && Number(sess.splitAt || 0) > 0) {
+        sess.timingMode = timingMode;
+        if ((target !== prevTarget || timingMode !== prevTiming) && Number(sess.splitAt || 0) > 0) {
           sess.splitAt = now;
         }
       }
@@ -205,6 +255,7 @@ export function createSessionModalController({
         puzzle: s.currentPuzzle,
         name,
         target,
+        timingMode,
         inspection,
         showCube,
         hiddenFromDropdown,
@@ -241,6 +292,14 @@ export function createSessionModalController({
       e.preventDefault();
       handleSave();
     }
+  });
+  defaultTarget?.addEventListener("change", () => {
+    if (sessionModalMode === "create" && timingModeSelect && !timingTouchedByUser) {
+      timingModeSelect.value = getDefaultTimingForTarget(defaultTarget.value);
+    }
+  });
+  timingModeSelect?.addEventListener("change", () => {
+    timingTouchedByUser = true;
   });
   solveSessionSelect?.addEventListener("change", () => switchSession(solveSessionSelect.value));
   newSessionBtn?.addEventListener("click", () => open("create"));

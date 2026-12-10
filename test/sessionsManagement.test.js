@@ -3,11 +3,13 @@ import test from 'node:test';
 import assert from 'node:assert';
 import {
   collectDeletableEmptySessions,
+  getEffectiveSessionTimingMode,
   getSessionLastSolveAt,
   getSessionLastUsedAt,
   getDropdownSessionsForPuzzle,
   getSessionsForPuzzle,
   inferSolvePuzzleAndTarget,
+  inferSolveTimingMode,
   mergeMultipleSessions,
   mergeSessionLists,
   planRestructureSessionsByTarget,
@@ -16,6 +18,7 @@ import {
   planSessionSplitByTarget
 } from '../src/state/sessionStore.js';
 import { mergeSyncPayloads } from '../src/services/syncMerge.js';
+import { computeSessionDelta, applySessionDeltas } from '../src/services/syncDeltaLog.js';
 import { formatSolveDate } from '../src/services/htmlUtils.js';
 import { renderSessionsManagerListHtml } from '../src/features/modals/settingsModal.js';
 
@@ -853,4 +856,114 @@ test('session selection and creation sync mode/target via navController.syncMode
   assert.match(modalSrc, /handleSave[\s\S]*syncModeForTarget/);
   assert.match(tabSrc, /saveSettingsSessionEditor[\s\S]*syncModeForTarget/);
   assert.ok(hydrationSrc.includes('s.mode !== "solve" || (exactMatch.target || "full") === "full"'));
+});
+
+test('mixed With Timer vs No Timer solves split cleanly into dedicated timing sessions and stay isolated across sync', () => {
+  const timedSolve1 = {
+    uid: 'tm-1',
+    puzzle: '222',
+    target: 'full',
+    ms: 3400,
+    rawMs: 3400,
+    timer: 'Spacebar',
+    pickupMs: 380,
+    cubeMs: 2600,
+    putdownMs: 420,
+    smartCube: 'MoYu 2x2',
+    moves: [{ move: 'R', t: 100 }],
+    at: 1000
+  };
+  const timedSolve2 = {
+    uid: 'tm-2',
+    puzzle: '222',
+    target: 'full',
+    ms: 3100,
+    rawMs: 3100,
+    timer: 'GAN Smart Timer',
+    at: 1500
+  };
+  const noTimerSolve1 = {
+    uid: 'nt-1',
+    puzzle: '222',
+    target: 'full',
+    ms: 2100,
+    rawMs: 2100,
+    smartCube: 'MoYu 2x2',
+    moves: [{ move: 'U', t: 0 }],
+    at: 2000
+  };
+
+  assert.strictEqual(inferSolveTimingMode(timedSolve1), 'timer');
+  assert.strictEqual(inferSolveTimingMode(timedSolve2), 'timer');
+  assert.strictEqual(inferSolveTimingMode(noTimerSolve1), 'cube');
+
+  const mixedTimingSession = {
+    id: 's-mix-timing',
+    puzzle: '222',
+    target: 'full',
+    name: '2x2 Main',
+    updatedAt: 2500,
+    solves: [structuredClone(timedSolve1), structuredClone(timedSolve2), structuredClone(noTimerSolve1)]
+  };
+  assert.strictEqual(getEffectiveSessionTimingMode(mixedTimingSession), 'mixed');
+
+  const listHtml = renderSessionsManagerListHtml({
+    sessions: [
+      mixedTimingSession,
+      { id: 's-pure-cube', puzzle: '222', target: 'full', timingMode: 'cube', name: '2x2 Cube Only', solves: [] }
+    ],
+    activeSessionId: 's-mix-timing',
+    puzzleFilter: '222'
+  });
+  assert.ok(listHtml.includes('Mixed Timing'));
+  assert.ok(listHtml.includes('data-session-split-id="s-mix-timing"'));
+
+  const cubeFilteredHtml = renderSessionsManagerListHtml({
+    sessions: [
+      mixedTimingSession,
+      { id: 's-pure-cube', puzzle: '222', target: 'full', timingMode: 'cube', name: '2x2 Cube Only', solves: [] }
+    ],
+    activeSessionId: 's-mix-timing',
+    puzzleFilter: '222',
+    timingFilter: 'cube'
+  });
+  assert.ok(cubeFilteredHtml.includes('2x2 Cube Only'));
+  assert.ok(!cubeFilteredHtml.includes('Mixed Timing'));
+
+  const localSessions = [structuredClone(mixedTimingSession)];
+  const splitRes = splitSessionByTarget(localSessions, 's-mix-timing', {
+    puzzleShortName: '2x2',
+    getPuzzleShortName: () => '2x2',
+    getTargetLabel: () => 'Full Solve',
+    now: 5000
+  });
+  assert.strictEqual(splitRes.canSplit, true);
+  assert.strictEqual(splitRes.hasTimingSplit, true);
+  assert.strictEqual(localSessions[0].timingMode, 'timer');
+  assert.strictEqual(localSessions[0].solves.length, 2);
+  assert.strictEqual(splitRes.createdSessions.length, 1);
+  assert.strictEqual(splitRes.createdSessions[0].timingMode, 'cube');
+  assert.strictEqual(splitRes.createdSessions[0].name, '2x2 Main (No Timer)');
+  assert.strictEqual(splitRes.createdSessions[0].solves.length, 1);
+
+  // Sync against pre-split remote must keep timed and no-timer solves separated
+  const allLocal = [...localSessions, ...splitRes.createdSessions];
+  const syncRes = mergeSyncPayloads(
+    { schemaVersion: 1, updatedAt: 5000, hasLocalSettings: true, settings: {}, sessions: allLocal, tombstones: {}, timestamps: {} },
+    { schemaVersion: 1, updatedAt: 2500, hasLocalSettings: true, settings: {}, sessions: [structuredClone(mixedTimingSession)], tombstones: {}, timestamps: {} },
+    null,
+    6000
+  );
+  const syncedTimer = syncRes.merged.sessions.find(s => s.id === 's-mix-timing');
+  const syncedCube = syncRes.merged.sessions.find(s => s.timingMode === 'cube');
+  assert.strictEqual(syncedTimer.timingMode, 'timer');
+  assert.strictEqual(syncedTimer.solves.length, 2);
+  assert.strictEqual(syncedCube.solves.length, 1);
+  assert.strictEqual(syncedCube.solves[0].uid, 'nt-1');
+
+  // Delta log propagates timingMode cleanly
+  const delta = computeSessionDelta(mixedTimingSession, allLocal[0], 7000);
+  assert.strictEqual(delta.metaPatch.timingMode, 'timer');
+  const rehydrated = applySessionDeltas(mixedTimingSession, [delta]);
+  assert.strictEqual(rehydrated.timingMode, 'timer');
 });

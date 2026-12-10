@@ -334,6 +334,7 @@
         <div class="solve-session-control">
           <label for="solveSessionSelect" class="session-label">Session:</label>
           <select id="solveSessionSelect" class="session-select" aria-label="Active Solve Session"></select>
+          <span id="solveSessionTimingBadge" class="badge badge-subtle solve-session-timing-badge" title="Active session timing mode" hidden></span>
           <button type="button" id="newSessionBtn" class="btn btn-xs" title="Create new session">+ New</button>
           <button type="button" id="renameSessionBtn" class="btn btn-xs" title="Edit current session settings (name, target, 3D cube, inspection)">&#x270E; Edit</button>
           <button type="button" id="deleteSessionBtn" class="btn btn-xs btn-danger" title="Delete current session">&times;</button>
@@ -789,6 +790,13 @@
           <option value="timer-drill">⏱️ Timer &amp; Handling Drill (4-Move Reverse)</option>
         </select>
       </div>
+      <div class="solve-modal-field" id="sessionTimingModeField">
+        <label for="sessionTimingModeSelect" class="solve-modal-label">Timing Mode</label>
+        <select id="sessionTimingModeSelect" class="sim-select">
+          <option value="timer">⏱ With Timer (Spacebar / Smart Timer · Pick-up &amp; Put-down)</option>
+          <option value="cube">🧊 No Timer (Smart Cube Auto-Start · Pure Cube Time)</option>
+        </select>
+      </div>
       <div class="solve-modal-field">
         <span class="solve-modal-label">Session Options</span>
         <div class="session-modal-toggles">
@@ -1059,6 +1067,14 @@
                   <span>Target:</span>
                   <select id="settingsSessionsTargetFilter" class="sim-select" aria-label="Filter sessions by target"></select>
                 </label>
+                <label class="settings-sessions-filter-label" for="settingsSessionsTimingFilter">
+                  <span>Timing:</span>
+                  <select id="settingsSessionsTimingFilter" class="sim-select" aria-label="Filter sessions by timing mode">
+                    <option value="all">All Timing</option>
+                    <option value="timer">With Timer</option>
+                    <option value="cube">No Timer</option>
+                  </select>
+                </label>
               </div>
             </div>
 
@@ -1078,6 +1094,13 @@
                 <label class="settings-session-field">
                   <span>Default Solve Target</span>
                   <select id="settingsSessionTargetSelect" class="sim-select"></select>
+                </label>
+                <label class="settings-session-field">
+                  <span>Timing Mode</span>
+                  <select id="settingsSessionTimingSelect" class="sim-select">
+                    <option value="timer">With Timer (Pick-up / Put-down)</option>
+                    <option value="cube">No Timer (Smart Cube Auto)</option>
+                  </select>
                 </label>
               </div>
               <div class="settings-toggles-list" style="margin-top: 8px;">
@@ -1138,7 +1161,7 @@
 
             <div id="settingsSessionsRestructurePanel" class="settings-session-editor" hidden>
               <div class="settings-session-editor-head">
-                <strong>Split Mixed &amp; Mismatched Sessions by Target</strong>
+                <strong>Split Mixed Sessions (Target &amp; Timing)</strong>
               </div>
               <div class="settings-session-editor-grid">
                 <label class="settings-session-field">

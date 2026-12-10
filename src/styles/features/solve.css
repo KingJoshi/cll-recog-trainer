@@ -732,8 +732,14 @@ button.solve-chip:active,
 
 .solve-session-control {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 5px;
+}
+
+.solve-session-timing-badge {
+    font-size: 0.72rem;
+    white-space: nowrap;
 }
 
 .session-label {
