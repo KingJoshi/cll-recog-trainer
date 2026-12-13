@@ -110,41 +110,43 @@
       <button type="button" class="track-btn" data-train-submode="simulate" aria-pressed="false" data-tooltip="Step through scrambles and algorithms move-by-move on the 3D cube">Simulate</button>
     </div>
 
-    <div id="trackBar" class="track-bar" role="group" aria-label="Algorithm Track or Timed Drill"></div>
+    <div class="track-controls">
+      <div id="trackBar" class="track-bar" role="group" aria-label="Algorithm Track or Timed Drill"></div>
 
-    <!-- Active Cases: contextual to tracks/targets that select cases; collapsed state persisted -->
-    <section class="panel settings collapsed" id="settingsPanel">
-      <button type="button" class="panel-toggle" id="settingsToggle" aria-expanded="false" aria-controls="settingsBody">
-        <span class="chevron" aria-hidden="true"></span>
-        <span class="panel-title" id="casesPanelTitle">Active Cases</span>
-        <span class="panel-meta" id="selectionCount"></span>
-      </button>
+      <!-- Active Cases: contextual to tracks/targets that select cases; collapsed state persisted -->
+      <section class="panel settings collapsed" id="settingsPanel">
+        <button type="button" class="panel-toggle" id="settingsToggle" aria-expanded="false" aria-controls="settingsBody" aria-labelledby="casesPanelTitle selectionCount">
+          <span class="chevron" aria-hidden="true"></span>
+          <span class="panel-title" id="casesPanelTitle">Active Cases</span>
+          <span class="panel-meta" id="selectionCount"></span>
+        </button>
 
-      <div class="panel-body" id="settingsBody">
-        <div class="section-head">
-          <h2 id="casesSectionSubtitle">Cases in Drill Pool</h2>
-          <div class="bulk-actions">
-            <button type="button" id="caseTagModeBtn" class="btn btn-small" aria-pressed="false" data-tooltip="When ON, clicking any case chip cycles its study status tag (Pending → Learning → Review → Mastered) instead of toggling drill selection">🏷️ Tag Mode: Off</button>
-            <button type="button" id="addAllBtn" class="btn btn-small">Add all</button>
-            <button type="button" id="clearAllBtn" class="btn btn-small">Clear all</button>
+        <div class="panel-body" id="settingsBody">
+          <div class="section-head">
+            <h2 id="casesSectionSubtitle">Cases in Drill Pool</h2>
+            <div class="bulk-actions">
+              <button type="button" id="caseTagModeBtn" class="btn btn-small" aria-pressed="false" data-tooltip="When ON, clicking any case chip cycles its study status tag (Pending → Learning → Review → Mastered) instead of toggling drill selection">🏷️ Tag Mode: Off</button>
+              <button type="button" id="addAllBtn" class="btn btn-small">Add all</button>
+              <button type="button" id="clearAllBtn" class="btn btn-small">Clear all</button>
+            </div>
+          </div>
+          <p class="hint" id="casePickerHint">Tap a group button to toggle a group, or a case chip to toggle a single case. Turn on <strong>🏷️ Tag Mode</strong> (or right-click) to mark cases Learning / Review / Mastered.</p>
+          <div class="case-tag-filter-bar">
+            <span class="tag-filter-label">Filter:</span>
+            <div class="ui-seg-group" role="radiogroup" aria-label="Filter cases by tag (single-select)">
+              <button type="button" class="tag-filter-btn ui-seg-btn active" role="radio" aria-checked="true" data-tag-filter="all">All</button>
+              <button type="button" class="tag-filter-btn ui-seg-btn tag-filter-none" role="radio" aria-checked="false" data-tag-filter="none" data-tooltip="Cases not yet tagged as Learning, Review, or Mastered">Pending</button>
+              <button type="button" class="tag-filter-btn ui-seg-btn tag-filter-learning" role="radio" aria-checked="false" data-tag-filter="learning">Learning</button>
+              <button type="button" class="tag-filter-btn ui-seg-btn tag-filter-review" role="radio" aria-checked="false" data-tag-filter="review">Review</button>
+              <button type="button" class="tag-filter-btn ui-seg-btn tag-filter-mastered" role="radio" aria-checked="false" data-tag-filter="mastered">Mastered</button>
+            </div>
+          </div>
+          <div id="casePicker" class="case-picker" role="group" aria-label="Cases to practice">
+            <!-- Rows are populated by JavaScript -->
           </div>
         </div>
-        <p class="hint" id="casePickerHint">Tap a group button to toggle a group, or a case chip to toggle a single case. Turn on <strong>🏷️ Tag Mode</strong> (or right-click) to mark cases Learning / Review / Mastered.</p>
-        <div class="case-tag-filter-bar">
-          <span class="tag-filter-label">Filter:</span>
-          <div class="ui-seg-group" role="radiogroup" aria-label="Filter cases by tag (single-select)">
-            <button type="button" class="tag-filter-btn ui-seg-btn active" role="radio" aria-checked="true" data-tag-filter="all">All</button>
-            <button type="button" class="tag-filter-btn ui-seg-btn tag-filter-none" role="radio" aria-checked="false" data-tag-filter="none" data-tooltip="Cases not yet tagged as Learning, Review, or Mastered">Pending</button>
-            <button type="button" class="tag-filter-btn ui-seg-btn tag-filter-learning" role="radio" aria-checked="false" data-tag-filter="learning">Learning</button>
-            <button type="button" class="tag-filter-btn ui-seg-btn tag-filter-review" role="radio" aria-checked="false" data-tag-filter="review">Review</button>
-            <button type="button" class="tag-filter-btn ui-seg-btn tag-filter-mastered" role="radio" aria-checked="false" data-tag-filter="mastered">Mastered</button>
-          </div>
-        </div>
-        <div id="casePicker" class="case-picker" role="group" aria-label="Cases to practice">
-          <!-- Rows are populated by JavaScript -->
-        </div>
-      </div>
-    </section>
+      </section>
+    </div>
 
     <!-- Study View Container (Case Grid, 3D Flashcard, Guides) -->
     <div id="studyViewContainer" class="study-container" hidden></div>

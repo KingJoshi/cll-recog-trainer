@@ -256,7 +256,7 @@
   }
   /* WebKit's native select renderer otherwise limits touch controls to 20–22px. */
   @media (max-width: 680px), (pointer: coarse) {
-    #solveLayout, #puzzleSelect, #solveSessionSelect {
+    #solveLayout, #puzzleSelect, #solveSessionSelect, #trainTrackSelect {
       -webkit-appearance: none;
       appearance: none;
       min-height: var(--tap);

@@ -8,6 +8,7 @@ import { findCrossSolutionsAsync, findLayerSolutionsAsync, findFaceSolutionsAsyn
 import { BldMemoTrainer } from './features/practice/bldMemoTrainer.js';
 import { renderBottomLayerPickerHtml, bindBottomLayerPickerEvents } from './ui/bottomLayerPicker.js';
 import {
+  escapeHtmlAttr,
   renderInspectionScrambleBox as renderInspectionScrambleBoxHtml,
   renderInspectionDrill as renderInspectionDrillHtml,
   renderTimedInspectionDrill as renderTimedInspectionDrillHtml,
@@ -60,6 +61,7 @@ export class PracticeView {
     this.currentScramble = "";
     this.guessGroup = null;
     this.guessCase = null;
+    this.attempts = 0;
     this.score = 0;
     this.streak = 0;
     this.answered = false;
@@ -223,6 +225,9 @@ export class PracticeView {
     this.selectWarning = false;
     this.selectWarningMsg = "";
     if (prevKey !== nextKey) {
+      this.attempts = 0;
+      this.score = 0;
+      this.streak = 0;
       this.sessionLatencies = [];
       this.lastLatencyMs = null;
     }
@@ -286,15 +291,26 @@ export class PracticeView {
     const isInspectionDrill = this.isInspectionTrack();
     const isOh = this.currentPuzzle === "333oh";
     const showOhControls = isOh && Boolean(this.getOhSettingsEnabled?.());
+    const trainingFaces = this.getTrainingBottomFaces();
+    const bottomLabel = trainingFaces.length === 1
+      ? trainingFaces[0][0].toUpperCase() + trainingFaces[0].slice(1) + " bottom"
+      : trainingFaces.length === 6 ? "All bottom colors" : trainingFaces.length + " bottom colors";
+    const trackLabel = getTrack(this.currentPuzzle, this.currentTrackId)?.shortName || "Case";
     const show222InspectionBottomPicker = isInspectionDrill && this.currentPuzzle === "222";
     const ohHand = this.getOhHand();
     const ohTableAbuse = this.getOhTableAbuse();
 
+    // Keep a long OLL or F2L list in place while picking and checking an answer.
+    const keypadScroll = this.guessCase ? this.container.querySelector('.numbered-cases')?.scrollTop : 0;
     this.container.innerHTML = `
       <div class="practice-header">
-        ${isInspectionDrill ? "" : `<button type="button" class="btn btn-small" id="trainingOptions" aria-expanded="${Boolean(this.optionsOpen)}">Practice options</button>`}
+        ${isInspectionDrill ? "" : `
+          <button type="button" id="trainingOptions" aria-expanded="${Boolean(this.optionsOpen)}" aria-controls="practiceOptions">
+            <span>${this.practiceMode === "timed" ? "Sprint" : "Casual"} · ${escapeHtmlAttr(bottomLabel)}${this.isAufQuizActive() ? " · AUF" : ""}</span>
+            <span>Options <i class="chevron" aria-hidden="true"></i></span>
+          </button>`}
         <div class="practice-title-group">
-          <h2 class="practice-title">${isInspectionDrill ? 'Inspection Planning Drill' : 'Case Recognition Drill'}</h2>
+          <h2 class="practice-title">${isInspectionDrill ? 'Inspection Planning Drill' : escapeHtmlAttr(trackLabel) + ' recognition'}</h2>
           <span class="practice-subtext">
             ${isInspectionDrill
               ? `Plan your ${this.currentTrackId === "face" ? "1st Face (Ortega/EG)" : this.currentTrackId === "layer" ? "1st Layer" : "White Cross"} under 15s WCA inspection, then verify with the optimal solver`
@@ -302,9 +318,9 @@ export class PracticeView {
           </span>
         </div>
 
-        <div class="practice-header-controls">
+        <div class="practice-header-controls" id="practiceOptions">
           ${!isInspectionDrill
-            ? renderBottomLayerPickerHtml(this.getTrainingBottomFaces(), { label: "Bottom:" })
+            ? renderBottomLayerPickerHtml(trainingFaces, { label: "Bottom:" })
             : (show222InspectionBottomPicker
                 ? renderBottomLayerPickerHtml(this.getLayerTargetFaces(), { label: "Bottom:" })
                 : '')}
@@ -319,8 +335,8 @@ export class PracticeView {
             </div>
           ` : ''}
           <div class="practice-subnav" role="group" aria-label="Practice Mode">
-            <button type="button" class="practice-subnav-btn ${this.practiceMode === 'casual' ? 'active' : ''}" data-mode="casual" data-tooltip="Untimed practice: pick the case or inspect at your own pace">Casual Practice</button>
-            <button type="button" class="practice-subnav-btn ${this.practiceMode === 'timed' ? 'active' : ''}" data-mode="timed" data-tooltip="Timed sprint: recognize as many cases accurately as possible before time runs out">Timed Sprint</button>
+            <button type="button" class="practice-subnav-btn ${this.practiceMode === 'casual' ? 'active' : ''}" data-mode="casual" aria-pressed="${this.practiceMode === 'casual'}" data-tooltip="Untimed practice: pick the case or inspect at your own pace">Casual Practice</button>
+            <button type="button" class="practice-subnav-btn ${this.practiceMode === 'timed' ? 'active' : ''}" data-mode="timed" aria-pressed="${this.practiceMode === 'timed'}" data-tooltip="Timed sprint: recognize as many cases accurately as possible before time runs out">Timed Sprint</button>
           </div>
         </div>
       </div>
@@ -340,6 +356,10 @@ export class PracticeView {
         this.optionsOpen = !this.optionsOpen;
         toggle.setAttribute("aria-expanded", String(this.optionsOpen));
       };
+    }
+    if (keypadScroll) {
+      const keypad = this.container.querySelector('.numbered-cases');
+      if (keypad) keypad.scrollTop = keypadScroll;
     }
     this.bindEvents(isInspectionDrill);
   }
@@ -608,52 +628,48 @@ export class PracticeView {
       });
     }
 
-    this.container.querySelectorAll('.btn-recog-auf').forEach(btn => {
-      btn.addEventListener('click', () => {
-        this.guessAuf = btn.dataset.auf ?? "";
+    // Rerendering replaces the keypad. Keep keyboard focus on the selected key.
+    this.container.querySelectorAll('#recognitionKeypad button').forEach((btn, index) => {
+      btn.addEventListener('click', (event) => {
+        if (this.answered) return;
+        if (btn.dataset.group) {
+          this.guessGroup = btn.dataset.group;
+          const { groupCasesMap } = this.getCllKeypadMeta(getTrack(this.currentPuzzle, this.currentTrackId));
+          const validCases = groupCasesMap.get(this.guessGroup);
+          if (validCases && !validCases.has(this.guessCase)) this.guessCase = null;
+        } else if (btn.dataset.auf !== undefined) {
+          this.guessAuf = btn.dataset.auf;
+        } else {
+          this.guessCase = btn.dataset.case;
+        }
         this.selectWarning = false;
         this.selectWarningMsg = "";
         this.render();
-      });
-    });
-
-    this.container.querySelectorAll('.btn-recog-key').forEach(btn => {
-      btn.addEventListener('click', () => {
-        this.guessCase = btn.dataset.case;
-        this.selectWarning = false;
-        this.render();
-      });
-    });
-
-    this.container.querySelectorAll('.group-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        this.guessGroup = btn.dataset.group;
-        const { groupCasesMap } = this.getCllKeypadMeta(getTrack(this.currentPuzzle, this.currentTrackId));
-        const validCases = groupCasesMap.get(this.guessGroup);
-        if (this.guessCase && validCases && !validCases.has(this.guessCase)) {
-          this.guessCase = null;
+        if (event.detail === 0) {
+          this.container.querySelectorAll('#recognitionKeypad button')[index]?.focus({ preventScroll: true });
         }
-        this.selectWarning = false;
-        this.render();
-      });
-    });
-
-    this.container.querySelectorAll('.case-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        this.guessCase = btn.dataset.case;
-        this.selectWarning = false;
-        this.render();
       });
     });
 
     const verifyBtn = this.container.querySelector('#verifyRecognitionBtn');
     if (verifyBtn) {
-      verifyBtn.addEventListener('click', () => this.verifyCasualGuess());
+      verifyBtn.addEventListener('click', (event) => {
+        this.verifyCasualGuess();
+        if (event.detail === 0 && this.answered) {
+          this.container.querySelector('#nextRecognitionScrambleBtn')?.focus({ preventScroll: true });
+        }
+      });
     }
 
     const nextBtn = this.container.querySelector('#nextRecognitionScrambleBtn');
     if (nextBtn) {
-      nextBtn.addEventListener('click', () => this.advanceCasualScramble());
+      nextBtn.addEventListener('click', async (event) => {
+        nextBtn.disabled = true;
+        await this.advanceCasualScramble();
+        if (event.detail === 0) {
+          this.container.querySelector('#recognitionKeypad button:enabled')?.focus({ preventScroll: true });
+        }
+      });
     }
   }
 
@@ -662,6 +678,7 @@ export class PracticeView {
 
     if (e.key === "Enter") {
       e.preventDefault?.();
+      if (e.repeat) return true;
       if (!this.answered) {
         this.verifyCasualGuess();
       } else {
@@ -793,27 +810,27 @@ export class PracticeView {
   // ---------------------------------------------------------------------------
   // Casual Practice Management
   // ---------------------------------------------------------------------------
-  verifyCasualGuess() {
-    if (this.answered || !this.currentCase) return;
-    let guess = this.guessCase;
-    let hasCaseSelection = Boolean(guess);
-    if (this.isGroupNumberTrack()) {
-      hasCaseSelection = Boolean(this.guessGroup && this.guessCase);
-      if (hasCaseSelection) {
-        guess = `${this.getCaseIdPrefix()}${this.guessGroup}${this.guessCase}`;
-      }
-    }
-
+  getCasualAnswer() {
+    const grouped = this.isGroupNumberTrack();
+    const hasCaseSelection = Boolean(this.guessCase && (!grouped || this.guessGroup));
     const aufRequired = this.isAufQuizActive() && this.expectedAufInfo != null;
     const missingAuf = aufRequired && this.guessAuf === null;
-    if (!hasCaseSelection || missingAuf) {
+    const guess = grouped && hasCaseSelection
+      ? `${this.getCaseIdPrefix()}${this.guessGroup}${this.guessCase}` : this.guessCase;
+    return { guess, hasCaseSelection, missingAuf, aufRequired, ready: Boolean(this.currentCase && hasCaseSelection && !missingAuf) };
+  }
+
+  verifyCasualGuess() {
+    if (this.answered || !this.currentCase) return;
+    const { guess, hasCaseSelection, missingAuf, aufRequired, ready } = this.getCasualAnswer();
+    if (!ready) {
       this.selectWarning = true;
       if (!hasCaseSelection && missingAuf) {
-        this.selectWarningMsg = "Please select both the case and Post-Alg AUF";
+        this.selectWarningMsg = "Select a case and post-alg AUF";
       } else if (missingAuf) {
-        this.selectWarningMsg = "Please select the expected Post-Alg AUF";
+        this.selectWarningMsg = "Select the expected post-alg AUF";
       } else {
-        this.selectWarningMsg = "Please select a case above";
+        this.selectWarningMsg = "Select a case to verify";
       }
       this.render();
       return;
@@ -830,6 +847,7 @@ export class PracticeView {
     }
 
     this.answered = true;
+    this.attempts++;
     const caseMatch = this.checkAnswerMatch(guess);
     const expectedAuf = aufRequired ? this.expectedAufInfo.postAuf : null;
     const aufMatch = !aufRequired || this.guessAuf === expectedAuf;
@@ -846,6 +864,8 @@ export class PracticeView {
       isCorrect,
       caseMatch,
       aufMatch,
+      caseId: this.currentCase.id,
+      guess,
       name: this.currentCase?.name || this.currentCase?.id || guess,
       latencyMs,
       aufUsed: aufRequired,
@@ -883,6 +903,7 @@ export class PracticeView {
 
   async advanceCasualScramble() {
     const gen = ++this._gen;
+    this.currentCase = null;
     this.answered = false;
     this.guessGroup = null;
     this.guessCase = null;

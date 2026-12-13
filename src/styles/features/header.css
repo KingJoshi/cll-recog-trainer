@@ -230,4 +230,47 @@
     #trackBar.is-dense .track-btn { flex-basis: 22%; padding-inline: 3px; }
 }
 
+#trainTrackSelect { display: none; }
+
+/* A single track and case row leaves room for the cube and keypad on phones. */
+@media (max-width: 639.98px) {
+    .stage[data-mode="practice"] .train-submode-bar .track-btn { min-height: var(--tap); }
+    .track-controls:has(#trainTrackSelect) {
+        gap: 6px;
+    }
+    .track-controls:has(#trainTrackSelect):has(.settings:not([hidden])) {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+    #trackBar:has(#trainTrackSelect), .track-controls:has(#trainTrackSelect) .settings {
+        display: contents;
+    }
+    #trackBar:has(#trainTrackSelect) .track-btn,
+    .track-controls:has(#trainTrackSelect) .panel-title { display: none; }
+    #trainTrackSelect, .track-controls:has(#trainTrackSelect) .panel-toggle {
+        width: 100%;
+        min-width: 0;
+        min-height: var(--tap);
+        padding: 0 12px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        background-color: var(--surface);
+        color: var(--text);
+        font: inherit;
+        font-size: .9rem;
+        font-weight: 600;
+    }
+    #trainTrackSelect { display: block; }
+    .track-controls:has(#trainTrackSelect) .panel-meta { color: inherit; margin: 0; }
+    .track-controls:has(#trainTrackSelect) .panel-toggle { justify-content: space-between; }
+    .track-controls:has(#trainTrackSelect) .chevron { order: 1; }
+    .track-controls:has(#trainTrackSelect) .panel-body {
+        grid-column: 1 / -1;
+        min-width: 0;
+        padding: 10px;
+        background: var(--surface);
+        border-radius: var(--radius);
+        border: 1px solid var(--border);
+    }
+}
+
 }

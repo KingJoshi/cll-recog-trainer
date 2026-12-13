@@ -120,3 +120,34 @@ test('PracticeView twoSidedMode triggers callback, deactivate releases it, and o
   pv.deactivate();
   assert.strictEqual(changes.at(-1), false);
 });
+
+test('casual recognition records only verified attempts and resets the summary on a new track', async () => {
+  const recorded = [];
+  const view = new PracticeView({
+    container: createMockContainer(),
+    onGenerateScramble: async id => ({ caseObj: getTrack('222', id).caseById.get(id === 'cll' ? 'A1' : 'EG1-H1') }),
+    onRecordRecognition: (id, correct) => recorded.push([id, correct])
+  });
+  await view.setTrack('222', 'cll');
+  await view.advanceCasualScramble();
+  assert.equal(view.attempts, 0);
+  assert.equal(view.getCasualAnswer().ready, false);
+  view.guessGroup = 'H';
+  view.guessCase = '1';
+  assert.equal(view.getCasualAnswer().ready, true);
+  view.verifyCasualGuess();
+  view.verifyCasualGuess();
+  assert.deepEqual(recorded, [['A1', false]]);
+  assert.match(view.container.innerHTML, /You chose H1 · Answer A1/);
+  assert.deepEqual([view.score, view.attempts, view.streak], [0, 1, 0]);
+  await view.advanceCasualScramble();
+  view.guessGroup = 'A';
+  view.guessCase = '1';
+  view.verifyCasualGuess();
+  assert.match(view.container.innerHTML, /Correct · A1/);
+  assert.deepEqual([view.score, view.attempts, view.streak], [1, 2, 1]);
+  await view.setTrack('222', 'eg1');
+  assert.deepEqual([view.score, view.attempts, view.streak, view.lastLatencyMs], [0, 0, 0, null]);
+  assert.equal(view.sessionLatencies.length, 0);
+  assert.equal(recorded.length, 2);
+});
