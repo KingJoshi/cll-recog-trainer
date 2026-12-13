@@ -469,6 +469,16 @@ quickTogglesCtrl = createQuickTogglesController({
 
 const aboutModal = document.getElementById("aboutModal");
 
+document.getElementById("firstSessionSetup")?.addEventListener("click", () => onboardingWizard.open());
+const sessionActions = document.getElementById("sessionActions");
+document.addEventListener("click", event => {
+  if (sessionActions.open && !event.target.closest("#sessionActions summary")) sessionActions.open = false;
+});
+sessionActions.addEventListener("keydown", event => {
+  if (event.key !== "Escape") return;
+  sessionActions.open = false;
+  sessionActions.querySelector("summary").focus();
+});
 document.getElementById("onboardingBtn")?.addEventListener("click", () => {
   navCtrl?.setMode?.("notation");
 });
@@ -509,12 +519,7 @@ studyView = createLazyViewProxy({
       onEditLabel: openAlgCustomLabelEditor,
       onQuickSimSolutions: openQuickSim,
       onSimulateCase: (caseObj, algObj) => simulatorCtrl.loadStudyCase(caseObj, algObj),
-      onPracticeCase: (caseObj) => {
-        const next = new Set(appStore.state.selectedCases);
-        next.add(caseObj.id);
-        casePickerCtrl.applySelection(next);
-        navCtrl.setMode("practice");
-      }
+      onStartAlgDrill: opts => navCtrl.startAlgDrill(opts)
     });
   },
   passiveMethods: ["deactivate", "applyReflection", "syncPlaybackSpeed"],
@@ -942,7 +947,9 @@ createKeyboardRouter({
   onFreeMoveKeyDown: () => false
 }).mount();
 
-// Bootstrap UI state
+// The persisted session may still be loading. Never replace it with a
+// placeholder while normalizing the initial mode and track.
+navCtrl.applyNavigation({ resolveSession: false });
 cubeStage.applyTheme();
 cubeStage.mountScrambleDisplay(appStore.state.currentPuzzle);
 navCtrl.renderPuzzleButtons();
@@ -978,6 +985,7 @@ if (appStore.state.mode === "study") {
 }
 
 function refreshAllViewsAfterHydrate() {
+  navCtrl.applyNavigation();
   const s = appStore.state;
   const prev = appStore.lastHydratePrev || {};
   const puzzleChanged = Boolean(prev.puzzle && prev.puzzle !== s.currentPuzzle);

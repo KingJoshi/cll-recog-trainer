@@ -74,6 +74,8 @@ export function createSessionModalController({
       ).join("");
     }
     updateSessionTimingBadge();
+    const setup = typeof document !== "undefined" && document.getElementById("firstSessionSetup");
+    if (setup) setup.hidden = appStore.state.sessions.some(session => session.solves?.length);
   }
 
   function populateTargetOptions(puzzleId, selectedTarget) {

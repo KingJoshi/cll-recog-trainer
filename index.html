@@ -336,9 +336,14 @@
           <select id="solveSessionSelect" class="session-select" aria-label="Active Solve Session"></select>
           <span id="solveSessionTimingBadge" class="badge badge-subtle solve-session-timing-badge" title="Active session timing mode" hidden></span>
           <button type="button" id="useManualTimerBtn" class="btn btn-xs" hidden>Use manual timer</button>
-          <button type="button" id="newSessionBtn" class="btn btn-xs" title="Create new session">+ New</button>
-          <button type="button" id="renameSessionBtn" class="btn btn-xs" title="Edit current session settings (name, target, 3D cube, inspection)">&#x270E; Edit</button>
-          <button type="button" id="deleteSessionBtn" class="btn btn-xs btn-danger" title="Delete current session">&times;</button>
+          <details id="sessionActions" class="session-actions">
+            <summary class="btn btn-xs">Session ▾</summary>
+            <div class="session-actions-list">
+              <button type="button" id="newSessionBtn" class="btn btn-xs">New session</button>
+              <button type="button" id="renameSessionBtn" class="btn btn-xs">Edit session</button>
+              <button type="button" id="deleteSessionBtn" class="btn btn-xs btn-danger">Delete session</button>
+            </div>
+          </details>
         </div>
         <div class="solve-scramble-btns">
           <button type="button" id="solveNewScrambleBtn" class="btn btn-xs">New Scramble</button>
@@ -430,6 +435,7 @@
           <button type="button" id="smartCubeDiagCopyBtn" class="btn btn-xs smart-cube-action-btn" title="Copy Diagnostics Log JSON to clipboard">📋 Copy Log</button>
         </div>
       </div>
+      <button type="button" class="btn btn-small" id="firstSessionSetup" hidden>Quick Setup</button>
       <div id="solveLimitBanner" class="solve-limit-banner" role="status" aria-live="polite" hidden></div>
       <div id="solveTimerPad" class="solve-timer-pad">
         <div id="solveTime" class="solve-time">0.00</div>

@@ -46,7 +46,9 @@ This document tracks the implemented training platform across **2x2, 3x3, 3x3 OH
 
 ---
 
-## Upcoming UX Enhancements (Post-Refactor Roadmap)
+## Getting started
 
-1. **New-User Onboarding Guide**: Optional first-visit walkthrough asking which cube size (`2x2`–`5x5`), stage (`Beginner`, `Intermediate`, `Advanced`), and goal (`Learn Algorithms` vs. `Practice & Timed Solves`) the user prefers, pre-configuring their initial track and workspace.
-2. **Contextual Tooltips & Interactive Tutorials**: Lightweight discoverability hints for Smart Cube Scramble Assistant, Free Face Turns shortcuts, 2-Sided Recognition lock, and solver widgets.
+- [x] Offer optional Quick Setup from an empty trainer and Settings.
+- [x] Show contextual tooltips on keyboard focus or mouse hover.
+- [x] Connect Learn to Train with temporary pools. Keep Simulate under Train.
+- [x] Cache local training routes and test offline use after an update.

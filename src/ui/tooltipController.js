@@ -116,7 +116,7 @@ export function createTooltipController({ isEnabled = () => true } = {}) {
   }
 
   function onPointerOver(e) {
-    if (e.pointerType !== "mouse") return;
+    if (e.pointerType !== "mouse" || window.matchMedia?.("(any-hover: none)").matches) return;
     if (!isEnabled()) return;
     const trigger = e.target?.closest?.("[data-tooltip]");
     if (!trigger) return;

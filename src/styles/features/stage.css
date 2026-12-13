@@ -599,3 +599,56 @@ scramble-display {
     }
   }
 }
+
+@layer features {
+  #trainingOptions, #toggleDrillPool { display: none; }
+
+  @media (max-width: 639.98px) {
+    .stage.mode-practice { gap: 6px; }
+    .stage.mode-practice .cube-card { padding: 4px; align-items: center; position: relative; }
+    .stage.mode-practice .cube-card #display-container {
+      width: min(100%, 265px, 29dvh);
+    }
+    .stage.mode-practice .cube-card-controls {
+      position: absolute;
+      bottom: 4px;
+      left: 4px;
+      width: auto;
+    }
+    .stage.mode-practice .reset-orientation-btn {
+      width: 44px;
+      height: 44px;
+      padding: 0;
+      justify-content: center;
+    }
+    .stage.mode-practice .reset-orientation-btn > span:last-child { display: none; }
+    .stage.mode-practice .practice-container { gap: 4px; }
+    .practice-header:has(#trainingOptions) {
+      justify-content: center;
+      padding: 0;
+      border: 0;
+      background: transparent;
+    }
+    #trainingOptions, #toggleDrillPool { display: inline-flex; min-height: 44px; }
+    .practice-header:has(#trainingOptions) .practice-title-group,
+    #trainingOptions[aria-expanded="false"] ~ .practice-header-controls,
+    .alg-drill-top-bar:has(#toggleDrillPool[aria-expanded="false"]) :is(#algPoolChips,.alg-drill-pool-actions) {
+      display: none;
+    }
+    .practice-header:has(#trainingOptions[aria-expanded="true"]) .practice-header-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      justify-content: center;
+    }
+    .practice-header:has(#trainingOptions) .practice-subnav { flex-wrap: wrap; }
+    .stage.mode-practice .recognition-drill-card { padding: 6px; gap: 6px; }
+    .stage.mode-practice .recognition-status-bar { flex-wrap: wrap; gap: 6px; font-size: .75rem; order: 3; }
+    .stage.mode-practice .recognition-feedback { order: 2; margin: 0; }
+    .stage.mode-practice .recognition-actions { display: flex; gap: 6px; }
+    .stage.mode-practice .recognition-actions button { min-height: 44px; flex: 1; }
+    .stage.mode-practice #recognitionKeypad button, .stage.mode-practice .btn-recog-key { min-height: 44px; }
+    .stage.mode-practice .alg-drill-pool-head { flex-wrap: wrap; }
+    .stage.mode-practice .alg-drill-pool-head strong { font-size: .85rem; }
+  }
+}
