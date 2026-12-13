@@ -2,8 +2,7 @@
 
 import {
   SYNC_SCHEMA_VERSION,
-  mergeSyncPayloads,
-  stripDerivedSolveAnalysis
+  mergeSyncPayloads
 } from './syncMerge.js';
 import {
   SYNC_META_KEY,
@@ -21,13 +20,12 @@ import {
   exportLocalSyncPayload,
   applyMergedSyncPayload
 } from './syncStorage.js';
+import { HttpStatusError } from "./driveProtocol.js";
+export { DRIVE_SYNC_FILENAME, DRIVE_FILES_URL, DRIVE_UPLOAD_URL } from "./driveProtocol.js";
 import { createSyncShardCache } from './syncShardCache.js';
 
-export const DRIVE_SYNC_FILENAME = "speedcube-trainer-sync.json";
 export const GOOGLE_SCOPES = "https://www.googleapis.com/auth/drive.appdata openid email profile";
 export const GIS_SCRIPT_SRC = "https://accounts.google.com/gsi/client";
-export const DRIVE_FILES_URL = "https://www.googleapis.com/drive/v3/files";
-export const DRIVE_UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files";
 export const GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo";
 export const GOOGLE_REVOKE_URL = "https://oauth2.googleapis.com/revoke";
 export const AUTO_SYNC_DEBOUNCE_MS = 1200;
@@ -107,31 +105,6 @@ export function defaultLoadGisScript() {
   });
 
   return gisLoadPromise;
-}
-
-class HttpStatusError extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
-}
-
-function buildMultipartBody(metadata, dataObj) {
-  const boundary = `sync_${Math.random().toString(36).slice(2)}_${Date.now()}`;
-  const metadataJson = JSON.stringify(metadata);
-  const dataJson = JSON.stringify(dataObj);
-  const body =
-    `--${boundary}\r\n` +
-    `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
-    `${metadataJson}\r\n` +
-    `--${boundary}\r\n` +
-    `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
-    `${dataJson}\r\n` +
-    `--${boundary}--`;
-  return {
-    contentType: `multipart/related; boundary=${boundary}`,
-    body
-  };
 }
 
 function countTotalSolves(payload) {
@@ -652,86 +625,28 @@ export class GoogleDriveSyncService {
     this.emit();
   }
 
-  async _driveFetch(url, accessToken, options = {}) {
-    const headers = {
-      ...(options.headers || {}),
-      Authorization: `Bearer ${accessToken}`
-    };
-    const res = await this.fetchImpl(url, { ...options, headers });
-    if (!res.ok) {
-      let detail = "";
-      try {
-        const text = await res.text();
-        if (text) detail = text.slice(0, 200);
-      } catch {}
-      throw new HttpStatusError(res.status, `Google Drive error (${res.status})${detail ? `: ${detail}` : ""}`);
+  async _getDriveTransport() {
+    if (!this.transport) {
+      const { DriveTransport } = await import("./driveTransport.js");
+      this.transport = new DriveTransport(this.fetchImpl);
     }
-    return res;
+    return this.transport;
   }
 
-  async _findDriveSyncFile(accessToken) {
-    const query = `name='${DRIVE_SYNC_FILENAME}' and trashed=false`;
-    const url = `${DRIVE_FILES_URL}?spaces=appDataFolder&fields=${encodeURIComponent("files(id,name,modifiedTime)")}&orderBy=${encodeURIComponent("modifiedTime desc")}&q=${encodeURIComponent(query)}`;
-    const res = await this._driveFetch(url, accessToken, { method: "GET" });
-    const json = await res.json();
-    const files = Array.isArray(json?.files) ? json.files : [];
-    return files[0] || null;
-  }
-
-  async _downloadDriveFile(fileId, accessToken) {
-    const url = `${DRIVE_FILES_URL}/${encodeURIComponent(fileId)}?alt=media`;
-    const res = await this._driveFetch(url, accessToken, { method: "GET" });
-    const text = await res.text();
-    if (!text || !text.trim()) return null;
-    try {
-      return JSON.parse(text);
-    } catch {
-      throw new Error("Remote Drive sync file contains invalid JSON.");
-    }
-  }
-
-  async _createDriveFile(payload, accessToken) {
-    const cleanPayload = stripDerivedSolveAnalysis(payload);
-    const { contentType, body } = buildMultipartBody(
-      {
-        name: DRIVE_SYNC_FILENAME,
-        parents: ["appDataFolder"],
-        mimeType: "application/json"
-      },
-      cleanPayload
-    );
-    const url = `${DRIVE_UPLOAD_URL}?uploadType=multipart&fields=${encodeURIComponent("id,modifiedTime")}`;
-    const res = await this._driveFetch(url, accessToken, {
-      method: "POST",
-      headers: { "Content-Type": contentType },
-      body
-    });
-    return res.json();
-  }
-
-  async _updateDriveFile(fileId, payload, accessToken, { unload = false } = {}) {
-    const cleanPayload = stripDerivedSolveAnalysis(payload);
-    const body = JSON.stringify(cleanPayload);
-    const url = `${DRIVE_UPLOAD_URL}/${encodeURIComponent(fileId)}?uploadType=media&fields=${encodeURIComponent("id,modifiedTime")}`;
-    const fetchOpts = {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json; charset=UTF-8" },
-      body
-    };
-    if (unload && body.length < 60000) {
-      fetchOpts.keepalive = true;
-    }
-    const res = await this._driveFetch(url, accessToken, fetchOpts);
-    return res.json();
+  async _updateDriveFile(...args) {
+    return (await this._getDriveTransport()).updateDriveFile(...args);
   }
 
   async _performDriveSync(accessToken, reason = "manual", epoch = this._syncEpoch) {
     const isStaleSession = () => epoch !== this._syncEpoch || !this.isSignedIn();
+    const transport = this.transport || await this._getDriveTransport();
+    if (isStaleSession()) return { aborted: true };
     if (this.useShardedSync) {
       const accountKey = this.meta?.sub || this.meta?.email || "";
       const { performShardedDriveSync } = await import("./driveShardStore.js");
+      if (isStaleSession()) return { aborted: true };
       const shardedRes = await performShardedDriveSync({
-        driveFetch: (url, tok, opts) => this._driveFetch(url, tok, opts),
+        driveFetch: (url, tok, opts) => transport.driveFetch(url, tok, opts),
         accessToken,
         appStore: this.appStore,
         accountKey,
@@ -767,13 +682,13 @@ export class GoogleDriveSyncService {
       };
     }
 
-    let remoteFile = await this._findDriveSyncFile(accessToken);
+    let remoteFile = await transport.findDriveSyncFile(accessToken);
     if (isStaleSession()) return { aborted: true };
     let remotePayload = null;
 
     if (remoteFile?.id) {
       try {
-        remotePayload = await this._downloadDriveFile(remoteFile.id, accessToken);
+        remotePayload = await transport.downloadDriveFile(remoteFile.id, accessToken);
       } catch (err) {
         if (err instanceof HttpStatusError && err.status === 404) {
           remoteFile = null;
@@ -809,7 +724,7 @@ export class GoogleDriveSyncService {
       if (remoteChanged) {
         // Optimistic concurrency check: verify remote file modifiedTime hasn't changed while merging
         if (fileId && remoteFile?.modifiedTime) {
-          const latestFile = await this._findDriveSyncFile(accessToken);
+          const latestFile = await transport.findDriveSyncFile(accessToken);
           if (isStaleSession()) return { aborted: true };
           if (
             latestFile &&
@@ -817,7 +732,7 @@ export class GoogleDriveSyncService {
             latestFile.modifiedTime &&
             latestFile.modifiedTime !== remoteFile.modifiedTime
           ) {
-            const freshRemote = await this._downloadDriveFile(fileId, accessToken);
+            const freshRemote = await transport.downloadDriveFile(fileId, accessToken);
             if (isStaleSession()) return { aborted: true };
             if (freshRemote && typeof freshRemote === "object") {
               const freshLocal = exportLocalSyncPayload(this.appStore);
@@ -840,7 +755,7 @@ export class GoogleDriveSyncService {
             fileId = updated?.id || fileId;
           } catch (err) {
             if (err instanceof HttpStatusError && err.status === 404) {
-              const created = await this._createDriveFile(merged, accessToken);
+              const created = await transport.createDriveFile(merged, accessToken);
               fileId = created?.id || "";
             } else {
               throw err;
@@ -854,7 +769,7 @@ export class GoogleDriveSyncService {
         schemaVersion: SYNC_SCHEMA_VERSION,
         hasLocalSettings: true
       };
-      const created = await this._createDriveFile(merged, accessToken);
+      const created = await transport.createDriveFile(merged, accessToken);
       fileId = created?.id || "";
       localChanged = false;
       remoteChanged = true;

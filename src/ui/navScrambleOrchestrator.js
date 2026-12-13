@@ -139,7 +139,7 @@ export function createNavScrambleOrchestrator({
       const finalScr = expectedMode === "solve" ? stripSolveCubeRotations(wcaScr, expectedPuzzle) : wcaScr;
       cubeStage?.applyScrambleToDisplay?.(finalScr);
       if (expectedTimerActive) {
-        solvePanel?.updateSolveScrambleDisplay?.(finalScr);
+        solvePanel?.updateSolveScrambleDisplay?.(finalScr, { fallback });
         updateSolveOrientationLabel();
         onExtraUpdate?.(finalScr);
       } else {

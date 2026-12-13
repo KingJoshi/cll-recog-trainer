@@ -52,7 +52,7 @@ export function createStatsPanelController({
       });
       // The user may have switched tabs or collapsed History during import.
       if (["log", "solve"].includes(appStore.state.statsType)) updateStatsTable();
-    }).catch(showFeatureError).finally(() => { loadingLog = null; });
+    }, showFeatureError).finally(() => { loadingLog = null; });
     return loadingLog;
   }
 

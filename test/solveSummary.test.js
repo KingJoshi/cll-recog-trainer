@@ -44,3 +44,19 @@ test("an append touches only the last 100 solves after warmup", () => {
   updateSolveSummary(solves, true);
   assert.equal(getSolveSummary(solves).bestSingle, 123);
 });
+
+test("sliding best windows match independently sorted windows across ties and DNF boundaries", () => {
+  const list = Array.from({ length: 800 }, (_, i) => ({
+    rawMs: 1000 + (i * 73) % 11,
+    penalty: i % 19 === 0 || i < 110 ? "DNF" : i % 17 === 0 ? "+2" : null
+  }));
+  for (const n of [5, 12, 39, 40, 50, 100, 200]) {
+    let best = null;
+    for (let i = 0; i <= list.length - n; i++) {
+      const avg = computeAverageOfN(list.slice(i, i + n), n);
+      if (avg !== -1 && (best === null || avg < best)) best = avg;
+    }
+    assert.equal(getBestAverageOfN(list, n), best);
+    assert.equal(getBestAverageOfN(list.slice(0, 110), n), null);
+  }
+});

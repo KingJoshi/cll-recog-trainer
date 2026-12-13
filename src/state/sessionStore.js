@@ -13,7 +13,7 @@ import {
   normalizeSessionTimingMode,
   inferSolveTimingMode,
   getTimingModeLabel
-} from '../services/syncMerge.js';
+} from '../services/solveIdentity.js';
 
 export {
   inferSolvePuzzleAndTarget,

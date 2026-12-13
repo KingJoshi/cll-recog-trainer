@@ -1,6 +1,4 @@
-const CASE_TARGETS = new Set([
-  "cll", "pll", "oll", "f2l", "ortega", "eg1", "eg2", "lbl", "coll", "cmll", "wv", "parity", "timer-drill"
-]);
+import { isCaseTarget } from "../../services/solveIdentity.js";
 
 // Keep the source independent of the requested session type and of later device changes.
 export function captureSolve(state, { fromSmartCube, timerDriven, timerSource, hardwareScramble } = {}) {
@@ -10,7 +8,7 @@ export function captureSolve(state, { fromSmartCube, timerDriven, timerSource, h
     puzzle: state.currentPuzzle,
     track: state.currentTrackId,
     target: state.solveTarget,
-    id: CASE_TARGETS.has(state.solveTarget) ? state.currentCaseId || null : null,
+    id: isCaseTarget(state.solveTarget) ? state.currentCaseId || null : null,
     timingMode: cubeStart ? "cube" : "timer",
     inputSource: cubeStart ? "Smart Cube" : timerSource || (timerDriven ? "GAN Smart Timer" : "Spacebar"),
     scramble: state.scrambleMoves || state.currentSolveScramble || state.scramble,

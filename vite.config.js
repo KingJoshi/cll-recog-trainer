@@ -31,6 +31,9 @@ export default defineConfig({
         // Keep shared pure-JS cubing core & Vite's preload helper out of the DOM entry chunk
         // so cubing's search module worker never imports `main.js` or references `document`.
         manualChunks(id) {
+          // Twisty and the optional Bluetooth adapter share vector math.
+          // Keep that dependency out of the device chunk on first render.
+          if (id.includes('/node_modules/three/src/math/')) return 'three-math'
           if (id.includes('vite/preload-helper')) {
             return 'vite-preload'
           }

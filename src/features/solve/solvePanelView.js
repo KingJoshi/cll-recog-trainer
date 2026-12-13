@@ -261,7 +261,9 @@ export function createSolvePanelView({
     `;
   }
 
-  function updateSolveScrambleDisplay(scrambleStr) {
+  function updateSolveScrambleDisplay(scrambleStr, { fallback = false } = {}) {
+    const notice = typeof document !== "undefined" && document.getElementById("practiceScrambleNotice");
+    if (notice) notice.hidden = !fallback;
     const s = appStore.state;
     s.currentSolveScramble = scrambleStr || "";
     s.scrambleMoves = s.currentSolveScramble;

@@ -281,37 +281,40 @@ export function computeAverageOfN(solves, n) {
   return Math.round(sum / trimmed.length);
 }
 
-function computeTrimmedWindowAvg(times, startIdx, n, trim) {
-  let dnfCount = 0;
-  const windowTimes = new Array(n);
-  for (let k = 0; k < n; k++) {
-    const t = times[startIdx + k];
-    if (t === Infinity) {
-      dnfCount++;
-      if (dnfCount > trim) return -1;
-    }
-    windowTimes[k] = t;
+function insertionIndex(sorted, time) {
+  let low = 0;
+  let high = sorted.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (sorted[mid] < time) low = mid + 1;
+    else high = mid;
   }
-  windowTimes.sort((a, b) => a - b);
-  let sum = 0;
-  for (let k = trim; k < n - trim; k++) {
-    const t = windowTimes[k];
-    if (!Number.isFinite(t)) return -1;
-    sum += t;
-  }
-  return Math.round(sum / (n - 2 * trim));
+  return low;
 }
 
+// Cold loads and historical edits need every window. Consecutive windows
+// differ by just two entries, so only sort the first one. DNF sorts last.
 export function getBestAverageOfN(solves, n) {
-  if (!solves || solves.length < n) return null;
+  if (!solves || solves.length < n || n < 3) return null;
   const trim = n < 40 ? 1 : Math.ceil(n * 0.05);
   const times = solves.map(s => getSolveTime(s));
+  const windowTimes = times.slice(0, n).sort((a, b) => a - b);
   let best = null;
-  for (let i = 0; i <= times.length - n; i++) {
-    const ao = computeTrimmedWindowAvg(times, i, n, trim);
-    if (ao !== null && ao !== -1 && Number.isFinite(ao) && (best === null || ao < best)) {
-      best = ao;
+  for (let end = n; end <= solves.length; end++) {
+    if (end > n) {
+      const leaving = times[end - n - 1];
+      const arriving = times[end - 1];
+      windowTimes.splice(insertionIndex(windowTimes, leaving), 1);
+      windowTimes.splice(insertionIndex(windowTimes, arriving), 0, arriving);
     }
+    if (!Number.isFinite(windowTimes[n - trim - 1])) continue;
+    let sum = 0;
+    for (let i = trim; i < n - trim; i++) {
+      if (!Number.isFinite(windowTimes[i])) { sum = Infinity; break; }
+      sum += windowTimes[i];
+    }
+    const avg = Math.round(sum / (n - 2 * trim));
+    if (Number.isFinite(avg) && (best === null || avg < best)) best = avg;
   }
   return best;
 }
