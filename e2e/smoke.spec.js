@@ -66,3 +66,15 @@ test("the wide screen cube can be moved below the timer", async ({ page }) => {
   const stackedTimer = await timer.boundingBox();
   expect((await cube.boundingBox()).y).toBeGreaterThanOrEqual(stackedTimer.y + stackedTimer.height);
 });
+
+test.describe("mobile Solve controls", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  test("puzzle, layout and session selectors have full-height tap targets", async ({ page }) => {
+    await boot(page);
+    for (const id of ["puzzleSelect", "solveLayout", "solveSessionSelect"]) {
+      const select = page.locator("#" + id);
+      await expect(select).toBeInViewport({ ratio: 1 });
+      expect((await select.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    }
+  });
+});
