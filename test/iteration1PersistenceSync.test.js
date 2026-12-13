@@ -505,6 +505,7 @@ test('GoogleDriveSyncService re-downloads and re-merges when remote modifiedTime
   });
 
   try {
+    svc.token = { accessToken: "tok-opt", expiresAt: Date.now() + 3600_000 };
     const res = await svc.syncNow({ reason: 'manual', interactive: false });
     assert.strictEqual(res.ok, true);
     assert.ok(uploadedBody, 'Expected PATCH upload');

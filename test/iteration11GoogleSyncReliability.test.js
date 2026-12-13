@@ -6,8 +6,7 @@ import { GoogleDriveSyncService } from "../src/services/googleDriveSync.js";
 import {
   SYNC_META_KEY,
   SYNC_TOKEN_SESSION_KEY,
-  saveSyncMeta,
-  saveSessionToken
+  saveSyncMeta
 } from "../src/services/syncStorage.js";
 
 function installMockEnv() {
@@ -108,6 +107,7 @@ test("preloadGis allows syncNow({ interactive: true }) to invoke requestAccessTo
       loadGis: async () => mockGis,
       nowFn: () => clock,
       fetchImpl: async (url) => {
+        if (String(url).includes("userinfo")) return Response.json({ email: "cuber@example.com", sub: "123" });
         if (String(url).includes("/files?")) {
           return { ok: true, status: 200, json: async () => ({ files: [] }), text: async () => "" };
         }
@@ -240,7 +240,7 @@ test("popup_closed and popup_timeout return needs_reauth cleanly without getting
   }
 });
 
-test("cross-tab storage events adopt fresh tokens, sign out peer tabs, and setCustomClientId bumps _syncEpoch", () => {
+test("cross-tab storage events ignore legacy tokens, sign out peer tabs, and setCustomClientId bumps _syncEpoch", () => {
   const restore = installMockEnv();
   try {
     const clock = 500_000;
@@ -256,17 +256,12 @@ test("cross-tab storage events adopt fresh tokens, sign out peer tabs, and setCu
     assert.equal(svc.getState().status, "needs_reauth");
     svc.pendingChanges = true;
 
-    // Peer tab refreshes access token in storage -> this tab clears needs_reauth and queues pendingChanges
-    saveSessionToken({ accessToken: "peer-tok", expiresAt: clock + 3600_000 });
+    localStorage.setItem(SYNC_TOKEN_SESSION_KEY, JSON.stringify({ accessToken: "peer-tok", expiresAt: clock + 3600_000 }));
     globalThis.window.dispatchEvent({ type: "storage", key: SYNC_TOKEN_SESSION_KEY });
-    assert.equal(svc.getState().status, "synced");
-    assert.equal(svc.getState().hasToken, true);
-    assert.ok(svc.autoSyncTimer !== 0, "Pending local changes should schedule auto-sync once token arrives");
-
-    // setCustomClientId bumps _syncEpoch instead of resetting to 0
-    const beforeEpoch = svc._syncEpoch;
-    svc.setCustomClientId("client-999");
-    assert.equal(svc._syncEpoch, beforeEpoch + 1);
+    assert.equal(svc.getState().status, "needs_reauth");
+    assert.equal(svc.getState().hasToken, false);
+    assert.equal(svc.autoSyncTimer, 0);
+    assert.equal(svc.pendingChanges, true);
 
     // Peer tab signs out -> SYNC_META_KEY cleared -> transitions cleanly to signed_out
     globalThis.localStorage.removeItem(SYNC_META_KEY);
@@ -274,6 +269,9 @@ test("cross-tab storage events adopt fresh tokens, sign out peer tabs, and setCu
     assert.equal(svc.getState().status, "signed_out");
     assert.equal(svc.isSignedIn(), false);
     assert.equal(svc.pendingChanges, false);
+    const beforeEpoch = svc._syncEpoch;
+    svc.setCustomClientId("client-999");
+    assert.equal(svc._syncEpoch, beforeEpoch + 1);
     svc.destroy();
   } finally {
     restore();

@@ -6,12 +6,9 @@ import {
 } from './syncMerge.js';
 import {
   SYNC_META_KEY,
-  SYNC_TOKEN_SESSION_KEY,
   loadSyncMeta,
   saveSyncMeta,
   clearSyncMeta,
-  loadSessionToken,
-  saveSessionToken,
   clearSessionToken,
   loadStoredClientId,
   saveStoredClientId,
@@ -20,6 +17,7 @@ import {
   exportLocalSyncPayload,
   applyMergedSyncPayload
 } from './syncStorage.js';
+import { DriveSession } from "./driveSession.js";
 import { HttpStatusError } from "./driveProtocol.js";
 export { DRIVE_SYNC_FILENAME, DRIVE_FILES_URL, DRIVE_UPLOAD_URL } from "./driveProtocol.js";
 import { createSyncShardCache } from './syncShardCache.js';
@@ -28,9 +26,11 @@ import { DEFAULT_GOOGLE_CLIENT_ID, GOOGLE_SCOPES } from "./googleClient.js";
 export { GOOGLE_SCOPES };
 export const GIS_SCRIPT_SRC = "https://accounts.google.com/gsi/client";
 export const GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo";
-export const GOOGLE_REVOKE_URL = "https://oauth2.googleapis.com/revoke";
 export const AUTO_SYNC_DEBOUNCE_MS = 1200;
 export const VISIBILITY_PULL_COOLDOWN_MS = 5000;
+export const VISIBLE_SYNC_INTERVAL_MS = 120000;
+
+class SyncDeferred extends Error {}
 
 let gisLoadPromise = null;
 
@@ -122,6 +122,8 @@ export class GoogleDriveSyncService {
     fetchImpl = (...args) => fetch(...args),
     loadGis = defaultLoadGisScript,
     getClientId = null,
+    origin,
+    canApplyChanges = () => true,
     onDataHydrated = null,
     nowFn = () => Date.now(),
     autoAttachBrowserListeners = true,
@@ -133,6 +135,9 @@ export class GoogleDriveSyncService {
     this.appStore = appStore;
     this.fetchImpl = fetchImpl;
     this.loadGis = loadGis;
+    this.session = new DriveSession({ fetchImpl, origin, clientId: getEnvGoogleClientId() || DEFAULT_GOOGLE_CLIENT_ID });
+    this.canApplyChanges = canApplyChanges;
+    this.oauth = null;
     this.customGetClientId = getClientId;
     this.onDataHydrated = onDataHydrated;
     this.nowFn = nowFn;
@@ -145,13 +150,15 @@ export class GoogleDriveSyncService {
 
     this.listeners = new Set();
     this.meta = loadSyncMeta();
-    this.token = loadSessionToken();
+    clearSessionToken();
+    this.token = null;
     this.lastSummary = null;
     this.lastError = "";
     this.pendingChanges = false;
     this.syncing = false;
     this.pendingSyncAfterCurrent = false;
     this.autoSyncTimer = 0;
+    this.retryDelay = 0;
     this.lastVisibilityPullAt = 0;
     this.tokenClient = null;
     this.tokenClientId = "";
@@ -171,7 +178,7 @@ export class GoogleDriveSyncService {
       };
       this._triggerForegroundPull = (reason = "visibility") => {
         if (!this.isSignedIn() || this.meta.autoSync === false) return;
-        if (!this._hasValidToken()) {
+        if (!this._hasValidToken() && !this.canRenew()) {
           this._markNeedsReauth();
           return;
         }
@@ -185,19 +192,20 @@ export class GoogleDriveSyncService {
         if (!this.pendingChanges && !this.autoSyncTimer) return;
         clearTimeout(this.autoSyncTimer);
         this.autoSyncTimer = 0;
-        if (!this._hasValidToken()) {
+        if (!this._hasValidToken() && !this.canRenew()) {
           this._markNeedsReauth();
           return;
         }
         void this.syncNow({ reason, interactive: false });
       };
       this._onOnline = () => {
+        void this.session.finishLogout().catch(() => {});
         if (!this.isSignedIn()) return;
-        if (!this._hasValidToken()) {
+        if (!this._hasValidToken() && !this.canRenew()) {
           this._markNeedsReauth();
           return;
         }
-        if (this.pendingChanges || this.meta.autoSync !== false) {
+        if (this.meta.autoSync !== false) {
           void this.syncNow({ reason: "online", interactive: false });
         }
       };
@@ -218,37 +226,36 @@ export class GoogleDriveSyncService {
         this._flushPendingSync();
       };
       this._onStorage = (e) => {
-        if (e?.key === SYNC_TOKEN_SESSION_KEY) {
-          const shared = loadSessionToken();
-          if (shared?.accessToken && Number(shared.expiresAt || 0) > this.nowFn() + 60000) {
-            this.token = shared;
-            if (this.isSignedIn() && this.status === "needs_reauth") {
-              this.status = this.meta.lastSyncedAt > 0 ? "synced" : "idle";
-              this.lastError = "";
-              this.emit();
-            }
-            if (this.pendingChanges && this.isSignedIn() && this.meta.autoSync !== false) {
-              this.scheduleAutoSync();
-            }
-          }
-        } else if (e?.key === SYNC_META_KEY) {
-          const latestMeta = loadSyncMeta();
-          if (!latestMeta.email && this.isSignedIn()) {
-            this._syncEpoch += 1;
-            clearTimeout(this.autoSyncTimer);
-            this.autoSyncTimer = 0;
-            this.token = null;
-            this.meta = latestMeta;
-            this.status = "signed_out";
-            this.lastError = "";
-            this.pendingChanges = false;
-            this.emit();
-          } else if (latestMeta.email) {
-            this.meta = { ...this.meta, ...latestMeta };
-            this.emit();
+        if (e?.key !== SYNC_META_KEY && e?.key !== null) return;
+        const latest = loadSyncMeta();
+        const changed = latest.sub !== this.meta.sub || latest.email !== this.meta.email ||
+          latest.deviceProof !== this.meta.deviceProof;
+        this.meta = latest;
+        if (changed) {
+          this._syncEpoch++;
+          clearTimeout(this.autoSyncTimer);
+          this.autoSyncTimer = 0;
+          this.token = null;
+          this.oauth = null;
+          this.tokenClient = null;
+          this.lastSummary = null;
+          this.lastError = "";
+          this.pendingChanges = false;
+          this.status = this._computeInitialStatus();
+          if (this.canRenew() && latest.autoSync && !globalThis.document?.hidden) {
+            void this.syncNow({ reason: "peer" });
           }
         }
+        this.emit();
       };
+      void this.session.finishLogout().catch(() => {});
+      this.pollTimer = setInterval(() => {
+        if (globalThis.document?.visibilityState === "visible" && !this.syncing &&
+            !this.autoSyncTimer && (this.canRenew() || this._hasValidToken())) {
+          this._triggerForegroundPull("poll");
+        }
+      }, VISIBLE_SYNC_INTERVAL_MS);
+      this.pollTimer.unref?.();
       window.addEventListener("online", this._onOnline);
       window.addEventListener("focus", this._onFocus);
       window.addEventListener("pagehide", this._onPageHide);
@@ -261,23 +268,26 @@ export class GoogleDriveSyncService {
 
   _computeInitialStatus() {
     if (!this.meta?.email) return "signed_out";
-    if (this._hasValidToken()) {
+    if (this._hasValidToken() || this.canRenew()) {
       return this.meta.lastSyncedAt > 0 ? "synced" : "idle";
     }
     return "needs_reauth";
   }
 
   _hasValidToken() {
-    const minValidUntil = this.nowFn() + 60000;
-    if (this.token?.accessToken && Number(this.token?.expiresAt || 0) > minValidUntil) {
-      return true;
-    }
-    const shared = loadSessionToken();
-    if (shared?.accessToken && Number(shared?.expiresAt || 0) > minValidUntil) {
-      this.token = shared;
-      return true;
-    }
-    return false;
+    return Boolean(this.token?.accessToken && this.token.expiresAt > this.nowFn() + 60000);
+  }
+
+  canRenew() {
+    return Boolean(this.meta?.sub && this.meta?.deviceProof && this.session.supports(this.getEffectiveClientId()));
+  }
+
+  async _renew(epoch) {
+    const { sub, deviceProof } = this.meta;
+    const grant = await this.session.renew(sub, deviceProof);
+    if (epoch !== this._syncEpoch || deviceProof !== this.meta.deviceProof) return null;
+    this.token = { accessToken: grant.access, expiresAt: this.nowFn() + grant.expires * 1000 };
+    return this.token;
   }
 
   getEffectiveClientId() {
@@ -288,17 +298,26 @@ export class GoogleDriveSyncService {
   }
 
   setCustomClientId(clientId) {
+    const next = clientId.trim() || getEnvGoogleClientId() || DEFAULT_GOOGLE_CLIENT_ID;
+    if (next === this.getEffectiveClientId()) {
+      saveStoredClientId(clientId);
+      this.emit();
+      return;
+    }
+    if (this.isSignedIn()) void this.signOut();
+    else this._syncEpoch++;
     saveStoredClientId(clientId);
+    this.oauth = null;
     this.tokenClient = null;
     this.tokenClientId = "";
     this._gisPreloadPromise = null;
-    this._syncEpoch += 1;
     this._mutationSeq = 0;
     this.emit();
   }
 
   _isGisReady(clientId = this.getEffectiveClientId()) {
-    return Boolean(clientId && this.tokenClient && this.tokenClientId === clientId);
+    return Boolean(clientId && (this.session.supports(clientId) ? this.oauth?.initCodeClient : this.tokenClient)
+      && this.tokenClientId === clientId);
   }
 
   preloadGis() {
@@ -308,10 +327,20 @@ export class GoogleDriveSyncService {
     if (this._gisPreloadPromise) return this._gisPreloadPromise;
 
     this._gisPreloadPromise = Promise.resolve()
-      .then(() => this.loadGis())
-      .then((google) => {
+      .then(() => Promise.all([
+        this.loadGis(),
+        this.session.supports(clientId) ? this.session.prepare() : null
+      ]))
+      .then(([google]) => {
         if (this.getEffectiveClientId() !== clientId) return false;
         const oauth2 = google?.accounts?.oauth2;
+        if (this.session.supports(clientId)) {
+          if (!oauth2?.initCodeClient) throw new Error("Couldn’t load Google sign-in.");
+          this.oauth = oauth2;
+          this.tokenClientId = clientId;
+          this.lastError = "";
+          return true;
+        }
         if (!oauth2?.initTokenClient) return false;
         if (!this.tokenClient || this.tokenClientId !== clientId) {
           this.tokenClient = oauth2.initTokenClient({
@@ -325,7 +354,11 @@ export class GoogleDriveSyncService {
         }
         return true;
       })
-      .catch(() => false)
+      .catch(error => {
+        this.lastError = error.message || "Couldn’t load Google sign-in.";
+        this.emit();
+        return false;
+      })
       .finally(() => {
         this._gisPreloadPromise = null;
       });
@@ -343,6 +376,8 @@ export class GoogleDriveSyncService {
       status: this.status,
       signedIn: this.isSignedIn(),
       hasToken: this._hasValidToken(),
+      renewable: this.canRenew(),
+      hosted: this.session.supports(this.getEffectiveClientId()),
       tokenExpiresAt: Number(this.token?.expiresAt || 0),
       account: this.meta?.email
         ? {
@@ -424,8 +459,6 @@ export class GoogleDriveSyncService {
           expiresAt: this.nowFn() + expiresInSec * 1000,
           scope: response.scope || GOOGLE_SCOPES
         };
-        this.token = tokenObj;
-        saveSessionToken(tokenObj);
         finishResolve(tokenObj);
       };
 
@@ -489,6 +522,7 @@ export class GoogleDriveSyncService {
 
   async _fetchUserProfile(accessToken) {
     const res = await this.fetchImpl(GOOGLE_USERINFO_URL, {
+      cache: "no-store", credentials: "omit", redirect: "error",
       headers: { Authorization: `Bearer ${accessToken}` }
     });
     if (!res.ok) {
@@ -506,16 +540,36 @@ export class GoogleDriveSyncService {
   async signIn({ interactive = true, forceAccountSelect = false } = {}) {
     this.lastError = "";
     const prevMeta = { ...this.meta };
-    let profile;
+    const epoch = ++this._syncEpoch;
+    const clientId = this.getEffectiveClientId();
+    let profile, token;
+    let deviceProof = "";
     try {
-      const hasPrevAccount = Boolean(prevMeta.email);
-      const tokenObj = await this._requestAccessToken({
-        interactive,
-        loginHint: prevMeta.email || "",
-        promptOverride: interactive ? (hasPrevAccount && !forceAccountSelect ? "" : "select_account") : "none"
-      });
-      profile = await this._fetchUserProfile(tokenObj.accessToken);
+      if (this.session.supports(clientId) && !this._isGisReady(clientId)) {
+        if (!interactive || !await this.preloadGis()) throw new Error(this.lastError || "Google sign-in is unavailable.");
+      }
+      if (epoch !== this._syncEpoch) return { aborted: true };
+      if (this.session.supports(clientId)) {
+        if (!interactive) throw new Error("Reconnect Google to continue.");
+        const grant = await this.session.exchange(this.oauth, prevMeta.sub || "", this.tokenTimeoutMs);
+        token = { accessToken: grant.access, expiresAt: this.nowFn() + grant.expires * 1000 };
+        profile = grant;
+        deviceProof = grant.proof;
+      } else {
+        token = await this._requestAccessToken({
+          interactive,
+          loginHint: prevMeta.email || "",
+          promptOverride: interactive ? (prevMeta.email && !forceAccountSelect ? "" : "select_account") : "none"
+        });
+        profile = await this._fetchUserProfile(token.accessToken);
+      }
+      if (epoch !== this._syncEpoch) return { aborted: true };
+      if (prevMeta.email && !forceAccountSelect &&
+          (prevMeta.sub ? prevMeta.sub !== profile.sub : prevMeta.email !== profile.email)) {
+        throw new Error("Choose the previously connected Google account, or sign out first.");
+      }
     } catch (err) {
+      if (epoch !== this._syncEpoch) return { aborted: true };
       this.lastError = (err?.code === "popup_closed" && this.isSignedIn()) ? "" : (err?.message || "Google sign-in failed.");
       this.status = this.isSignedIn() ? "needs_reauth" : "signed_out";
       this.emit();
@@ -527,7 +581,8 @@ export class GoogleDriveSyncService {
       (prevMeta.email && profile.email && prevMeta.email === profile.email)
     );
 
-    this.meta = {
+    const nextMeta = {
+      deviceProof,
       email: profile.email,
       name: profile.name,
       picture: profile.picture,
@@ -536,7 +591,12 @@ export class GoogleDriveSyncService {
       lastSyncedAt: sameAccount ? Number(prevMeta.lastSyncedAt || 0) : 0,
       autoSync: prevMeta.autoSync !== false
     };
-    saveSyncMeta(this.meta);
+    if (!saveSyncMeta(nextMeta) && deviceProof) {
+      await this.session.logout();
+      throw new Error("Enable browser storage to remember your Google connection.");
+    }
+    this.meta = nextMeta;
+    this.token = token;
     this.status = "idle";
     this.emit();
 
@@ -565,8 +625,12 @@ export class GoogleDriveSyncService {
     const cacheToClear = this._customShardCache || this._shardCache || createSyncShardCache(prevAccountKey);
     this._shardCache = null;
     this._shardCacheAccountKey = null;
-    try { await cacheToClear?.clear?.(); } catch {}
-    const activeToken = this.token?.accessToken;
+    const endSession = Boolean(this.session.hosted && this.meta.deviceProof);
+    this.oauth = null;
+    this.tokenClient = null;
+    this.tokenClientId = "";
+    this.retryDelay = 0;
+    // Remove the device proof before any asynchronous work, even offline.
     this.token = null;
     clearSessionToken();
     clearSyncMeta();
@@ -578,16 +642,11 @@ export class GoogleDriveSyncService {
     this.pendingSyncAfterCurrent = false;
     this.emit();
 
-    if (activeToken) {
-      try {
-        await this.fetchImpl(`${GOOGLE_REVOKE_URL}?token=${encodeURIComponent(activeToken)}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" }
-        });
-      } catch {
-        // Non-fatal if offline during sign-out
-      }
-    }
+    // Revoking a shared Google grant here would disconnect other devices.
+    await Promise.all([
+      Promise.resolve().then(() => cacheToClear?.clear?.()).catch(() => {}),
+      endSession ? this.session.logout() : null
+    ]);
   }
 
   setAutoSync(enabled) {
@@ -596,9 +655,22 @@ export class GoogleDriveSyncService {
       saveSyncMeta(this.meta);
     }
     this.emit();
-    if (this.meta.autoSync && this.pendingChanges && this.isSignedIn()) {
-      this.scheduleAutoSync();
+    if (!enabled) {
+      clearTimeout(this.autoSyncTimer);
+      this.autoSyncTimer = 0;
+    } else if (this.isSignedIn()) {
+      void this.syncNow({ reason: "enabled" });
     }
+  }
+
+  _queueSync(reason, delay) {
+    if (!this.isSignedIn() || !this.meta.autoSync) return;
+    clearTimeout(this.autoSyncTimer);
+    this.autoSyncTimer = setTimeout(() => {
+      this.autoSyncTimer = 0;
+      if (this.meta.autoSync) void this.syncNow({ reason });
+    }, delay);
+    this.autoSyncTimer.unref?.();
   }
 
   scheduleAutoSync() {
@@ -610,7 +682,7 @@ export class GoogleDriveSyncService {
       this.emit();
       return;
     }
-    if (!this._hasValidToken()) {
+    if (!this._hasValidToken() && !this.canRenew()) {
       clearTimeout(this.autoSyncTimer);
       this.autoSyncTimer = 0;
       this.status = "needs_reauth";
@@ -618,11 +690,7 @@ export class GoogleDriveSyncService {
       this.emit();
       return;
     }
-    clearTimeout(this.autoSyncTimer);
-    this.autoSyncTimer = setTimeout(() => {
-      this.autoSyncTimer = 0;
-      void this.syncNow({ reason: "auto", interactive: false });
-    }, AUTO_SYNC_DEBOUNCE_MS);
+    this._queueSync("auto", AUTO_SYNC_DEBOUNCE_MS);
     this.emit();
   }
 
@@ -640,6 +708,10 @@ export class GoogleDriveSyncService {
 
   async _performDriveSync(accessToken, reason = "manual", epoch = this._syncEpoch) {
     const isStaleSession = () => epoch !== this._syncEpoch || !this.isSignedIn();
+    const applyWhenIdle = (store, payload) => {
+      if (!this.canApplyChanges()) throw new SyncDeferred();
+      applyMergedSyncPayload(store, payload);
+    };
     const transport = this.transport || await this._getDriveTransport();
     if (isStaleSession()) return { aborted: true };
     if (this.useShardedSync) {
@@ -647,7 +719,10 @@ export class GoogleDriveSyncService {
       const { performShardedDriveSync } = await import("./driveShardStore.js");
       if (isStaleSession()) return { aborted: true };
       const shardedRes = await performShardedDriveSync({
-        driveFetch: (url, tok, opts) => transport.driveFetch(url, tok, opts),
+        driveFetch: (url, tok, opts) => {
+          if (isStaleSession()) throw new Error("Signed out");
+          return transport.driveFetch(url, tok, opts);
+        },
         accessToken,
         appStore: this.appStore,
         accountKey,
@@ -656,7 +731,7 @@ export class GoogleDriveSyncService {
         loadBaseSnapshot: loadSyncBaseSnapshot,
         saveBaseSnapshot: saveSyncBaseSnapshot,
         exportLocalPayload: exportLocalSyncPayload,
-        applyMergedPayload: applyMergedSyncPayload,
+        applyMergedPayload: applyWhenIdle,
         onDataHydrated: this.onDataHydrated,
         countTotalSolves,
         isStaleSession,
@@ -719,7 +794,7 @@ export class GoogleDriveSyncService {
       remoteChanged = mergeResult.remoteChanged;
 
       if (localChanged) {
-        applyMergedSyncPayload(this.appStore, merged);
+        applyWhenIdle(this.appStore, merged);
         this.onDataHydrated?.(summary, merged, reason);
       }
       if (remoteChanged) {
@@ -743,7 +818,7 @@ export class GoogleDriveSyncService {
               localChanged = localChanged || remerge.localChanged;
               remoteChanged = remerge.remoteChanged;
               if (remerge.localChanged) {
-                applyMergedSyncPayload(this.appStore, merged);
+                applyWhenIdle(this.appStore, merged);
                 this.onDataHydrated?.(summary, merged, reason);
               }
             }
@@ -807,6 +882,17 @@ export class GoogleDriveSyncService {
     };
   }
 
+  async _browserReconnect(epoch) {
+    const token = await this._requestAccessToken({ interactive: true, loginHint: this.meta.email, promptOverride: "" });
+    const profile = await this._fetchUserProfile(token.accessToken);
+    if (this.meta.sub ? profile.sub !== this.meta.sub : profile.email !== this.meta.email) {
+      throw Object.assign(new Error("Choose the previously linked account."), { needsReauth: true });
+    }
+    if (epoch !== this._syncEpoch) return null;
+    this.token = token;
+    return token;
+  }
+
   async syncNow({ reason = "manual", interactive = false } = {}) {
     if (!this.isSignedIn()) {
       if (!interactive) {
@@ -837,9 +923,21 @@ export class GoogleDriveSyncService {
       return { ok: false, offline: true };
     }
 
+    if (!this.canApplyChanges()) {
+      this._queueSync("idle", 1500);
+      return { deferred: true };
+    }
+    if (interactive && this.session.supports(clientId) && !this._hasValidToken() && !this.canRenew()) {
+      try {
+        const linked = await this.signIn();
+        return linked.syncResult || { aborted: true };
+      } catch {
+        return { needsReauth: true, error: this.lastError };
+      }
+    }
+
     clearTimeout(this.autoSyncTimer);
     this.autoSyncTimer = 0;
-
     const epoch = this._syncEpoch;
     this.syncing = true;
     this.pendingSyncAfterCurrent = false;
@@ -849,73 +947,38 @@ export class GoogleDriveSyncService {
 
     let result;
     let startMutationSeq = this._mutationSeq;
-    // Start popup request synchronously inside click gesture before awaiting IDB hydration
-    let prefetchedTokenPromise = null;
-    if (interactive && !this._hasValidToken() && this._isGisReady(clientId)) {
-      prefetchedTokenPromise = this._requestAccessToken({
-        interactive: true,
-        loginHint: this.meta.email || "",
-        promptOverride: ""
-      });
-      prefetchedTokenPromise.catch(() => {});
-    }
-
     try {
-      if (typeof this.appStore?.whenIdbHydrated === "function") {
-        await this.appStore.whenIdbHydrated();
-      }
-      if (epoch !== this._syncEpoch || !this.isSignedIn()) {
-        return { aborted: true };
-      }
-
-      let tokenObj = this._hasValidToken() ? this.token : null;
-      if (!tokenObj) {
-        if (!interactive) {
+      // For a browser-only client the popup must start during the button tap.
+      // Hosted renewal never opens a popup, even after a Drive 401.
+      let token = this._hasValidToken() ? this.token : null;
+      if (!token) {
+        if (this.canRenew()) {
+          token = await this._renew(epoch);
+        } else if (interactive) {
+          token = await this._browserReconnect(epoch);
+        } else {
           this.status = "needs_reauth";
-          this.lastError = "";
           this.emit();
           return { ok: false, needsReauth: true };
         }
-        tokenObj = await (prefetchedTokenPromise || this._requestAccessToken({
-          interactive: true,
-          loginHint: this.meta.email || "",
-          promptOverride: ""
-        }));
       }
-
-      if (epoch !== this._syncEpoch || !this.isSignedIn()) {
-        return { aborted: true };
-      }
+      await this.appStore?.whenIdbHydrated?.();
+      if (!token || epoch !== this._syncEpoch || !this.isSignedIn()) return { aborted: true };
+      if (!this.canApplyChanges()) throw new SyncDeferred();
 
       startMutationSeq = this._mutationSeq;
       try {
-        result = await this._performDriveSync(tokenObj.accessToken, reason, epoch);
+        result = await this._performDriveSync(token.accessToken, reason, epoch);
       } catch (err) {
-        if (err instanceof HttpStatusError && err.status === 401) {
-          if (epoch !== this._syncEpoch || !this.isSignedIn()) {
-            return { aborted: true };
-          }
-          this.token = null;
-          clearSessionToken();
-          if (!interactive) {
-            this.status = "needs_reauth";
-            this.lastError = "";
-            this.emit();
-            return { ok: false, needsReauth: true };
-          }
-          const refreshed = await this._requestAccessToken({
-            interactive: true,
-            loginHint: this.meta.email || "",
-            promptOverride: ""
-          });
-          if (epoch !== this._syncEpoch || !this.isSignedIn()) {
-            return { aborted: true };
-          }
-          startMutationSeq = this._mutationSeq;
-          result = await this._performDriveSync(refreshed.accessToken, reason, epoch);
-        } else {
-          throw err;
-        }
+        if (!(err instanceof HttpStatusError) || err.status !== 401) throw err;
+        if (epoch !== this._syncEpoch || !this.isSignedIn()) return { aborted: true };
+        this.token = null;
+        if (!this.canRenew()) throw Object.assign(new Error("Reconnect Google to continue syncing."), { needsReauth: true });
+        const refreshed = await this._renew(epoch);
+        if (!refreshed || epoch !== this._syncEpoch) return { aborted: true };
+        if (!this.canApplyChanges()) throw new SyncDeferred();
+        startMutationSeq = this._mutationSeq;
+        result = await this._performDriveSync(refreshed.accessToken, reason, epoch);
       }
 
       if (result?.aborted || epoch !== this._syncEpoch || !this.isSignedIn()) {
@@ -923,6 +986,7 @@ export class GoogleDriveSyncService {
       }
 
       const mutatedDuringSync = this._mutationSeq !== startMutationSeq;
+      this.retryDelay = 0;
       this.pendingChanges = mutatedDuringSync;
       this.lastSummary = result.summary;
       this.status = "synced";
@@ -933,10 +997,23 @@ export class GoogleDriveSyncService {
       if (epoch !== this._syncEpoch || !this.isSignedIn()) {
         return { aborted: true };
       }
+      if (err instanceof SyncDeferred) {
+        this.status = "idle";
+        this._queueSync("idle", 1500);
+        this.emit();
+        return { deferred: true };
+      }
       const isReauthErr = Boolean(
-        this.isSignedIn() && (err?.code === "popup_closed" || err?.code === "popup_timeout" || err?.needsReauth)
+        this.isSignedIn() && (err?.code === "popup_closed" || err?.code === "popup_timeout" || err?.needsReauth || err?.status === 401)
       );
       if (isReauthErr) {
+        this.token = null;
+        if (this.meta.deviceProof) {
+          this.oauth = null;
+          this.meta.deviceProof = "";
+          saveSyncMeta(this.meta);
+          void this.session.logout();
+        }
         this.status = "needs_reauth";
         this.lastError = err?.code === "popup_closed" ? "" : (err?.message || "");
         this.emit();
@@ -948,6 +1025,10 @@ export class GoogleDriveSyncService {
       }
       const msg = err?.message || "Sync failed.";
       this.status = "error";
+      if ((this.canRenew() || this._hasValidToken()) && (err instanceof TypeError || err?.retryable || err?.status === 429 || err?.status >= 500)) {
+        this.retryDelay = Math.min(120000, (this.retryDelay || 2500) * 2);
+        this._queueSync("retry", this.retryDelay);
+      }
       this.lastError = msg;
       this.emit();
       return { ok: false, error: msg };
@@ -962,6 +1043,8 @@ export class GoogleDriveSyncService {
   }
 
   destroy() {
+    this._syncEpoch++;
+    clearInterval(this.pollTimer);
     clearTimeout(this.autoSyncTimer);
     if (typeof window !== "undefined") {
       if (this._onOnline) window.removeEventListener("online", this._onOnline);

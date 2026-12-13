@@ -4,9 +4,7 @@ import { AppStore } from '../src/state/appStore.js';
 import { clearPreferredAlgsCache, getAllPreferredAlgs, onPreferredAlgChange, setPreferredAlg } from '../src/data/algRegistry.js';
 import {
   initSyncTracking,
-  loadSessionToken,
-  saveSessionToken,
-  clearSessionToken
+  SYNC_TOKEN_SESSION_KEY
 } from '../src/services/syncStorage.js';
 import {
   GoogleDriveSyncService,
@@ -399,20 +397,23 @@ test('GoogleDriveSyncService transitions to needs_reauth without spawning GIS po
   }
 });
 
-test('Session token shares across same-origin tabs via localStorage fallback and clears cleanly', () => {
+test("browser-only sign-in never shares the bearer token through Web Storage", async () => {
   const env = installStorageGlobals();
+  const fetch = createFakeDriveFetch(new Map());
+  const sync = new GoogleDriveSyncService({
+    appStore: new AppStore(), fetchImpl: fetch.fetchImpl, loadGis: createFakeGisLoader({ tokenPrefix: "memory" }).loadGis,
+    getClientId: () => "custom", useShardedSync: false, autoAttachBrowserListeners: false
+  });
   try {
-    const tok = { accessToken: "shared-tok", expiresAt: Date.now() + 3600_000, scope: "drive.appdata" };
-    saveSessionToken(tok);
-    assert.deepStrictEqual(loadSessionToken(), tok);
-
-    // New tab has empty sessionStorage -> falls back to localStorage copy
-    env.session.clear();
-    assert.deepStrictEqual(loadSessionToken(), tok);
-
-    clearSessionToken();
-    assert.strictEqual(loadSessionToken(), null);
+    await sync.signIn();
+    assert.equal(sync.getState().hasToken, true);
+    assert.equal(localStorage.getItem(SYNC_TOKEN_SESSION_KEY), null);
+    assert.equal(sessionStorage.getItem(SYNC_TOKEN_SESSION_KEY), null);
+    const otherTab = new GoogleDriveSyncService({ autoAttachBrowserListeners: false });
+    assert.equal(otherTab.getState().hasToken, false);
+    otherTab.destroy();
   } finally {
+    sync.destroy();
     env.restore();
   }
 });
