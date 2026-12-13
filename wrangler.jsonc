@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cubing",
+  "compatibility_date": "2026-12-13",
+  "assets": {
+    "directory": "./dist"
+  },
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "env": {
+    "dev": {
+      "name": "cubing-dev",
+      "assets": {
+        "directory": "./dist"
+      },
+      "observability": {
+        "enabled": true,
+        "traces": {
+          "enabled": true
+        }
+      }
+    }
+  }
+}
