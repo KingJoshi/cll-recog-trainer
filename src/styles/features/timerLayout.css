@@ -186,7 +186,8 @@
     body:not(.is-desktop-multipane) .stage.mode-solve .cube-card #display-container { width: min(100%,var(--solve-cube-max-w),30dvh); }
   }
 
-  @media (max-width: 900px) {
+  /* Allow for the side panel when the session toolbar is close to wrapping. */
+  @media (max-width: 1044px) {
     .stage.mode-solve { gap: 10px; }
     .mode-solve :is(.solve-scramble,.solve-surface,.cube-card) { padding: 12px; }
     .session-label { display: none; }

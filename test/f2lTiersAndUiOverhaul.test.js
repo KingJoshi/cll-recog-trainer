@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { puzzles } from 'cubing/puzzles';
 
+import { puzzleOptionsFor } from '../src/ui/navigationPlan.js';
 import { StudyView } from '../src/studyView.js';
 import { PracticeView } from '../src/practiceView.js';
 import { renderFirstFaceStudyHtml } from '../src/features/study/firstLayerExplorer.js';
@@ -159,8 +160,9 @@ test('index.html has 3-slot mode bar, icon-only header, 3-tab Devices modal, spl
   assert.ok(html.includes('id="settingsMetronomeSection" class="settings-section" hidden'));
   assert.ok(html.includes('id="settingsOhSection" class="settings-section" hidden'));
   assert.ok(html.includes('id="devicesTabKeyboard"') && html.includes('aria-controls="devicesPanelKeyboard" hidden'));
+  const events = puzzleOptionsFor({ showExtraWcaEvents: true, experimentalFeatures: { extraPuzzles: true } });
   for (const pid of ['pyram', 'skewb', 'minx', 'sq1', 'clock', '333bf', '666', '777', 'fto']) {
-    assert.match(html, new RegExp(`data-puzzle="${pid}"[^>]*>[^<]*<sup class="beta-sup"[^>]*>β</sup>`));
+    assert.match(events.find(event => event.id === pid).label, / β$/);
   }
 
   // Footer omits GitHub link

@@ -1,10 +1,9 @@
 import { test, expect } from "@playwright/test";
-import { boot, disableInspection, storedSolves } from "./helpers.js";
+import { boot, disableInspection, openQuickSettings, storedSolves } from "./helpers.js";
 
-async function learnCLL(page, mobile = false) {
+async function learnCLL(page) {
   await boot(page);
-  if (mobile) await page.selectOption("#puzzleSelect", "222");
-  else await page.click('[data-puzzle="222"]');
+  await page.selectOption("#puzzleSelect", "222");
   await page.locator('[data-mode="study"]').first().click();
   await page.click('[data-track="cll"]');
 }
@@ -49,7 +48,7 @@ for (const [width, height] of [[360, 740], [390, 844]]) {
   test.describe("touch " + width, () => {
     test.use({ viewport: { width, height }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
     test("case drills, timed practice and playback are reachable without scrolling", async ({ page }) => {
-      await learnCLL(page, true);
+      await learnCLL(page);
       const visibleWithoutScrolling = async selector => {
         await expect(page.locator(selector)).toBeInViewport({ ratio: 1 });
         expect(await page.evaluate(() => window.scrollY)).toBe(0);
@@ -67,7 +66,7 @@ for (const [width, height] of [[360, 740], [390, 844]]) {
     });
 
     test("answers and Verify fit without scrolling and taps leave no hover tooltip", async ({ page }, info) => {
-      await learnCLL(page, true);
+      await learnCLL(page);
       await page.tap('[data-mode="practice"]');
       await expect(page.locator("#verifyRecognitionBtn")).toBeVisible();
       await page.waitForTimeout(450);
@@ -136,6 +135,7 @@ test.describe("phone timer", () => {
   test("a touch hold saves a manual time", async ({ page, context }, info) => {
     await boot(page);
     await page.screenshot({ path: info.outputPath("mobile-solve.png") });
+    await openQuickSettings(page);
     for (const id of ["solveSessionSelect", "solveNewScrambleBtn", "quickToggleInspectionBtn"]) {
       expect((await page.locator("#" + id).boundingBox()).height).toBeGreaterThanOrEqual(44);
     }
@@ -152,6 +152,7 @@ test.describe("phone timer", () => {
     await expect.poll(async () => (await storedSolves(page))[0]?.inputSource).toBe("Touch");
     expect((await storedSolves(page))[0].timingMode).toBe("timer");
     await expect(page.locator("#sessionMetrics strong").first()).toHaveText("1");
+    await openQuickSettings(page);
     await page.tap("#quickToggleStatsBtn");
     const row = page.locator(".standard-solve-log-table .layer-log-row").first();
     await expect(row).toBeInViewport({ ratio: 1 });

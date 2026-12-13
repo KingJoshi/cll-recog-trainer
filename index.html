@@ -28,9 +28,12 @@
 <body>
 
 <header class="app-header">
-  <div class="header-brand">
-    <img class="brand-mark" src="/pwa-192x192.png" alt="" width="38" height="38">
-    <h1 class="app-title" id="appTitle">Cubing.cc</h1>
+  <div class="header-start">
+    <div class="header-brand">
+      <img class="brand-mark" src="/pwa-192x192.png" alt="" width="38" height="38">
+      <h1 class="app-title" id="appTitle">Cubing.cc</h1>
+    </div>
+    <select id="puzzleSelect" class="puzzle-select" aria-label="Puzzle or event"></select>
   </div>
   <div class="seg mode-seg" role="group" aria-label="Mode">
     <button type="button" class="mode-btn" data-mode="study" aria-pressed="false" data-tooltip="Browse algorithm cards, 2D/3D patterns, 2-sided recognition rules, and reference guides"><svg class="line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>Learn</button>
@@ -51,76 +54,55 @@
     <button type="button" id="themeToggleBtn" class="header-btn header-icon-btn" aria-label="Toggle Dark or Light theme" data-tooltip="Toggle Dark or Light theme"><svg class="line-icon moon-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 14A9.3 9.3 0 0 1 10 3 9.3 9.3 0 1 0 21 14Z"/></svg><svg class="line-icon sun-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4"/></svg></button>
     <button type="button" id="settingsBtn" class="header-btn header-icon-btn" aria-label="Trainer Settings" data-tooltip="Configure trainer preferences, devices, events, colors, and sync"><svg class="line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2h4l.7 2.6 2 .9 2.4-1.1 2 3.4-1.9 1.9v4.6l1.9 1.9-2 3.4-2.4-1.1-2 .9L14 22h-4l-.7-2.6-2-.9-2.4 1.1-2-3.4 1.9-1.9V9.7L2.9 7.8l2-3.4 2.4 1.1 2-.9ZM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0"/></svg></button>
   </div>
+  <aside id="quickTogglesDock" class="quick-toggles-dock" aria-label="Quick settings" data-tooltip-placement="left" hidden>
+    <button type="button" id="quickTogglesCollapseBtn" class="quick-dock-collapse-btn" aria-expanded="true" aria-controls="quickTogglesList" aria-label="Close quick settings" data-tooltip="Close quick settings">
+      <svg class="line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="open-panel-icon" d="M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/><path class="close-panel-icon" d="m9 6 6 6-6 6"/><path class="dismiss-panel-icon" d="m6 6 12 12M6 18 18 6"/></svg>
+    </button>
+    <div id="quickTogglesList" class="quick-toggles-list" role="group" aria-label="Quick display toggles">
+      <button type="button" id="quickToggleReflectionBtn" class="quick-toggle-btn" data-quick-toggle="reflection" aria-pressed="true" aria-label="Show or hide stickers from hidden faces" data-tooltip="Hide stickers from hidden faces">
+        <svg class="quick-toggle-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="6.5" y="6.5" width="7" height="7" rx="1.4"/>
+          <path d="M4 5.5v9" opacity="0.65"/>
+          <path d="M16 5.5v9" opacity="0.65"/>
+          <path d="M6.5 3.5h7" opacity="0.65"/>
+          <path d="M6.5 16.5h7" opacity="0.65"/>
+        </svg><span class="toggle-label">Hidden faces</span>
+      </button>
+      <button type="button" id="quickToggleCubeBtn" class="quick-toggle-btn" data-quick-toggle="cube" aria-pressed="true" aria-label="Show or hide 3D Cube" data-tooltip="3D Cube: Shown">
+        <svg class="quick-toggle-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="10,2.5 17,6.5 17,13.5 10,17.5 3,13.5 3,6.5"/>
+          <polyline points="3,6.5 10,10.5 17,6.5"/>
+          <line x1="10" y1="10.5" x2="10" y2="17.5"/>
+        </svg><span class="toggle-label">3D cube</span>
+      </button>
+      <button type="button" id="quickToggleInspectionBtn" class="quick-toggle-btn" data-quick-toggle="inspection" aria-pressed="true" aria-label="Turn on or off 15s inspection timer" data-tooltip="15s Inspection: On">
+        <svg class="quick-toggle-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M8 2.5h4"/>
+          <line x1="10" y1="2.5" x2="10" y2="5.2"/>
+          <circle cx="10" cy="11.5" r="6"/>
+          <polyline points="10,8.2 10,11.5 13,11.5"/>
+        </svg><span class="toggle-label">Inspection</span>
+      </button>
+      <button type="button" id="quickToggleSolutionsBtn" class="quick-toggle-btn" data-quick-toggle="solutions" aria-pressed="false" aria-label="Show or hide Cross Solutions" data-tooltip="Cross Solutions: Hidden">
+        <svg class="quick-toggle-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="14" height="14" rx="2"/>
+          <path d="M10 6v8M6 10h8"/>
+        </svg><span class="toggle-label">Solutions</span>
+      </button>
+      <button type="button" id="quickToggleStatsBtn" class="quick-toggle-btn" data-quick-toggle="stats" aria-pressed="false" aria-label="Show or hide Stats &amp; History" data-tooltip="Stats &amp; History: Hidden">
+        <svg class="quick-toggle-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="5" y1="16" x2="5" y2="11"/>
+          <line x1="10" y1="16" x2="10" y2="5"/>
+          <line x1="15" y1="16" x2="15" y2="8.5"/>
+        </svg><span class="toggle-label">Stats &amp; History</span>
+      </button>
+    </div>
+  </aside>
 </header>
 
 <main class="app">
   <!-- Stage: mode progression (Learn -> Train -> Solve), track/focus bar, Active Cases, cube, drills, timer -->
   <section class="stage">
-    <div class="workspace-bar">
-      <div class="puzzle-seg" id="puzzleSwitcher" role="group" aria-label="Select Puzzle">
-        <button type="button" class="puzzle-btn" data-puzzle="222" aria-pressed="false">2x2</button>
-        <button type="button" class="puzzle-btn active" data-puzzle="333" aria-pressed="true">3x3</button>
-        <button type="button" class="puzzle-btn" data-puzzle="333oh" aria-pressed="false">3x3 OH</button>
-        <button type="button" class="puzzle-btn" data-puzzle="444" aria-pressed="false">4x4</button>
-        <button type="button" class="puzzle-btn" data-puzzle="555" aria-pressed="false">5x5</button>
-        <button type="button" class="puzzle-btn puzzle-btn-extra" data-puzzle="pyram" aria-pressed="false" hidden>Pyra<sup class="beta-sup" aria-label="Experimental">β</sup></button>
-        <button type="button" class="puzzle-btn puzzle-btn-extra" data-puzzle="skewb" aria-pressed="false" hidden>Skewb<sup class="beta-sup" aria-label="Experimental">β</sup></button>
-        <button type="button" class="puzzle-btn puzzle-btn-extra" data-puzzle="minx" aria-pressed="false" hidden>Mega<sup class="beta-sup" aria-label="Experimental">β</sup></button>
-        <button type="button" class="puzzle-btn puzzle-btn-extra" data-puzzle="sq1" aria-pressed="false" hidden>Sq-1<sup class="beta-sup" aria-label="Experimental">β</sup></button>
-        <button type="button" class="puzzle-btn puzzle-btn-extra" data-puzzle="clock" aria-pressed="false" hidden>Clock<sup class="beta-sup" aria-label="Experimental">β</sup></button>
-        <button type="button" class="puzzle-btn puzzle-btn-extra" data-puzzle="333bf" aria-pressed="false" hidden>3BLD<sup class="beta-sup" aria-label="Experimental">β</sup></button>
-        <button type="button" class="puzzle-btn puzzle-btn-extra" data-puzzle="666" aria-pressed="false" hidden>6x6<sup class="beta-sup" aria-label="Experimental">β</sup></button>
-        <button type="button" class="puzzle-btn puzzle-btn-extra" data-puzzle="777" aria-pressed="false" hidden>7x7<sup class="beta-sup" aria-label="Experimental">β</sup></button>
-        <button type="button" class="puzzle-btn puzzle-btn-extra" data-puzzle="fto" aria-pressed="false" hidden>FTO<sup class="beta-sup" aria-label="Experimental">β</sup></button>
-      </div>
-      <select id="puzzleSelect" class="puzzle-select" aria-label="Select Puzzle"></select>
-
-      <aside id="quickTogglesDock" class="quick-toggles-dock" aria-label="Quick Display Toggles">
-        <button type="button" id="quickTogglesCollapseBtn" class="quick-dock-collapse-btn" aria-expanded="true" aria-controls="quickTogglesList" aria-label="Collapse quick toggles" data-tooltip="Collapse quick toggles panel">
-          <svg class="line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/></svg>
-        </button>
-        <div id="quickTogglesList" class="quick-toggles-list" role="group" aria-label="Quick display toggles">
-          <button type="button" id="quickToggleReflectionBtn" class="quick-toggle-btn" data-quick-toggle="reflection" aria-pressed="true" aria-label="Show or hide reflection facelets" data-tooltip="Reflections: Shown">
-            <svg class="quick-toggle-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="6.5" y="6.5" width="7" height="7" rx="1.4"/>
-              <path d="M4 5.5v9" opacity="0.65"/>
-              <path d="M16 5.5v9" opacity="0.65"/>
-              <path d="M6.5 3.5h7" opacity="0.65"/>
-              <path d="M6.5 16.5h7" opacity="0.65"/>
-            </svg><span class="toggle-label">Mirrors</span>
-          </button>
-          <button type="button" id="quickToggleCubeBtn" class="quick-toggle-btn" data-quick-toggle="cube" aria-pressed="true" aria-label="Show or hide 3D Cube" data-tooltip="3D Cube: Shown">
-            <svg class="quick-toggle-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polygon points="10,2.5 17,6.5 17,13.5 10,17.5 3,13.5 3,6.5"/>
-              <polyline points="3,6.5 10,10.5 17,6.5"/>
-              <line x1="10" y1="10.5" x2="10" y2="17.5"/>
-            </svg><span class="toggle-label">3D cube</span>
-          </button>
-          <button type="button" id="quickToggleInspectionBtn" class="quick-toggle-btn" data-quick-toggle="inspection" aria-pressed="true" aria-label="Turn on or off 15s inspection timer" data-tooltip="15s Inspection: On">
-            <svg class="quick-toggle-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M8 2.5h4"/>
-              <line x1="10" y1="2.5" x2="10" y2="5.2"/>
-              <circle cx="10" cy="11.5" r="6"/>
-              <polyline points="10,8.2 10,11.5 13,11.5"/>
-            </svg><span class="toggle-label">Inspection</span>
-          </button>
-          <button type="button" id="quickToggleSolutionsBtn" class="quick-toggle-btn" data-quick-toggle="solutions" aria-pressed="false" aria-label="Show or hide Cross Solutions" data-tooltip="Cross Solutions: Hidden">
-            <svg class="quick-toggle-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="3" y="3" width="14" height="14" rx="2"/>
-              <path d="M10 6v8M6 10h8"/>
-            </svg><span class="toggle-label">Solutions</span>
-          </button>
-          <button type="button" id="quickToggleStatsBtn" class="quick-toggle-btn" data-quick-toggle="stats" aria-pressed="false" aria-label="Show or hide Stats &amp; History" data-tooltip="Stats &amp; History: Hidden">
-            <svg class="quick-toggle-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <line x1="5" y1="16" x2="5" y2="11"/>
-              <line x1="10" y1="16" x2="10" y2="5"/>
-              <line x1="15" y1="16" x2="15" y2="8.5"/>
-            </svg><span class="toggle-label">History</span>
-          </button>
-        </div>
-      </aside>
-    </div>
-
     <div id="trainSubmodeBar" class="track-bar train-submode-bar" role="group" aria-label="Training Submode" hidden>
       <button type="button" class="track-btn active" data-train-submode="recog" aria-pressed="true" data-tooltip="Drill case identification &amp; 15s inspection planning without a physical solve"><span class="track-btn-full">Recognition &amp; Inspection</span><span class="track-btn-short">Recognise</span></button>
       <button type="button" class="track-btn" data-train-submode="alg-drill" aria-pressed="false" data-tooltip="Execute algorithms repeatedly with live Smart Cube move tracking, mistake hints, and execution TPS">Alg Drill</button>

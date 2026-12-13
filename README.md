@@ -25,7 +25,7 @@ Built with vanilla ES modules, Vite, [`cubing`](https://github.com/cubing/cubing
 - **Train → Simulate** provides an interactive 3D algorithm & scramble timeline with playback speed control, preset scrambles, solver sequence loading, Free Face Turns, and live `window.cllSimulator` scripting hooks.
 - **Bluetooth Smart Cube & GAN Timer**: Real-time turn tracking, Scramble Assistant with off-track undo recovery, Virtual Keyboard Cube fallback, automatic CFOP phase analysis, GAN Timer Pickup/Cube/Putdown splits, 3D Solve Replay Viewer, Diagnostics logging, and CSV export in **Stats & History**.
 - **Quick Setup** is available in an empty trainer and in Settings. Tooltips support mouse hover and keyboard focus. Check **Settings → Sync** for offline readiness before disconnecting.
-- **Settings & Offline Support** includes dark/light theme, Always White Bottom (`z2`) & AUF options, reflection facelets toggle in the puzzle row, 2D diagram color customization (`Bright`, `High Contrast Neon`, `Competition Matte`, or custom HEX), and full offline PWA caching.
+- **Settings & Offline Support** includes dark/light theme, Always White Bottom (`z2`) & AUF options, a floating side panel with a **Hidden faces** toggle for stickers on the far side of the cube, 2D diagram color customization (`Bright`, `High Contrast Neon`, `Competition Matte`, or custom HEX), and full offline PWA caching.
 - **Google Drive Cloud Sync & Merge**: Optional Google Account login saving all settings, sessions, solve logs, recognition stats, tags, custom labels, starred preferred algorithms, and smart cube MAC entries privately into your Google Drive `appDataFolder`, with automatic cross-device reload and conflict-free merging.
 
 ## Google Drive Cloud Sync Setup

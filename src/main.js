@@ -634,7 +634,7 @@ appStore.subscribe((evt, detail) => {
       statsCtrl?.updateStatsTable?.();
     }
   } else if (evt === "customEvents") {
-    navCtrl?.renderPuzzleButtons?.();
+    navCtrl?.renderPuzzleSelect?.();
     navCtrl?.renderStage?.();
     settingsModal?.renderCustomEvents?.();
   } else if (evt === "visibleEvents") {
@@ -643,7 +643,7 @@ appStore.subscribe((evt, detail) => {
     if (isBuiltIn && Array.isArray(s.visibleEvents) && s.visibleEvents.length && !s.visibleEvents.includes(s.currentPuzzle)) {
       navCtrl?.setPuzzle?.(s.visibleEvents[0]);
     } else {
-      navCtrl?.renderPuzzleButtons?.();
+      navCtrl?.renderPuzzleSelect?.();
     }
     settingsModal?.renderToggles?.();
   } else if (evt === "storageError") {
@@ -672,7 +672,7 @@ appStore.subscribe((evt, detail) => {
       if (s.mode === "study") studyView?.render?.();
       else if (s.mode === "practice" && !isTimerViewMode(s) && !isSimulateViewMode(s)) practiceView?.render?.();
     }
-    navCtrl?.renderPuzzleButtons?.();
+    navCtrl?.renderPuzzleSelect?.();
     navCtrl?.renderTrackBar?.();
     navCtrl?.renderStage?.();
   }
@@ -749,7 +749,7 @@ function refreshAllViewsAfterHydrate({ initial = false } = {}) {
     if (studyView?.activeDisplay3d) applyColorsTo3DCube(studyView.activeDisplay3d);
   }
 
-  navCtrl?.renderPuzzleButtons?.();
+  navCtrl?.renderPuzzleSelect?.();
 
   if (s.mode !== "study") studyView?.deactivate?.();
   if (s.mode !== "practice" || isTimerViewMode(s) || isSimulateViewMode(s) || s.trainSubMode === "alg-drill") {

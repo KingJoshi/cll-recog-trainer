@@ -6,9 +6,18 @@ export async function boot(page) {
   await expect(page.locator("#solveSessionSelect option:checked")).toHaveCount(1);
 }
 
+export async function openQuickSettings(page) {
+  const trigger = page.locator("#quickTogglesCollapseBtn");
+  if (await trigger.getAttribute("aria-expanded") === "false") await trigger.click();
+  await expect(page.locator("#quickTogglesList")).toBeVisible();
+}
+
 export async function disableInspection(page) {
   const btn = page.locator("#quickToggleInspectionBtn");
-  if (await btn.getAttribute("aria-pressed") === "true") await btn.click();
+  if (await btn.getAttribute("aria-pressed") === "true") {
+    await openQuickSettings(page);
+    await btn.click();
+  }
   await expect(btn).toHaveAttribute("aria-pressed", "false");
 }
 

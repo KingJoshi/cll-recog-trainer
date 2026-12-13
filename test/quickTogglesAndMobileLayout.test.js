@@ -402,7 +402,7 @@ test('createQuickTogglesController toggles all 5 options, persists collapse stat
     assert.equal(dock.classList.contains('is-collapsed'), true);
     assert.equal(listEl.hidden, true);
     assert.equal(collapseBtn.getAttribute('aria-expanded'), 'false');
-    assert.equal(collapseBtn.getAttribute('aria-label'), 'Expand quick toggles');
+    assert.equal(collapseBtn.getAttribute('aria-label'), 'Open quick settings');
     assert.equal(mem.getItem(QUICK_TOGGLES_COLLAPSED_KEY), 'true');
 
     // Re-instantiate controller and verify collapsed state persisted
@@ -429,7 +429,7 @@ test('createQuickTogglesController toggles all 5 options, persists collapse stat
   }
 });
 
-test('HTML and CSS contain a mobile puzzle dropdown, compact solve layout and in-flow quick toggles', () => {
+test('HTML and CSS contain a header event picker, compact solve layout and floating side panel', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const headerCss = fs.readFileSync(new URL('../src/styles/features/header.css', import.meta.url), 'utf8');
   const stageCss = fs.readFileSync(new URL('../src/styles/features/stage.css', import.meta.url), 'utf8');
@@ -446,15 +446,14 @@ test('HTML and CSS contain a mobile puzzle dropdown, compact solve layout and in
   assert.ok(html.includes('id="quickToggleSolutionsBtn"'));
   assert.ok(html.includes('id="quickToggleStatsBtn"'));
 
-  assert.match(headerCss, /\.puzzle-select\s*\{\s*display:\s*none;/);
-  assert.match(headerCss, /@media\s*\(max-width:\s*680px\)[\s\S]*?\.app-header[\s\S]*?flex-direction:\s*row/);
-  assert.match(headerCss, /@media\s*\(max-width:\s*680px\)[\s\S]*?\.puzzle-seg\s*\{\s*display:\s*none;/);
-  assert.match(headerCss, /@media\s*\(max-width:\s*680px\)[\s\S]*?\.puzzle-select\s*\{\s*display:\s*inline-block;/);
+  assert.match(html, /<header class="app-header">[^]*?<select id="puzzleSelect"[^]*?<\/header>/);
+  assert.doesNotMatch(html, /workspace-bar|puzzle-seg|>Mirrors</);
+  assert.match(headerCss, /\.puzzle-select\s*\{[^}]*min-height:\s*var\(--tap\)/);
 
   assert.match(stageCss, /@media\s*\(max-width:\s*639\.98px\)[\s\S]*?\.stage\.mode-solve\s+\.cube-card\s+#display-container/);
   assert.match(solveCss, /@media\s*\(max-width:\s*639\.98px\)[\s\S]*?\.solve-timer-pad/);
-  assert.doesNotMatch(quickCss, /position:\s*fixed/);
-  assert.match(html, /class="workspace-bar">[\s\S]*?id="quickTogglesDock"/);
+  assert.match(quickCss, /\.quick-toggles-dock\s*\{\s*position:\s*fixed/);
+  assert.match(quickCss, /flex-direction:\s*column/);
   assert.match(quickCss, /body\.is-focus-mode\s+\.quick-toggles-dock/);
   assert.ok(indexCss.includes("@import './features/quickToggles.css';"));
 });

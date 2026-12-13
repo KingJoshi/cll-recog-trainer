@@ -1,8 +1,8 @@
 // Top-level navigation controller: Puzzle switcher, Mode tabs, Track/Focus bar, Stage visibility, and Scramble coordination
 
 import { PUZZLES, getTrack, getDefaultTrack, getSolveTargetsForPuzzle, getSolveTargetInfo, getSolveTargetLabel } from '../data/algRegistry.js';
-import { MODES, VALID_PUZZLES, isTimerViewMode, isSimulateViewMode, DEFAULT_VISIBLE_EVENTS, isBetaTrack, isBetaPuzzle, isExperimentalEnabled, isTrackEnabled, isPuzzleEnabled } from '../state/appStore.js';
-import { planNavigation, visibleTracksFor } from './navigationPlan.js';
+import { MODES, VALID_PUZZLES, isTimerViewMode, isSimulateViewMode, isBetaTrack, isTrackEnabled, isPuzzleEnabled } from '../state/appStore.js';
+import { planNavigation, puzzleOptionsFor, visibleTracksFor } from './navigationPlan.js';
 import { pickMostRecentSession } from '../state/sessionStore.js';
 import { escapeHtml } from '../services/htmlUtils.js';
 import { showToast } from './toastService.js';
@@ -59,11 +59,9 @@ export function createNavController({
   const crossSolutionsWidget = typeof document !== "undefined" ? document.getElementById("crossSolutionsWidget") : null;
   const statsPanel = typeof document !== "undefined" ? document.getElementById("statsPanel") : null;
   const freeMovesWrap = typeof document !== "undefined" ? document.querySelector(".free-moves-wrap") : null;
-  const puzzleSwitcher = typeof document !== "undefined" ? document.getElementById("puzzleSwitcher") : null;
   const puzzleSelect = typeof document !== "undefined" ? document.getElementById("puzzleSelect") : null;
   const onboardingBtn = typeof document !== "undefined" ? document.getElementById("onboardingBtn") : null;
   const modeButtons = typeof document !== "undefined" ? Array.from(document.querySelectorAll(".mode-btn")) : [];
-  const puzzleButtons = typeof document !== "undefined" ? Array.from(document.querySelectorAll(".puzzle-btn")) : [];
 
   const scrambleOrchestrator = createNavScrambleOrchestrator({
     appStore,
@@ -78,56 +76,17 @@ export function createNavController({
   const regenerateScramble = () => scrambleOrchestrator.regenerateScramble();
   const generatePracticeScramble = (trackId) => scrambleOrchestrator.generatePracticeScramble(trackId);
 
-  function getAllPuzzleButtons() {
-    return puzzleSwitcher ? Array.from(puzzleSwitcher.querySelectorAll(".puzzle-btn")) : puzzleButtons;
-  }
-
-  function renderPuzzleButtons() {
-    const s = appStore.state;
-    const allowExtraPuzzles = isExperimentalEnabled(s, "extraPuzzles");
-    const allowCustomEvents = isExperimentalEnabled(s, "customEvents");
-    const rawVisible = Array.isArray(s.visibleEvents) && s.visibleEvents.length
-      ? s.visibleEvents
-      : (s.showExtraWcaEvents ? VALID_PUZZLES : DEFAULT_VISIBLE_EVENTS);
-    const visibleSet = new Set(
-      allowExtraPuzzles ? rawVisible : rawVisible.filter(id => DEFAULT_VISIBLE_EVENTS.includes(id))
-    );
-    if (visibleSet.size === 0) DEFAULT_VISIBLE_EVENTS.forEach(id => visibleSet.add(id));
-    if (puzzleSwitcher && typeof document !== "undefined") {
-      puzzleSwitcher.querySelectorAll(".puzzle-btn-custom").forEach(btn => btn.remove());
-      if (allowCustomEvents) {
-        for (const ev of (s.customEvents || [])) {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "puzzle-btn puzzle-btn-custom";
-          btn.dataset.puzzle = ev.id;
-          btn.innerHTML = `${escapeHtml(ev.shortName || ev.name)}<sup class="beta-sup" aria-label="Experimental">β</sup>`;
-          btn.setAttribute("data-tooltip", `Custom event (Experimental): ${ev.name}`);
-          puzzleSwitcher.appendChild(btn);
-        }
-      }
-    }
-    getAllPuzzleButtons().forEach(btn => {
-      const pid = btn.dataset.puzzle;
-      if (!btn.classList.contains("puzzle-btn-custom")) {
-        btn.hidden = (!allowExtraPuzzles && isBetaPuzzle(pid)) || (!visibleSet.has(pid) && pid !== s.currentPuzzle);
-      }
-      const active = pid === s.currentPuzzle;
-      btn.classList.toggle("active", active);
-      btn.setAttribute("aria-pressed", String(active));
+  function renderPuzzleSelect() {
+    if (!puzzleSelect) return;
+    const state = appStore.state;
+    const options = puzzleOptionsFor(state).map(({ id, label }) => {
+      const option = document.createElement("option");
+      option.value = id;
+      option.textContent = label;
+      return option;
     });
-    if (puzzleSelect && typeof document !== "undefined") {
-      puzzleSelect.innerHTML = "";
-      getAllPuzzleButtons()
-        .filter(btn => !btn.hidden)
-        .forEach(btn => {
-          const opt = document.createElement("option");
-          opt.value = btn.dataset.puzzle || "";
-          opt.textContent = (btn.textContent || "").trim();
-          puzzleSelect.appendChild(opt);
-        });
-      puzzleSelect.value = s.currentPuzzle;
-    }
+    puzzleSelect.replaceChildren(...options);
+    puzzleSelect.value = state.currentPuzzle;
   }
 
   function updateSolveOrientationLabel(label = null) {
@@ -763,7 +722,7 @@ export function createNavController({
     s.currentSolveScramble = "";
     cubeStage?.mountScrambleDisplay?.(s.currentPuzzle);
 
-    renderPuzzleButtons();
+    renderPuzzleSelect();
 
     const pDef = PUZZLES[s.currentPuzzle];
     s.currentTrackId = pDef?.defaultTrack || getDefaultTrack(s.currentPuzzle)?.id || "cll";
@@ -851,25 +810,6 @@ export function createNavController({
     }
   }
 
-  if (puzzleSwitcher) {
-    puzzleSwitcher.addEventListener("click", (e) => {
-      const btn = e.target.closest(".puzzle-btn");
-      const puzzle = btn?.dataset.puzzle;
-      if (puzzle && puzzle !== appStore.state.currentPuzzle) {
-        setPuzzle(puzzle);
-      }
-    });
-  } else {
-    puzzleButtons.forEach(btn => {
-      btn.addEventListener("click", () => {
-        const puzzle = btn.dataset.puzzle;
-        if (puzzle && puzzle !== appStore.state.currentPuzzle) {
-          setPuzzle(puzzle);
-        }
-      });
-    });
-  }
-
   if (puzzleSelect) {
     puzzleSelect.addEventListener("change", () => {
       const puzzle = puzzleSelect.value;
@@ -929,7 +869,7 @@ export function createNavController({
 
   return {
     applyNavigation,
-    renderPuzzleButtons,
+    renderPuzzleSelect,
     renderTrackBar,
     renderStage,
     syncModeForTarget,

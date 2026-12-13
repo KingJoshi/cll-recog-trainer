@@ -40,3 +40,13 @@ test('computeTooltipPosition clamps left and right edges on narrow mobile screen
   assert.strictEqual(rightEdge.left, 390 - 240 - 8);
   assert.ok(rightEdge.left + 240 <= 382);
 });
+
+test("side panel tooltips stay beside the button when there is room", () => {
+  const trigger = { left: 940, top: 240, bottom: 284, width: 44 };
+  const tip = { width: 220, height: 36 };
+  const viewport = { width: 1000, height: 700 };
+  assert.deepEqual(computeTooltipPosition(trigger, tip, viewport, 8, "left"), {
+    placement: "left", left: 712, top: 244
+  });
+  assert.equal(computeTooltipPosition({ ...trigger, left: 32 }, tip, viewport, 8, "left").placement, "bottom");
+});

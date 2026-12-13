@@ -104,12 +104,12 @@ test.describe("Cubing.cc production E2E verification", () => {
     await expect(page.locator("#studyViewContainer")).toBeVisible();
     await expect(page.locator("#studyViewContainer")).not.toBeEmpty();
 
-    await page.click('.puzzle-btn[data-puzzle="222"]');
-    await expect(page.locator('.puzzle-btn[data-puzzle="222"]')).toHaveAttribute("aria-pressed", "true");
+    await page.selectOption("#puzzleSelect", "222");
+    await expect(page.locator("#puzzleSelect")).toHaveValue("222");
     await expect(page.locator("#studyViewContainer")).not.toBeEmpty();
 
-    await page.click('.puzzle-btn[data-puzzle="333"]');
-    await expect(page.locator('.puzzle-btn[data-puzzle="333"]')).toHaveAttribute("aria-pressed", "true");
+    await page.selectOption("#puzzleSelect", "333");
+    await expect(page.locator("#puzzleSelect")).toHaveValue("333");
 
     // Train mode: Recognition -> Alg Drill -> Timed Drills -> Simulate
     await page.click('.mode-btn[data-mode="practice"]');
@@ -336,8 +336,8 @@ test.describe("Cubing.cc production E2E verification", () => {
     await expect(page.locator("#solveSurface")).toBeVisible();
 
     // Switch to 2x2 so 1st Layer Practice target is available
-    await page.click('.puzzle-btn[data-puzzle="222"]');
-    await expect(page.locator('.puzzle-btn[data-puzzle="222"]')).toHaveAttribute("aria-pressed", "true");
+    await page.selectOption("#puzzleSelect", "222");
+    await expect(page.locator("#puzzleSelect")).toHaveValue("222");
 
     const fullSessionId = await page.locator("#solveSessionSelect").inputValue();
     expect(fullSessionId.length).toBeGreaterThan(0);
@@ -400,8 +400,8 @@ test.describe("Cubing.cc production E2E verification", () => {
     await expect(page.locator("#solveSurface")).toBeVisible();
 
     // Switch to 2x2 and record a Spacebar solve so the session log has a 2x2 solve with scramble
-    await page.click('.puzzle-btn[data-puzzle="222"]');
-    await expect(page.locator('.puzzle-btn[data-puzzle="222"]')).toHaveAttribute("aria-pressed", "true");
+    await page.selectOption("#puzzleSelect", "222");
+    await expect(page.locator("#puzzleSelect")).toHaveValue("222");
 
     const inspBtn = page.locator("#quickToggleInspectionBtn");
     if ((await inspBtn.getAttribute("aria-pressed")) === "true") {
