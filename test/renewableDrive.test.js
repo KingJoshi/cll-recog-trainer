@@ -56,7 +56,8 @@ function setup(t) {
     state.ops.push(op);
     if (state.offline) throw new TypeError("offline");
     const headers = { ...init.headers, Origin: origin, Cookie: state.cookie };
-    const res = await session(new Request(origin + path, { ...init, headers }), env, send);
+    const bindings = state.missingKey ? { ...env, CUBING_SESSION_KEY: undefined } : env;
+    const res = await session(new Request(origin + path, { ...init, headers }), bindings, send);
     const cookie = res.headers.get("set-cookie");
     if (cookie && !state.blockCookies) state.cookie = cookie.split(";")[0];
     if (op === "renew") await state.wait;
@@ -250,4 +251,33 @@ test("an active solve defers a new sync and one still waiting on local hydration
   s.idle = true;
   delete svc.appStore.whenIdbHydrated;
   assert.ok((await svc.syncNow()).ok);
+});
+
+test("a static deployment can gain runtime secrets without reloading the Dev tab", async t => {
+  const s = setup(t);
+  s.missingKey = true;
+  const svc = s.open();
+  assert.equal(await svc.preloadGis(), false);
+  assert.match(svc.getState().lastError, /cubing-dev/);
+  assert.equal(s.popups, 0);
+  s.missingKey = false;
+  assert.ok(await svc.preloadGis());
+  assert.equal(svc.getState().lastError, "");
+  assert.ok((await svc.signIn()).syncResult.ok);
+});
+
+test("offline and online events respect the automatic sync preference", async t => {
+  const s = setup(t);
+  await s.connect();
+  const svc = s.open({ autoAttachBrowserListeners: true });
+  const reasons = [];
+  svc.syncNow = async ({ reason }) => reasons.push(reason);
+  window.dispatchEvent(new Event("offline"));
+  assert.equal(svc.getState().status, "offline");
+  window.dispatchEvent(new Event("online"));
+  svc.setAutoSync(false);
+  window.dispatchEvent(new Event("offline"));
+  window.dispatchEvent(new Event("online"));
+  assert.notEqual(svc.getState().status, "offline");
+  assert.deepEqual(reasons, ["online"]);
 });

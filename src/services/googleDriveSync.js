@@ -198,6 +198,14 @@ export class GoogleDriveSyncService {
         }
         void this.syncNow({ reason, interactive: false });
       };
+      this._onOffline = () => {
+        if (!this.isSignedIn() || this.status === "needs_reauth") return;
+        clearTimeout(this.autoSyncTimer);
+        this.autoSyncTimer = 0;
+        this.status = "offline";
+        this.lastError = "";
+        this.emit();
+      };
       this._onOnline = () => {
         void this.session.finishLogout().catch(() => {});
         if (!this.isSignedIn()) return;
@@ -207,6 +215,10 @@ export class GoogleDriveSyncService {
         }
         if (this.meta.autoSync !== false) {
           void this.syncNow({ reason: "online", interactive: false });
+        } else if (this.status === "offline") {
+          this.status = this._computeInitialStatus();
+          this.lastError = "";
+          this.emit();
         }
       };
       this._onVisibilityChange = () => {
@@ -256,6 +268,7 @@ export class GoogleDriveSyncService {
         }
       }, VISIBLE_SYNC_INTERVAL_MS);
       this.pollTimer.unref?.();
+      window.addEventListener("offline", this._onOffline);
       window.addEventListener("online", this._onOnline);
       window.addEventListener("focus", this._onFocus);
       window.addEventListener("pagehide", this._onPageHide);
@@ -918,7 +931,7 @@ export class GoogleDriveSyncService {
 
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       this.status = "offline";
-      this.lastError = "Offline — changes saved locally and will sync when back online.";
+      this.lastError = "";
       this.emit();
       return { ok: false, offline: true };
     }
@@ -1003,6 +1016,12 @@ export class GoogleDriveSyncService {
         this.emit();
         return { deferred: true };
       }
+      if (globalThis.navigator?.onLine === false) {
+        this.status = "offline";
+        this.lastError = "";
+        this.emit();
+        return { ok: false, offline: true };
+      }
       const isReauthErr = Boolean(
         this.isSignedIn() && (err?.code === "popup_closed" || err?.code === "popup_timeout" || err?.needsReauth || err?.status === 401)
       );
@@ -1047,6 +1066,7 @@ export class GoogleDriveSyncService {
     clearInterval(this.pollTimer);
     clearTimeout(this.autoSyncTimer);
     if (typeof window !== "undefined") {
+      if (this._onOffline) window.removeEventListener("offline", this._onOffline);
       if (this._onOnline) window.removeEventListener("online", this._onOnline);
       if (this._onFocus) window.removeEventListener("focus", this._onFocus);
       if (this._onPageHide) window.removeEventListener("pagehide", this._onPageHide);

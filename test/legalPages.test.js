@@ -34,6 +34,9 @@ test('Privacy Policy page exists at public/privacy/index.html with accurate disc
   assert.match(html, /cubing\.cc/);
   assert.match(html, /https:\/\/www\.googleapis\.com\/auth\/drive\.appdata/);
   assert.match(html, /speedcube-trainer-sync\.json/);
+  assert.match(html, /Cloudflare Worker/);
+  assert.match(html, /HttpOnly cookie/);
+  assert.match(html, /access tokens in memory/);
   assert.match(html, /Google API Services User Data Policy/);
   assert.match(html, /Limited Use/);
   assert.match(html, /do <strong>not<\/strong> sell/i);
