@@ -170,6 +170,17 @@ export function createSimulatorController({
     return null;
   }
 
+  // Only the timeline should follow playback. Scrolling the page hides
+  // the cube and playback controls when the timeline is below the fold.
+  function revealMove(chip) {
+    if (!chip || simMoveList.scrollHeight <= simMoveList.clientHeight) return;
+    const move = chip.getBoundingClientRect();
+    const top = simMoveList.getBoundingClientRect().top + simMoveList.clientTop;
+    const bottom = top + simMoveList.clientHeight;
+    if (move.top < top) simMoveList.scrollTop += Math.floor(move.top - top);
+    else if (move.bottom > bottom) simMoveList.scrollTop += Math.ceil(move.bottom - bottom);
+  }
+
   function updateSimProgress(currentMoveNumber, atStart, atEnd) {
     simActiveIndex = currentMoveNumber;
     const total = simMoves.length;
@@ -216,7 +227,7 @@ export function createSimulatorController({
         chip.classList.toggle("completed", i < origCount);
         chip.classList.remove("active");
       });
-      chips[origCount]?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+      revealMove(chips[origCount]);
       if (simBtnStart) simBtnStart.disabled = false;
       if (simBtnPrev) simBtnPrev.disabled = false;
       if (simTimelineResetBtn) { simTimelineResetBtn.disabled = false; simTimelineResetBtn.dataset.tooltip = "Reset to start of scramble"; }
@@ -241,7 +252,7 @@ export function createSimulatorController({
       chip.classList.toggle("active", i === activeIndex);
       chip.classList.toggle("completed", i < activeIndex);
     });
-    chips[activeIndex]?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+    revealMove(chips[activeIndex]);
 
     if (simBtnStart) simBtnStart.disabled = false;
     if (simBtnPrev) simBtnPrev.disabled = false;
