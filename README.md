@@ -31,9 +31,13 @@ Built with vanilla ES modules, Vite, [`cubing`](https://github.com/cubing/cubing
 
 Cloud sync uses Google Identity Services (OAuth 2.0) and the Google Drive `appDataFolder` scope (`https://www.googleapis.com/auth/drive.appdata`), keeping `speedcube-trainer-sync.json` private to the app without touching your visible Drive folders.
 
+Cubing.cc includes a Google client ID. Open **☁️ Cloud Sync** and sign in to back up and merge your data across devices.
+
+To use your own Google Cloud project, for example on a self-hosted domain, follow these steps.
+
 1. In [Google Cloud Console](https://console.cloud.google.com/), enable the **Google Drive API** and create an **OAuth 2.0 Client ID** (*Web application*) with your app URL (e.g. `http://localhost:5173`) in **Authorized JavaScript origins**.
 2. Either set `VITE_GOOGLE_CLIENT_ID=<your-client-id>` in `.env` (see `.env.example`) before building, or paste your Client ID directly inside the **☁️ Cloud Sync** dialog in the app header.
-3. Sign in on any device to back up, reload, and automatically merge local and remote changes.
+3. Sign in with Google. A client ID saved in the browser takes priority until you select **Clear** to restore the build setting or the Cubing.cc default.
 
 ## Getting Started
 

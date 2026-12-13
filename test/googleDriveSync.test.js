@@ -176,6 +176,22 @@ function installStorageGlobals() {
   };
 }
 
+test('GoogleDriveSyncService: clearing a browser override restores the built-in Google client', (t) => {
+  const env = installStorageGlobals();
+  t.after(() => env.restore());
+  const sync = new GoogleDriveSyncService({ appStore: new AppStore(), autoAttachBrowserListeners: false });
+  t.after(() => sync.destroy());
+
+  const defaultId = sync.getEffectiveClientId();
+  assert.match(defaultId, /^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/);
+  assert.equal(sync.getState().storedClientId, "");
+  const customId = "custom.apps.googleusercontent.com";
+  sync.setCustomClientId(customId);
+  assert.equal(sync.getEffectiveClientId(), customId);
+  sync.setCustomClientId("");
+  assert.equal(sync.getEffectiveClientId(), defaultId);
+});
+
 test('GoogleDriveSyncService: initial upload, second-machine reload, concurrent merge, 401 refresh, and sign-out', async () => {
   const driveFiles = new Map();
   let clock = 10000;
