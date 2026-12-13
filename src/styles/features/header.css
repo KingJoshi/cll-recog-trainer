@@ -19,8 +19,11 @@
     align-items: center;
   }
 
-  .header-brand { gap: 10px; }
-  .brand-mark { color: var(--primary); width: 32px; height: 35px; }
+  .header-brand { gap: 7px; }
+  .brand-mark {
+    /* Follow the original icon's outline so its white corners don't show on dark headers. */
+    clip-path: polygon(50% 8%, 91% 26%, 87% 71.5%, 50% 97.5%, 13% 71.5%, 9% 26%);
+  }
   .app-title { margin: 0; font-size: 1.32rem; font-weight: 750; letter-spacing: -.045em; }
   .line-icon { width: 20px; height: 20px; display: block; flex-shrink: 0; }
   .more-icon { stroke-width: 3.4; }
@@ -132,8 +135,8 @@
       justify-content: space-between;
       padding-inline: 10px;
     }
-    .header-brand { gap: 5px; }
-    .brand-mark { width: 24px; height: 28px; }
+    .header-brand { gap: 3px; }
+    .brand-mark { width: 28px; height: 28px; }
     .app-title { font-size: 1.05rem; }
     .header-btn { width: clamp(36px,11vw,44px); height: 46px; }
     .seg.mode-seg { order: 3; width: 100%; }
