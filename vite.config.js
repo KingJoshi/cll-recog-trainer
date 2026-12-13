@@ -110,7 +110,7 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
         // A cold route must work with the origin completely unreachable.
         // Workbox installs the entire build atomically. Imports remain lazy.
-        navigateFallbackDenylist: [/^\/privacy/, /^\/terms/]
+        navigateFallbackDenylist: [/^\/api(\/|$)/, /^\/privacy/, /^\/terms/]
       }
     })
   ]

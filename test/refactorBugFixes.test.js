@@ -7,8 +7,7 @@ import { resetIndexedDbCache, idbGetResult } from '../src/state/indexedDbStore.j
 import { SESSIONS_STORAGE_KEY, loadAndMigrateSessionsFromIdb } from '../src/state/sessionStore.js';
 import {
   SYNC_META_KEY,
-  SYNC_TOKEN_SESSION_KEY,
-  loadSessionToken
+  SYNC_TOKEN_SESSION_KEY
 } from '../src/services/syncStorage.js';
 import { GoogleDriveSyncService } from '../src/services/googleDriveSync.js';
 import { getSolveFingerprint } from '../src/services/syncMerge.js';
@@ -207,7 +206,7 @@ test('IDB pre-hydration saveSessions does not wipe IDB, and readError prevents o
   }
 });
 
-test('loadSessionToken picks fresher localStorage token over expired sessionStorage token', () => {
+test('startup removes legacy access tokens from both storage areas', () => {
   const restore = installGlobals({
     localStorage: createMemoryStorage({
       [SYNC_TOKEN_SESSION_KEY]: JSON.stringify({ accessToken: 'fresh-tok', expiresAt: 20_000 })
@@ -218,9 +217,11 @@ test('loadSessionToken picks fresher localStorage token over expired sessionStor
   });
 
   try {
-    const tok = loadSessionToken();
-    assert.strictEqual(tok?.accessToken, 'fresh-tok');
-    assert.strictEqual(tok?.expiresAt, 20_000);
+    const svc = new GoogleDriveSyncService({ autoAttachBrowserListeners: false });
+    assert.equal(svc.getState().hasToken, false);
+    assert.equal(localStorage.getItem(SYNC_TOKEN_SESSION_KEY), null);
+    assert.equal(sessionStorage.getItem(SYNC_TOKEN_SESSION_KEY), null);
+    svc.destroy();
   } finally {
     restore();
   }
@@ -249,6 +250,7 @@ test('GoogleDriveSyncService handles mid-sync signOut and preserves pendingChang
       getClientId: () => 'client-123',
       autoAttachBrowserListeners: false
     });
+    svcA.token = { accessToken: "tok-1", expiresAt: Date.now() + 3600_000 };
     const syncPromise = svcA.syncNow({ reason: 'manual', interactive: false });
     await new Promise(r => setTimeout(r, 5));
 
@@ -312,6 +314,7 @@ test('GoogleDriveSyncService handles mid-sync signOut and preserves pendingChang
       autoAttachBrowserListeners: false
     });
 
+    svcB.token = { accessToken: "tok-2", expiresAt: Date.now() + 3600_000 };
     const pSync = svcB.syncNow({ reason: 'manual', interactive: false });
     await new Promise(r => setTimeout(r, 5));
 

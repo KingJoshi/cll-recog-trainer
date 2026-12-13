@@ -826,6 +826,7 @@ initSyncTracking(appStore, { onPreferredAlgChange });
 
 const googleDriveSync = new GoogleDriveSyncService({
   appStore,
+  canApplyChanges: () => timerCtrl.getSolveState() === "idle" && !practiceView?.sprintRunning,
   onDataHydrated: (summary, _merged, reason) => {
     refreshAllViewsAfterHydrate();
     if (reason === "startup" || reason === "visibility" || reason === "focus" || reason === "online") {
@@ -893,7 +894,6 @@ window.addEventListener("pagehide", () => appStore.savePendingAppends());
   }
 
   if (googleDriveSync.isSignedIn() && googleDriveSync.getEffectiveClientId()) {
-    void googleDriveSync.preloadGis();
     if (googleDriveSync.meta.autoSync !== false) {
       void googleDriveSync.syncNow({ reason: "startup", interactive: false });
     }
