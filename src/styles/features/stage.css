@@ -607,7 +607,7 @@ scramble-display {
     .stage.mode-practice { gap: 6px; }
     .stage.mode-practice .cube-card { padding: 4px; align-items: center; position: relative; }
     .stage.mode-practice .cube-card #display-container {
-      width: min(100%, 265px, 29dvh);
+      width: min(100%, 265px, 22dvh);
     }
     .stage.mode-practice .cube-card-controls {
       position: absolute;

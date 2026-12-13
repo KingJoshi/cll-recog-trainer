@@ -411,15 +411,18 @@ quickTogglesCtrl = createQuickTogglesController({
 const aboutModal = document.getElementById("aboutModal");
 
 document.getElementById("firstSessionSetup")?.addEventListener("click", () => onboardingWizard.open());
-const sessionActions = document.getElementById("sessionActions");
-document.addEventListener("click", event => {
-  if (sessionActions.open && !event.target.closest("#sessionActions summary")) sessionActions.open = false;
-});
-sessionActions.addEventListener("keydown", event => {
-  if (event.key !== "Escape") return;
-  sessionActions.open = false;
-  sessionActions.querySelector("summary").focus();
-});
+for (const menu of document.querySelectorAll("#sessionActions, #scrambleExtras")) {
+  const trigger = menu.querySelector("summary");
+  document.addEventListener("click", event => {
+    if (menu.open && !trigger.contains(event.target)) menu.open = false;
+  });
+  menu.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !menu.open) return;
+    menu.open = false;
+    trigger.focus();
+    event.stopPropagation();
+  });
+}
 document.getElementById("onboardingBtn")?.addEventListener("click", () => {
   navCtrl?.setMode?.("notation");
 });

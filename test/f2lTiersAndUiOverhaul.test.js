@@ -93,9 +93,9 @@ test('index.html has 3-slot mode bar, icon-only header, 3-tab Devices modal, spl
   assert.ok(!headerActionsMatch[0].includes('id="bluetoothHeaderLabel"'));
   assert.ok(!headerActionsMatch[0].includes('id="cloudSyncHeaderLabel"'));
   assert.ok(!headerActionsMatch[0].includes('id="ganTimerBtn"'));
-  assert.match(headerActionsMatch[0], /id="onboardingBtn"[^>]*>\?<\/button>/);
-  assert.match(headerActionsMatch[0], /id="themeToggleBtn"[^>]*>🌙<\/button>/);
-  assert.match(headerActionsMatch[0], /id="settingsBtn"[^>]*>⚙️<\/button>/);
+  for (const id of ["onboardingBtn", "themeToggleBtn", "settingsBtn"]) {
+    assert.match(headerActionsMatch[0], new RegExp(`id="${id}"[^>]*aria-label="[^"]+"[^>]*><svg`));
+  }
 
   // Devices live inside Settings -> Devices tab with 3 subtabs + popup buttons for Diagnostics & Supported Smart Cubes
   assert.ok(!html.includes('id="bluetoothModal"'), 'Separate #bluetoothModal overlay removed in favor of Settings -> Devices');

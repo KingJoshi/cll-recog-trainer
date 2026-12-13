@@ -54,11 +54,11 @@ export function createSessionModalController({
       sessionTimingBadge.title = "Contains both timed and no-timer solves — split in Stats or Settings to separate";
       sessionTimingBadge.dataset.timingMode = "mixed";
     } else if (mode === "cube") {
-      sessionTimingBadge.textContent = "🧊 No Timer";
+      sessionTimingBadge.textContent = "Smart cube";
       sessionTimingBadge.title = "No Timer session — Smart Cube auto-starts and stops without pick-up/put-down";
       sessionTimingBadge.dataset.timingMode = "cube";
     } else {
-      sessionTimingBadge.textContent = "⏱ Timer";
+      sessionTimingBadge.textContent = "Timer";
       sessionTimingBadge.title = "With Timer session — start Spacebar or Smart Timer before solving";
       sessionTimingBadge.dataset.timingMode = "timer";
     }

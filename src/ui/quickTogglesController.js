@@ -1,4 +1,4 @@
-// Floating/fixed Quick Display Toggles side dock (Reflections, 3D Cube, 15s Inspection, Cross/1st Layer Solutions, Stats & History)
+// Quick display controls in the puzzle row (Reflections, 3D Cube, 15s Inspection, Cross/1st Layer Solutions, Stats & History)
 
 import { PUZZLES } from '../data/algRegistry.js';
 import { isTimerViewMode, isSimulateViewMode } from '../state/appStore.js';
@@ -7,7 +7,7 @@ import { showToast } from './toastService.js';
 export const QUICK_TOGGLES_COLLAPSED_KEY = 'cll_quick_toggles_collapsed';
 
 /**
- * Pure computation of visibility, active state, labels, and tooltips for the Quick Toggles side dock.
+ * Pure computation of visibility, active state, labels, and tooltips for the quick display controls.
  */
 export function computeQuickTogglesViewState(state = {}) {
   const puzzle = state.currentPuzzle || '333';
@@ -99,7 +99,7 @@ export function computeQuickTogglesViewState(state = {}) {
 }
 
 /**
- * Controller for the fixed right-side Quick Display Toggles panel.
+ * Controller for the collapsible quick display controls.
  */
 export function createQuickTogglesController({
   appStore,
@@ -133,8 +133,6 @@ export function createQuickTogglesController({
       collapseBtn.setAttribute('aria-expanded', String(!collapsed));
       collapseBtn.setAttribute('aria-label', collapsed ? 'Expand quick toggles' : 'Collapse quick toggles');
       collapseBtn.setAttribute('data-tooltip', collapsed ? 'Expand quick toggles panel' : 'Collapse quick toggles panel');
-      const chev = collapseBtn.querySelector('.quick-dock-chevron');
-      if (chev) chev.textContent = collapsed ? '‹' : '›';
     }
   }
 
@@ -237,6 +235,10 @@ export function createQuickTogglesController({
       }
       showToast(next ? `${view.solutions.label}: Shown` : `${view.solutions.label}: Hidden`, 'info', 1800);
     }
+    if (next) {
+      const id = kind === 'cross' ? 'crossSolutionsWidget' : 'layerSolutionsWidget';
+      document.getElementById(id)?.scrollIntoView?.({ block: 'nearest' });
+    }
     finishClick(solutionsBtn, e);
   }
 
@@ -252,8 +254,16 @@ export function createQuickTogglesController({
         appStore.saveSettings?.();
         getStatsCtrl()?.syncStatsPanel?.();
       }
-      getStatsCtrl()?.updateStatsTable?.();
-      showToast('Stats & History: Shown', 'info', 1800);
+      // The first open loads the log asynchronously. Scroll after it has a height.
+      const panel = document.getElementById('statsPanel');
+      const reveal = () => {
+        if (panel && !panel.hidden && !appStore.state.statsCollapsed) {
+          panel.scrollIntoView?.({ block: 'start' });
+        }
+      };
+      const pending = getStatsCtrl()?.updateStatsTable?.();
+      if (pending?.then) pending.then(reveal);
+      else reveal();
     }
     finishClick(statsBtn, e);
   }

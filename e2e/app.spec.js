@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 
 function trackRuntimeErrors(page) {
+  const origin = new URL(test.info().project.use.baseURL).origin;
   const errors = [];
   page.on("pageerror", (err) => {
     errors.push(`pageerror: ${err?.stack || err?.message || String(err)}`);
@@ -15,7 +16,7 @@ function trackRuntimeErrors(page) {
   });
   page.on("requestfailed", (req) => {
     const url = req.url();
-    if (url.startsWith("http://127.0.0.1:4173") || url.startsWith("http://localhost:4173")) {
+    if (new URL(url).origin === origin) {
       errors.push(`requestfailed: ${url} (${req.failure()?.errorText || "failed"})`);
     }
   });
@@ -243,6 +244,10 @@ test.describe("Cubing.cc production E2E verification", () => {
       await page.click("#quickToggleStatsBtn");
       await expect(statsPanel).toBeVisible();
     }
+
+    // Opening History navigates to the log. Return to Solve for the top-of-page test.
+    await page.click('.mode-btn[data-mode="solve"]');
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
 
     // Case 1: Settings modal opened at top of page — wheeling over dialog or backdrop must not scroll background
     await page.click("#settingsBtn");

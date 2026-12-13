@@ -376,9 +376,9 @@ test('AppStore manages llAnalyticsMode, trainSubMode, desktopMultiPane, legacy d
 
 test('UI markup & CSS wire Learn/Train/Solve tabs, Train submodes, desktop multi-pane, and high-contrast CFOP chart colors', () => {
   const html = appMarkup;
-  assert.ok(html.includes('📚 Learn'));
-  assert.ok(html.includes('🎯 Train'));
-  assert.ok(html.includes('⏱️ Solve'));
+  assert.ok(html.includes('</svg>Learn</button>'));
+  assert.ok(html.includes('</svg>Train</button>'));
+  assert.ok(html.includes('</svg>Solve</button>'));
   assert.ok(html.includes('id="trainSubmodeBar"'));
   assert.ok(html.includes('id="solveLeftPane"'));
   assert.ok(html.includes('id="solveRightPane"'));

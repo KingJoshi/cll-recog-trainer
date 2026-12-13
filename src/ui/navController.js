@@ -881,7 +881,10 @@ export function createNavController({
   }
 
   modeButtons.forEach(btn => {
-    btn.addEventListener("click", () => setMode(btn.dataset.mode));
+    btn.addEventListener("click", () => {
+      setMode(btn.dataset.mode);
+      window.scrollTo({ top: 0, behavior: "instant" });
+    });
   });
 
   trainSubmodeBar?.addEventListener("click", (e) => {

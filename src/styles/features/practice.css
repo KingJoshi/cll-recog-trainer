@@ -1652,3 +1652,39 @@
 }
 
 }
+
+@layer workspace {
+  .alg-drill-stage { padding: 0; border: 0; background: none; }
+  .alg-drill-teleprompter { padding: 16px; background: var(--surface-2); }
+  .alg-drill-tokens-wrap { justify-content: center; }
+  .drill-tok { font-size: 1.15rem; }
+  .alg-drill-action-row .btn { min-height: 44px; }
+  .alg-drill-case-title-row h3 { color: var(--text); }
+  #algDrillConnectCubeBtn { margin-left: auto; }
+  #algDrillManualBtn { min-width: 105px; }
+  .alg-drill-pool-head { flex-wrap: wrap; }
+
+  @media (max-width: 639.98px) {
+    .stage.mode-alg-drill .cube-card #display-container { width: min(46vw,21dvh); }
+    .alg-drill-card { padding: 12px; }
+    .alg-drill-stage { gap: 8px; }
+    .alg-drill-stage-header { flex-wrap: nowrap; gap: 6px; align-items: center; }
+    .alg-drill-case-banner { gap: 6px; }
+    .alg-drill-case-svg { width: 42px; height: 42px; }
+    .alg-drill-case-title-row h3 { font-size: .9rem; }
+    .alg-drill-ble-badge:not(.is-connected) { display: none; }
+    .alg-drill-phase-sub { font-size: .76rem; }
+    .alg-drill-timer-box { min-width: 64px; padding: 6px; }
+    .alg-drill-timer { font-size: 1.1rem; }
+    .alg-drill-teleprompter { padding: 8px; }
+    .drill-tok { min-width: 23px; padding: 3px; font-size: 1rem; }
+    .alg-drill-tokens-wrap { gap: 4px; }
+    .alg-drill-action-row { display: grid; grid-template-columns: 1fr auto 1fr; gap: 5px; }
+    .alg-drill-action-row .btn { padding: 4px 8px; font-size: .86rem; }
+    #algDrillConnectCubeBtn { grid-column: 1/-1; margin: 0; }
+    #algDrillManualBtn { min-width: 0; }
+    .drill-opt-btn { min-height: 34px; }
+    .stage.mode-simulate .cube-card #display-container { width: min(66vw, 33dvh); }
+    .stage.mode-simulate .cube-card { padding: 6px; }
+  }
+}

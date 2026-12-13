@@ -1,6 +1,6 @@
 @layer tokens {
   :root {
-    --bg: #eef1f5;
+    --bg: #f4f6fa;
     --surface: #ffffff;
     --surface-2: #f4f6f9;
     --bg-panel: #ffffff;
@@ -8,16 +8,16 @@
     --bg-surface: #f4f6f9;
     --bg-subtle: #f8fafc;
 
-    --text: #1f2933;
-    --ink: #1f2933;
-    --muted: #667085;
-    --text-muted: #667085;
+    --text: #17243c;
+    --ink: #17243c;
+    --muted: #596981;
+    --text-muted: #596981;
 
-    --border: #d5dbe3;
+    --border: #dfe5ef;
     --border-subtle: #e2e8f0;
 
-    --primary: #007bff;
-    --accent: #007bff;
+    --primary: #2859d9;
+    --accent: #2859d9;
     --primary-dark: #0062cc;
     --primary-soft: #e6f0ff;
     --accent-soft: #e6f0ff;
@@ -28,12 +28,12 @@
     --danger: #dc3545;
     --danger-soft: #fdecee;
 
-    --radius: 10px;
-    --radius-sm: 6px;
+    --radius: 15px;
+    --radius-sm: 9px;
     --radius-xs: 4px;
     --tap: 44px;
     --gap: 12px;
-    --shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+    --shadow: 0 2px 5px rgb(32 54 94 / 4%);
 
     /* Strictly ordered z-index ladder */
     --z-base: 1;
@@ -73,7 +73,7 @@
 
     --step-f2l-bg: #f1f5f9;
     --step-f2l-border: #cbd5e1;
-    --step-f2l-text: #1e293b;
+    --step-f2l-text: #172338;
 
     --step-f2lsum-bg: rgba(37, 99, 235, 0.1);
     --step-f2lsum-border: rgba(37, 99, 235, 0.35);
@@ -93,11 +93,11 @@
   }
 
   [data-theme="dark"] {
-    --bg: #0f172a;
-    --surface: #1e293b;
+    --bg: #0c1424;
+    --surface: #172338;
     --surface-2: #283548;
-    --bg-panel: #1e293b;
-    --bg-card: #1e293b;
+    --bg-panel: #172338;
+    --bg-card: #172338;
     --bg-surface: #283548;
     --bg-subtle: #162032;
 
@@ -109,8 +109,8 @@
     --border: #334155;
     --border-subtle: #334155;
 
-    --primary: #3b82f6;
-    --accent: #3b82f6;
+    --primary: #467de5;
+    --accent: #467de5;
     --primary-dark: #60a5fa;
     --primary-soft: rgba(59, 130, 246, 0.2);
     --accent-soft: rgba(59, 130, 246, 0.2);
@@ -120,11 +120,11 @@
     --danger-soft: rgba(239, 68, 68, 0.2);
     --shadow: 0 1px 3px rgba(0, 0, 0, 0.4), 0 2px 6px rgba(0, 0, 0, 0.3);
 
-    --step-cross-bg: #1e293b;
+    --step-cross-bg: #172338;
     --step-cross-border: #475569;
     --step-cross-text: #e2e8f0;
 
-    --step-f2l-bg: #0f172a;
+    --step-f2l-bg: #0c1424;
     --step-f2l-border: #334155;
     --step-f2l-text: #f1f5f9;
 

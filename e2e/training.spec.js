@@ -48,6 +48,24 @@ test("CLL remains selected in timed drills", async ({ page }) => {
 for (const [width, height] of [[360, 740], [390, 844]]) {
   test.describe("touch " + width, () => {
     test.use({ viewport: { width, height }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
+    test("case drills, timed practice and playback are reachable without scrolling", async ({ page }) => {
+      await learnCLL(page, true);
+      const visibleWithoutScrolling = async selector => {
+        await expect(page.locator(selector)).toBeInViewport({ ratio: 1 });
+        expect(await page.evaluate(() => window.scrollY)).toBe(0);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      };
+      await page.tap('[data-view="hybrid"]');
+      await visibleWithoutScrolling("#studyPracticeThisBtn");
+      await page.tap('.mode-btn[data-mode="practice"]');
+      await page.tap('[data-train-submode="alg-drill"]');
+      await visibleWithoutScrolling("#algDrillManualBtn");
+      await page.tap('[data-train-submode="timed-drill"]');
+      await visibleWithoutScrolling("#solveTimerPad");
+      await page.tap('[data-train-submode="simulate"]');
+      await visibleWithoutScrolling("#simPlayText");
+    });
+
     test("answers and Verify fit without scrolling and taps leave no hover tooltip", async ({ page }, info) => {
       await learnCLL(page, true);
       await page.tap('[data-mode="practice"]');
@@ -99,6 +117,22 @@ test.describe("phone timer", () => {
     await expect(page.locator("#btConnectBtn")).toBeVisible();
   });
 
+  test("the timer stays accessible and the scramble menu dismisses on selection", async ({ page }) => {
+    await boot(page);
+    const pad = page.locator("#solveTimerPad");
+    await expect(pad).toBeInViewport({ ratio: 1 });
+    await page.tap("#scrambleExtras summary");
+    await page.tap("#solveCustomScrambleBtn");
+    await expect(page.locator("#scrambleExtras")).toHaveJSProperty("open", false);
+    await expect(page.locator("#solveCustomInput")).toBeVisible();
+    await page.tap("#solveCustomCancelBtn");
+    await page.selectOption("#solveLayout", "zen");
+    await expect(page.locator("#quickTogglesDock")).toBeHidden();
+    await expect.poll(async () => (await pad.boundingBox()).height).toBeGreaterThan(370);
+    await page.selectOption("#solveLayout", "balanced");
+    await expect(page.locator("#quickTogglesDock")).toBeVisible();
+  });
+
   test("a touch hold saves a manual time", async ({ page, context }, info) => {
     await boot(page);
     await page.screenshot({ path: info.outputPath("mobile-solve.png") });
@@ -117,5 +151,17 @@ test.describe("phone timer", () => {
     await page.touchscreen.tap(150, 350);
     await expect.poll(async () => (await storedSolves(page))[0]?.inputSource).toBe("Touch");
     expect((await storedSolves(page))[0].timingMode).toBe("timer");
+    await expect(page.locator("#sessionMetrics strong").first()).toHaveText("1");
+    await page.tap("#quickToggleStatsBtn");
+    const row = page.locator(".standard-solve-log-table .layer-log-row").first();
+    await expect(row).toBeInViewport({ ratio: 1 });
+    await expect(row.locator(".btn-del-solve")).toBeInViewport({ ratio: 1 });
+    await row.locator(".layer-time-cell").tap();
+    for (const id of ["solveModalDeleteBtn", "solveModalReattemptBtn", "solveModalSimBtn", "solveModalDismissBtn"]) {
+      await expect(page.locator("#" + id)).toBeInViewport({ ratio: 1 });
+    }
+    await page.tap("#solveModalDismissBtn");
+    await page.tap('.mode-btn[data-mode="solve"]');
+    await expect(page.locator("#solveTime")).toBeInViewport({ ratio: 1 });
   });
 });

@@ -29,3 +29,40 @@ test("Cloud Sync initializes Google sign-in on demand without manual setup", asy
   await expect(page.locator("#cloudSyncSetupDetails")).toHaveJSProperty("open", false);
   await expect.poll(clientId).toBeTruthy();
 });
+
+test("Solve layout preserves the session, supports Zen and remembers Performance", async ({ page }) => {
+  await boot(page);
+  const layout = page.getByLabel("Solve layout", { exact: true });
+  const session = page.locator("#solveSessionSelect");
+  const originalSession = await session.inputValue();
+  const scramble = await page.locator("#solveScrambleText").textContent();
+  await expect(layout).toHaveValue("balanced");
+  await expect(page.locator("#sessionMetrics strong").first()).toHaveText("0");
+  await layout.selectOption("performance");
+  await layout.selectOption("zen");
+  await expect(page.locator(".app-header")).toBeHidden();
+  await expect(page.locator(".cube-card")).toBeHidden();
+  await expect(page.locator("#solveTimerPad")).toBeInViewport();
+  await page.keyboard.press("Shift+z");
+  await expect(layout).toHaveValue("performance");
+  await expect(page.locator(".app-header")).toBeVisible();
+  await expect(session).toHaveValue(originalSession);
+  await expect(page.locator("#solveScrambleText")).toHaveText(scramble);
+  await page.reload();
+  await expect(layout).toHaveValue("performance");
+  await layout.selectOption("balanced");
+  await expect(page.locator(".stage")).toHaveAttribute("data-layout", "balanced");
+});
+
+test("the wide screen cube can be moved below the timer", async ({ page }) => {
+  await boot(page);
+  const cube = page.locator(".cube-card");
+  const timer = page.locator("#solveSurface");
+  const timerBox = await timer.boundingBox();
+  expect((await cube.boundingBox()).x).toBeGreaterThanOrEqual(timerBox.x + timerBox.width);
+  await page.click("#settingsBtn");
+  await page.uncheck("#settingsDesktopMultiPane");
+  await page.click("#settingsModalCloseBtn");
+  const stackedTimer = await timer.boundingBox();
+  expect((await cube.boundingBox()).y).toBeGreaterThanOrEqual(stackedTimer.y + stackedTimer.height);
+});

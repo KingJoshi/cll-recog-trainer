@@ -1561,3 +1561,24 @@
     text-align: center;
 }
 }
+
+@layer workspace {
+  .layer-log-hint { font-style: normal; }
+  .standard-solve-log-table.is-basic-log thead th:first-child { width: 44px; }
+  .standard-solve-log-table.is-basic-log [data-log-sort="ms"] { width: 110px; }
+  .standard-solve-log-table.is-basic-log [data-log-sort="id"] { width: 140px; }
+  .standard-solve-log-table.is-basic-log thead th:last-child { width: 90px; }
+  @media (max-width: 639.98px) {
+    /* Full scramble stays available by opening the solve. */
+    .standard-solve-log-table.is-basic-log .standard-log-scramble-cell { display: none; }
+    .standard-solve-log-table.is-basic-log thead th:first-child { width: 34px; }
+    .standard-solve-log-table.is-basic-log [data-log-sort="ms"],
+    .standard-solve-log-table.is-basic-log [data-log-sort="id"] { width: auto; }
+    .standard-solve-log-table.is-basic-log th { font-size: .7rem; padding-inline: 3px; white-space: normal; }
+    .standard-solve-log-table.is-basic-log td { padding-inline: 3px; white-space: normal; }
+    .standard-solve-log-table.is-basic-log tfoot td { font-size: .8rem; overflow-wrap: anywhere; }
+    .standard-solve-log-table.is-basic-log tfoot small { display: block; margin-top: 2px; }
+    .standard-solve-log-table.is-basic-log .layer-log-actions button { width: 38px; height: 44px; }
+    .layer-log-pagination-controls:has(#logPageNextBtn:disabled):has(#logPagePrevBtn:disabled) .pagination-nav-btn { display: none; }
+  }
+}
