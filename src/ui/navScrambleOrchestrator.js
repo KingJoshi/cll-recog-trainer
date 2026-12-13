@@ -127,13 +127,15 @@ export function createNavScrambleOrchestrator({
     if (expectedTimerActive && scrTextEl) {
       scrTextEl.textContent = "Generating scramble...";
     }
-    generateWcaScrambleForPuzzle(expectedPuzzle).then(wcaScr => {
+    let fallback = false;
+    generateWcaScrambleForPuzzle(expectedPuzzle, () => { fallback = true; }).then(wcaScr => {
       if (
         token !== scrambleGenToken ||
         appStore.state.currentPuzzle !== expectedPuzzle ||
         appStore.state.mode !== expectedMode ||
         appStore.state.trainSubMode !== expectedSubMode
       ) return;
+      setPracticeNotice(fallback);
       const finalScr = expectedMode === "solve" ? stripSolveCubeRotations(wcaScr, expectedPuzzle) : wcaScr;
       cubeStage?.applyScrambleToDisplay?.(finalScr);
       if (expectedTimerActive) {
@@ -149,7 +151,13 @@ export function createNavScrambleOrchestrator({
     });
   }
 
+  function setPracticeNotice(visible) {
+    const notice = typeof document !== "undefined" && document.getElementById("practiceScrambleNotice");
+    if (notice) notice.hidden = !visible;
+  }
+
   function regenerateScramble() {
+    setPracticeNotice(false);
     const token = ++scrambleGenToken;
     const s = appStore.state;
     const expectedPuzzle = s.currentPuzzle;
@@ -399,8 +407,10 @@ export function createNavScrambleOrchestrator({
       return { scramble: scr, fullScramble: displayScr, caseObj };
     }
 
-    const wcaScr = await generateWcaScrambleForPuzzle(s.currentPuzzle);
+    let fallback = false;
+    const wcaScr = await generateWcaScrambleForPuzzle(s.currentPuzzle, () => { fallback = true; });
     if (token !== scrambleGenToken) return { scramble: "", caseObj: null };
+    setPracticeNotice(fallback);
     s.scramble = wcaScr;
     s.scrambleMoves = wcaScr;
     s.currentSolveScramble = wcaScr;

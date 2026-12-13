@@ -379,6 +379,7 @@
         <button type="button" id="solveCustomApplyBtn" class="btn btn-primary sim-btn-load">Apply</button>
         <button type="button" id="solveCustomCancelBtn" class="btn btn-small">Cancel</button>
       </div>
+      <small id="practiceScrambleNotice" role="status" hidden>Practice scramble · Standard generator unavailable</small>
       <p id="solveScrambleText" class="solve-scramble-text"></p>
       <p id="solveScrambleSubtext" class="solve-scramble-subtext" hidden></p>
 
@@ -1734,7 +1735,8 @@
               <span class="settings-section-desc">Install Cubing.cc as a standalone app for offline timer, scramblers, algorithms, and Smart Cube use</span>
             </div>
             <div class="settings-sync-row">
-              <span id="settingsPwaStatus" class="settings-sync-status">Offline caching is active</span>
+              <span id="offlineReady" class="settings-sync-status" role="status">Checking offline files…</span>
+              <span id="settingsPwaStatus" class="settings-sync-status"></span>
               <button type="button" id="settingsPwaInstallBtn" class="btn btn-small btn-primary" hidden>📲 Install Cubing.cc</button>
             </div>
           </div>
@@ -2142,5 +2144,10 @@
 </div>
 
 <script type="module" src="/src/main.js"></script>
+<aside id="featureLoadError" class="feature-load-error" role="alert" hidden>
+  <span>Couldn’t open this feature. Check your connection and reload after your solve.</span>
+  <button type="button" class="btn" id="retryFeatureLoad">Reload</button>
+  <button type="button" class="btn" id="dismissFeatureError">Dismiss</button>
+</aside>
 </body>
 </html>

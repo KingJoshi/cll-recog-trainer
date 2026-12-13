@@ -107,7 +107,7 @@ test("failed lazy load rejects pending callers cleanly and allows retry", async 
   assert.equal(proxy.__isLazyLoaded, true);
 });
 
-test("entry modules stay free of eager imports for split chunks and vite configures PWA ignores + runtime cache", async () => {
+test("entry modules stay free of eager imports for split chunks and vite configures offline caching", async () => {
   const root = path.resolve(import.meta.dirname, "..");
   const mainSrc = fs.readFileSync(path.join(root, "src/main.js"), "utf8");
   const smartCubeSrc = fs.readFileSync(path.join(root, "src/smartCube.js"), "utf8");
@@ -132,18 +132,6 @@ test("entry modules stay free of eager imports for split chunks and vite configu
     );
   }
 
-  for (const expectedPattern of [
-    "**/twips*.js",
-    "**/studyView-*.js",
-    "**/practiceView-*.js",
-    "**/algDrillView-*.js",
-    "**/cubing-bluetooth-*.js",
-    "**/smartcube-bluetooth-*.js",
-    "**/cstimerImport-*.js",
-    "**/cubeastImport-*.js"
-  ]) {
-    assert.ok(viteCfgSrc.includes(expectedPattern), `Missing globIgnores pattern: ${expectedPattern}`);
-  }
-  assert.ok(viteCfgSrc.includes("runtimeCaching"));
-  assert.ok(viteCfgSrc.includes("CacheFirst"));
+  assert.match(viteCfgSrc, /globPatterns: .*js,css,html/);
+  assert.doesNotMatch(viteCfgSrc, /globIgnores/);
 });

@@ -2053,3 +2053,13 @@ body.is-focus-mode .stage.mode-solve .solve-surface:has(#solveInlineRecentStats:
 }
 
 }
+
+.feature-load-error {
+    position: fixed;
+    inset: auto 1rem 1rem;
+    z-index: 10000;
+    background: var(--surface);
+    color: var(--text);
+    padding: 1rem;
+    border: 1px solid currentColor;
+}

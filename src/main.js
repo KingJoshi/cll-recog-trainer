@@ -2,7 +2,8 @@
 import './styles/index.css';
 
 import { PUZZLES, onPreferredAlgChange } from './data/algRegistry.js';
-import { createLazyViewProxy } from './ui/lazyViewProxy.js';
+import { createLazyViewProxy as lazyProxy } from './ui/lazyViewProxy.js';
+import { mountOfflineStatus, showFeatureError } from './features/pwa/offlineStatus.js';
 import { CUBE_COLORS, clearSvgCache, applyColorsTo3DCube } from './caseVisualizer.js';
 import { smartCube } from './smartCube.js';
 import { appStore, isTimerViewMode, isSimulateViewMode, ALL_BUILTIN_EVENT_IDS, isPuzzleEnabled, isTrackEnabled, isExperimentalEnabled, getFallbackTrackForPuzzle } from './state/appStore.js';
@@ -61,6 +62,10 @@ let settingsModal;
 let shortcutsModal;
 let cloudSyncCtrl;
 let onboardingWizard;
+
+function createLazyViewProxy(options) {
+  return lazyProxy({ ...options, onLoadError: showFeatureError });
+}
 let tooltipCtrl;
 let quickTogglesCtrl;
 let flashTimer = 0;
@@ -1126,6 +1131,8 @@ smartCube.addEventListener("savedcubeschange", (e) => {
 if (onboardingWizard.shouldAutoOpen()) {
   onboardingWizard.open();
 }
+
+mountOfflineStatus(() => timerCtrl.getSolveState() === "idle");
 
 const pwaInstallCtrl = createPwaInstallController({
   onToast: (msg, type, ms) => showToast(msg, type, ms)

@@ -94,14 +94,14 @@ export function createPwaInstallController({
 
     if (settingsStatusEl) {
       if (state === "installed") {
-        settingsStatusEl.textContent = "✓ Installed — ready for offline use";
+        settingsStatusEl.textContent = "✓ Installed";
       } else if (state === "prompt-ready") {
         settingsStatusEl.textContent = "Ready to install on this device for full offline use";
       } else if (state === "ios-safari") {
         settingsStatusEl.textContent = "In Safari, tap Share → Add to Home Screen to install offline";
       } else {
         settingsStatusEl.textContent =
-          "Offline caching is active — use your browser's Install / Add to Home Screen menu to install";
+          "Use your browser's Install / Add to Home Screen menu to install";
       }
     }
 

@@ -514,6 +514,13 @@ function flushPendingIdbWrite() {
     });
 }
 
+export async function waitForSessionWrites() {
+  while (activeIdbWrite) {
+    if (!await activeIdbWrite) return false;
+  }
+  return true;
+}
+
 export function saveSessionsToIdb(sessions, onConflict) {
   writeEpoch++;
   if (!isIndexedDbAvailable()) {
