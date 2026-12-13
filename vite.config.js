@@ -31,6 +31,9 @@ export default defineConfig({
         // Keep shared pure-JS cubing core & Vite's preload helper out of the DOM entry chunk
         // so cubing's search module worker never imports `main.js` or references `document`.
         manualChunks(id) {
+          // Twisty and the optional Bluetooth adapter share vector math.
+          // Keep that dependency out of the device chunk on first render.
+          if (id.includes('/node_modules/three/src/math/')) return 'three-math'
           if (id.includes('vite/preload-helper')) {
             return 'vite-preload'
           }
@@ -105,54 +108,9 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
-        globIgnores: [
-          '**/twips*.js',
-          '**/three*.js',
-          '**/*-dynamic-*.js',
-          '**/inside-*.js',
-          '**/cubing-bluetooth-*.js',
-          '**/smartcube-bluetooth-*.js',
-          '**/studyView-*.js',
-          '**/practiceView-*.js',
-          '**/algDrillView-*.js',
-          '**/notationTutorialView-*.js',
-          '**/onboardingWizard-*.js',
-          '**/bldGuideRenderer-*.js',
-          '**/inlineCubePlayer-*.js',
-          '**/cstimerImport-*.js',
-          '**/cubeastImport-*.js',
-          '**/settingsModal-*.js',
-          '**/shortcutsModal-*.js',
-          '**/solveDetailModal-*.js',
-          '**/quickSimModal-*.js',
-          '**/simulatorController-*.js',
-          '**/replayView-*.js',
-          '**/customLabelModal-*.js',
-          '**/solverWorker-*.js',
-          '**/crossSolver-*.js',
-          '**/layerSolver-*.js',
-          '**/firstLayerExplorer-*.css',
-          '**/study-*.css',
-          '**/settings-*.css',
-          '**/simulate-*.css',
-          '**/replay-*.css',
-          '**/quickSim-*.css',
-          '**/onboarding-*.css'
-        ],
-        navigateFallbackDenylist: [/^\/privacy/, /^\/terms/],
-        runtimeCaching: [
-          {
-            urlPattern: /\/assets\/.*\.(?:js|css)$/,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'cubing-lazy-assets',
-              expiration: {
-                maxEntries: 80,
-                maxAgeSeconds: 60 * 60 * 24 * 30
-              }
-            }
-          }
-        ]
+        // A cold route must work with the origin completely unreachable.
+        // Workbox installs the entire build atomically. Imports remain lazy.
+        navigateFallbackDenylist: [/^\/privacy/, /^\/terms/]
       }
     })
   ]

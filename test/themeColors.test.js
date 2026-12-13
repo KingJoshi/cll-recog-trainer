@@ -1,3 +1,4 @@
+import { appMarkup } from "./appMarkup.js";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -174,7 +175,7 @@ test('AppStore persists, resets, hydrates, and LWW-syncs themeColors cleanly', (
 });
 
 test('Settings UI exposes Theme & Colors tab with 4 color widgets and CSS variable bindings', () => {
-  const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const html = appMarkup;
   const headerCss = fs.readFileSync(new URL('../src/styles/features/header.css', import.meta.url), 'utf8');
   const studyCss = fs.readFileSync(new URL('../src/styles/features/study.css', import.meta.url), 'utf8');
   const practiceCss = fs.readFileSync(new URL('../src/styles/features/practice.css', import.meta.url), 'utf8');

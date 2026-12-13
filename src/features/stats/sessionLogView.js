@@ -35,11 +35,11 @@ import {
 import { renderOllPllCasesBreakdownHtml, renderCllCasesBreakdownHtml, renderFirstLayerBreakdownHtml } from '../solve/cfopBreakdownRenderer.js';
 import { renderStatsChartsHtml } from './statsChartsView.js';
 import { renderCfopGoalCoachHtml } from './cfopGoalCoach.js';
-import { ICON_PLAY, ICON_RESET_ANGLE } from '../../ui/transportIcons.js';
 import {
   formatPauseSummary,
   getSolveCubeMs,
-  computeDisplayTps,
+  renderLogActions,
+  selectLogRow,
   buildSessionAnalyticsCacheKey,
   renderTwoByTwoLayerCellHtml,
   renderTwoByTwoCllCellHtml,
@@ -802,7 +802,6 @@ export function createSessionLogView({
           const pllText = sp.pll != null
             ? formatCfopSplitMs(sp.pll)
             : (sv.target === "pll" && sv.id ? escapeHtml(sv.id) : "-");
-          const hasReplay = Array.isArray(sv.moves) && sv.moves.length > 0;
           html += `
             <tr class="layer-log-row${rowSelClass(sv, origIdx)}" data-index="${origIdx}" data-num="${num}" title="${showCbCol ? "Click to toggle selection" : "Click for solve breakdown"}">
               ${cbRowTdHtml(sv, num, origIdx)}
@@ -813,11 +812,7 @@ export function createSessionLogView({
               <td>${ollText}</td>
               <td>${pllText}</td>
               <td>
-                <div class="layer-log-actions">
-                  ${hasReplay ? `<button type="button" class="btn-replay-solve" data-index="${origIdx}" data-num="${num}" aria-label="Replay solve ${num}" data-tooltip="Replay solve #${num}">${ICON_PLAY}</button>` : ""}
-                  <button type="button" class="btn-reattempt-solve" data-index="${origIdx}" data-num="${num}" aria-label="Reattempt solve ${num}" data-tooltip="Reattempt scramble">${ICON_RESET_ANGLE}</button>
-                  <button type="button" class="btn-del-solve" data-index="${origIdx}" data-num="${num}" aria-label="Delete solve ${num}" data-tooltip="Delete solve #${num}">&times;</button>
-                </div>
+                ${renderLogActions(sv, num, origIdx)}
               </td>
             </tr>
           `;
@@ -914,9 +909,7 @@ export function createSessionLogView({
           const pauseCellHtml = pauses
             ? `<span class="${pauses.totalCount > 0 ? "pause-cell-warn" : "pause-cell-clean"}">${pauses.totalCount} <small>(${formatCfopSplitMs(pauses.totalMs)})</small></span>`
             : "-";
-          const hasReplay = Array.isArray(sv.moves) && sv.moves.length > 0;
-          const cubeMsVal = getSolveCubeMs(sv);
-          const tpsStr = computeDisplayTps(sv, metricOpts);
+          const { cubeMsVal, tpsStr } = selectLogRow(sv, metricOpts);
           html += `
             <tr class="layer-log-row${rowSelClass(sv, origIdx)}" data-index="${origIdx}" data-num="${num}" title="${showCbCol ? "Click to toggle selection" : "Click for full CFOP breakdown"}">
               ${cbRowTdHtml(sv, num, origIdx)}
@@ -937,11 +930,7 @@ export function createSessionLogView({
               <td>${pauseCellHtml}</td>
               <td class="layer-date-cell">${renderSolveDateClockHtml(sv.at)}</td>
               <td>
-                <div class="layer-log-actions">
-                  ${hasReplay ? `<button type="button" class="btn-replay-solve" data-index="${origIdx}" data-num="${num}" aria-label="Replay solve ${num}" data-tooltip="Replay solve #${num}">${ICON_PLAY}</button>` : ""}
-                  <button type="button" class="btn-reattempt-solve" data-index="${origIdx}" data-num="${num}" aria-label="Reattempt solve ${num}" data-tooltip="Reattempt scramble">${ICON_RESET_ANGLE}</button>
-                  <button type="button" class="btn-del-solve" data-index="${origIdx}" data-num="${num}" aria-label="Delete solve ${num}" data-tooltip="Delete solve #${num}">&times;</button>
-                </div>
+                ${renderLogActions(sv, num, origIdx)}
               </td>
             </tr>
           `;
@@ -1064,7 +1053,6 @@ export function createSessionLogView({
       } else {
         pageRows.forEach(({ s: sv, num, origIdx }) => {
           const two = ensureSolveTwoByTwo(sv, twoByTwoOpts);
-          const hasReplay = Array.isArray(sv.moves) && sv.moves.length > 0;
           html += `
             <tr class="layer-log-row${rowSelClass(sv, origIdx)}" data-index="${origIdx}" data-num="${num}" title="${showCbCol ? "Click to toggle selection" : "Click for solve breakdown"}">
               ${cbRowTdHtml(sv, num, origIdx)}
@@ -1073,11 +1061,7 @@ export function createSessionLogView({
               <td>${renderTwoByTwoLayerCellHtml(two, sv, { compact: true })}</td>
               <td>${renderTwoByTwoCllCellHtml(two, sv, { compact: true })}</td>
               <td>
-                <div class="layer-log-actions">
-                  ${hasReplay ? `<button type="button" class="btn-replay-solve" data-index="${origIdx}" data-num="${num}" aria-label="Replay solve ${num}" data-tooltip="Replay solve #${num}">${ICON_PLAY}</button>` : ""}
-                  <button type="button" class="btn-reattempt-solve" data-index="${origIdx}" data-num="${num}" aria-label="Reattempt solve ${num}" data-tooltip="Reattempt scramble">${ICON_RESET_ANGLE}</button>
-                  <button type="button" class="btn-del-solve" data-index="${origIdx}" data-num="${num}" aria-label="Delete solve ${num}" data-tooltip="Delete solve #${num}">&times;</button>
-                </div>
+                ${renderLogActions(sv, num, origIdx)}
               </td>
             </tr>
           `;
@@ -1170,9 +1154,7 @@ export function createSessionLogView({
           const pauseCellHtml = pauses
             ? `<span class="${pauses.totalCount > 0 ? "pause-cell-warn" : "pause-cell-clean"}">${pauses.totalCount} <small>(${formatCfopSplitMs(pauses.totalMs)})</small></span>`
             : "-";
-          const hasReplay = Array.isArray(sv.moves) && sv.moves.length > 0;
-          const cubeMsVal = getSolveCubeMs(sv);
-          const tpsStr = computeDisplayTps(sv, metricOpts);
+          const { cubeMsVal, tpsStr } = selectLogRow(sv, metricOpts);
           html += `
             <tr class="layer-log-row${rowSelClass(sv, origIdx)}" data-index="${origIdx}" data-num="${num}" title="${showCbCol ? "Click to toggle selection" : "Click for full 1st Layer & CLL breakdown"}">
               ${cbRowTdHtml(sv, num, origIdx)}
@@ -1187,11 +1169,7 @@ export function createSessionLogView({
               <td>${pauseCellHtml}</td>
               <td class="layer-date-cell">${renderSolveDateClockHtml(sv.at)}</td>
               <td>
-                <div class="layer-log-actions">
-                  ${hasReplay ? `<button type="button" class="btn-replay-solve" data-index="${origIdx}" data-num="${num}" aria-label="Replay solve ${num}" data-tooltip="Replay solve #${num}">${ICON_PLAY}</button>` : ""}
-                  <button type="button" class="btn-reattempt-solve" data-index="${origIdx}" data-num="${num}" aria-label="Reattempt solve ${num}" data-tooltip="Reattempt scramble">${ICON_RESET_ANGLE}</button>
-                  <button type="button" class="btn-del-solve" data-index="${origIdx}" data-num="${num}" aria-label="Delete solve ${num}" data-tooltip="Delete solve #${num}">&times;</button>
-                </div>
+                ${renderLogActions(sv, num, origIdx)}
               </td>
             </tr>
           `;
@@ -1315,7 +1293,6 @@ export function createSessionLogView({
           const targetBadge = sv.id
             ? `<span class="badge">${escapeHtml(sv.id)}</span>`
             : `<span class="badge badge-subtle">${escapeHtml(getSolveTargetLabel(sv.puzzle || s.currentPuzzle, sv.target))}</span>`;
-          const hasReplay = Array.isArray(sv.moves) && sv.moves.length > 0;
           html += `
             <tr class="layer-log-row" data-index="${origIdx}" data-num="${num}" title="Click to view solve details">
               <td>${num}</td>
@@ -1323,11 +1300,7 @@ export function createSessionLogView({
               <td>${targetBadge}</td>
               <td class="standard-log-scramble-cell"><code>${escapeHtml(sv.scramble || "-")}</code></td>
               <td>
-                <div class="layer-log-actions">
-                  ${hasReplay ? `<button type="button" class="btn-replay-solve" data-index="${origIdx}" data-num="${num}" aria-label="Replay solve ${num}" data-tooltip="Replay solve #${num}">${ICON_PLAY}</button>` : ""}
-                  <button type="button" class="btn-reattempt-solve" data-index="${origIdx}" data-num="${num}" aria-label="Reattempt solve ${num}" data-tooltip="Reattempt scramble">${ICON_RESET_ANGLE}</button>
-                  <button type="button" class="btn-del-solve" data-index="${origIdx}" data-num="${num}" aria-label="Delete solve ${num}" data-tooltip="Delete solve #${num}">&times;</button>
-                </div>
+                ${renderLogActions(sv, num, origIdx)}
               </td>
             </tr>
           `;
@@ -1401,9 +1374,7 @@ export function createSessionLogView({
           const targetBadge = sv.id
             ? `<span class="badge">${escapeHtml(sv.id)}</span>`
             : `<span class="badge badge-subtle">${escapeHtml(getSolveTargetLabel(sv.puzzle || s.currentPuzzle, sv.target))}</span>`;
-          const hasReplay = Array.isArray(sv.moves) && sv.moves.length > 0;
-          const cubeMsVal = getSolveCubeMs(sv);
-          const tpsStr = computeDisplayTps(sv, metricOpts);
+          const { cubeMsVal, tpsStr } = selectLogRow(sv, metricOpts);
           html += `
             <tr class="layer-log-row" data-index="${origIdx}" data-num="${num}" title="Click to view solve details">
               <td>${num}</td>
@@ -1416,11 +1387,7 @@ export function createSessionLogView({
               <td class="standard-log-scramble-cell"><code>${escapeHtml(sv.scramble || "-")}</code></td>
               <td class="layer-date-cell">${renderSolveDateClockHtml(sv.at)}</td>
               <td>
-                <div class="layer-log-actions">
-                  ${hasReplay ? `<button type="button" class="btn-replay-solve" data-index="${origIdx}" data-num="${num}" aria-label="Replay solve ${num}" data-tooltip="Replay solve #${num}">${ICON_PLAY}</button>` : ""}
-                  <button type="button" class="btn-reattempt-solve" data-index="${origIdx}" data-num="${num}" aria-label="Reattempt solve ${num}" data-tooltip="Reattempt scramble">${ICON_RESET_ANGLE}</button>
-                  <button type="button" class="btn-del-solve" data-index="${origIdx}" data-num="${num}" aria-label="Delete solve ${num}" data-tooltip="Delete solve #${num}">&times;</button>
-                </div>
+                ${renderLogActions(sv, num, origIdx)}
               </td>
             </tr>
           `;

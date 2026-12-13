@@ -2,6 +2,7 @@
 
 import { PUZZLES, getTrack, getDefaultTrack, getSolveTargetsForPuzzle, getSolveTargetInfo, getSolveTargetLabel } from '../data/algRegistry.js';
 import { MODES, VALID_PUZZLES, isTimerViewMode, isSimulateViewMode, DEFAULT_VISIBLE_EVENTS, isBetaTrack, isBetaPuzzle, isExperimentalEnabled, isTrackEnabled, isPuzzleEnabled } from '../state/appStore.js';
+import { planNavigation, visibleTracksFor } from './navigationPlan.js';
 import { pickMostRecentSession } from '../state/sessionStore.js';
 import { escapeHtml } from '../services/htmlUtils.js';
 import { showToast } from './toastService.js';
@@ -141,32 +142,27 @@ export function createNavController({
     solveScrambleOrient.hidden = !text;
   }
 
-  function ensureTimedDrillTargetAndSession() {
+  function applyNavigation({ preferTrack = false, resolveSession = true } = {}) {
     const s = appStore.state;
-    const drills = getSolveTargetsForPuzzle(s.currentPuzzle).filter(
-      item => item.id !== "full" && isTrackEnabled(s, s.currentPuzzle, item.id)
-    );
-    if (!drills.length) return false;
-    let nextTarget = s.solveTarget;
-    if (!nextTarget || nextTarget === "full" || !drills.some(item => item.id === nextTarget)) {
-      nextTarget = drills.find(i => i.id !== "timer-drill")?.id || drills[0].id;
-    }
-    const activeSess = appStore.getActiveSession?.();
-    if (s.solveTarget !== nextTarget || (activeSess && (activeSess.target || "full") !== nextTarget)) {
-      appStore.selectOrCreateSessionForTarget(nextTarget);
-      if (PUZZLES[s.currentPuzzle]?.tracks?.some(t => t.id === nextTarget)) {
-        s.currentTrackId = nextTarget;
-        appStore.loadTrackSelection(s.currentPuzzle, nextTarget);
-        casePickerCtrl?.buildCasePicker?.();
-        casePickerCtrl?.renderSelection?.();
-      }
-      if (s.currentPuzzle === "222" && (nextTarget === "face" || nextTarget === "layer")) {
-        getSolverWidgets()?.setLayerSolutionMode?.(nextTarget);
-      }
+    const plan = planNavigation(s, { preferTrack });
+    s.mode = plan.mode;
+    s.trainSubMode = plan.trainSubMode;
+    const active = appStore.getActiveSession?.();
+    if (resolveSession && isTimerViewMode(s) && (s.solveTarget !== plan.solveTarget ||
+        (active && (active.target || "full") !== plan.solveTarget))) {
+      appStore.selectOrCreateSessionForTarget(plan.solveTarget);
       getSessionModal()?.populateSessionSelect?.();
-      return true;
     }
-    return false;
+    s.solveTarget = plan.solveTarget;
+    if (s.currentTrackId !== plan.currentTrackId) {
+      s.currentTrackId = plan.currentTrackId;
+      appStore.loadTrackSelection(s.currentPuzzle, s.currentTrackId);
+      casePickerCtrl?.buildCasePicker?.();
+      casePickerCtrl?.renderSelection?.();
+    }
+    if (s.currentPuzzle === "222" && ["face", "layer"].includes(s.solveTarget)) {
+      getSolverWidgets()?.setLayerSolutionMode?.(s.solveTarget);
+    }
   }
 
   function renderTrackBar() {
@@ -184,9 +180,6 @@ export function createNavController({
 
     if (!trackBar) return;
     if (isSimulateViewMode(s) || s.mode === "solve" || s.mode === "notation") {
-      if (s.mode === "solve" && s.solveTarget !== "full") {
-        s.solveTarget = "full";
-      }
       trackBar.hidden = true;
       return;
     }
@@ -205,10 +198,6 @@ export function createNavController({
         trackBar.hidden = true;
         return;
       }
-      if (!items.some(item => item.id === s.solveTarget)) {
-        ensureTimedDrillTargetAndSession();
-      }
-
       trackBar.classList.toggle("is-dense", items.length >= 6);
       trackBar.innerHTML = items.map(item => {
         const active = item.id === s.solveTarget;
@@ -231,18 +220,7 @@ export function createNavController({
       return;
     }
 
-    const isAlgDrill = s.mode === "practice" && s.trainSubMode === "alg-drill";
-    const visibleTracks = (s.mode === "practice"
-      ? pData.tracks.filter(t => !t.studyOnly && (!isAlgDrill || (t.cases && t.cases.length > 0)))
-      : s.mode === "study"
-        ? pData.tracks.filter(t => !t.practiceOnly)
-        : pData.tracks
-    ).filter(t => isTrackEnabled(s, s.currentPuzzle, t.id));
-    if (!visibleTracks.some(t => t.id === s.currentTrackId) && visibleTracks.length > 0) {
-      const preferred = visibleTracks.find(t => t.id === PUZZLES[s.currentPuzzle]?.defaultTrack) || visibleTracks[0];
-      s.currentTrackId = preferred.id;
-      appStore.loadTrackSelection(s.currentPuzzle, s.currentTrackId);
-    }
+    const visibleTracks = visibleTracksFor(s);
 
     trackBar.classList.toggle("is-dense", visibleTracks.length >= 6);
     trackBar.innerHTML = visibleTracks.map(t => {
@@ -268,14 +246,6 @@ export function createNavController({
     const s = appStore.state;
     const isSolveOnly = Boolean(PUZZLES[s.currentPuzzle]?.solveOnly);
     const isHideSimulate = Boolean(PUZZLES[s.currentPuzzle]?.hideSimulate);
-    if (isSolveOnly && s.mode !== "solve" && s.mode !== "notation") {
-      s.mode = "solve";
-      s.solveTarget = "full";
-    } else if (isHideSimulate && isSimulateViewMode(s)) {
-      s.mode = "solve";
-      if (s.trainSubMode === "simulate") s.trainSubMode = "recog";
-      s.solveTarget = "full";
-    }
     const hasCases = s.selectedCases.size > 0;
 
     modeButtons.forEach(btn => {
@@ -463,26 +433,8 @@ export function createNavController({
     appStore.resetCaseAppearances();
 
     if (s.mode === "practice") {
-      if (next === "timed-drill") {
-        s.statsType = "log";
-        ensureTimedDrillTargetAndSession();
-      } else {
-        s.statsType = "recog";
-        if (next === "alg-drill") {
-          const curTrack = getTrack(s.currentPuzzle, s.currentTrackId);
-          if (!curTrack || !curTrack.cases?.length) {
-            const firstCaseTrack = (PUZZLES[s.currentPuzzle]?.tracks || []).find(
-              t => !t.studyOnly && t.cases?.length > 0 && isTrackEnabled(s, s.currentPuzzle, t.id)
-            );
-            if (firstCaseTrack) {
-              s.currentTrackId = firstCaseTrack.id;
-              appStore.loadTrackSelection(s.currentPuzzle, s.currentTrackId);
-              casePickerCtrl?.buildCasePicker?.();
-              casePickerCtrl?.renderSelection?.();
-            }
-          }
-        }
-      }
+      s.statsType = next === "timed-drill" ? "log" : "recog";
+      applyNavigation({ preferTrack: true });
     }
 
     appStore.saveSettings();
@@ -742,30 +694,9 @@ export function createNavController({
       if (PUZZLES[s.currentPuzzle]?.hideSimulate) {
         s.trainSubMode = "recog";
       }
-      if (s.trainSubMode === "timed-drill") {
-        s.statsType = "log";
-        ensureTimedDrillTargetAndSession();
-      } else {
-        s.statsType = "recog";
-        if (s.trainSubMode !== "simulate") {
-          const curTrack = getTrack(s.currentPuzzle, s.currentTrackId);
-          if (!curTrack || curTrack.studyOnly || !isTrackEnabled(s, s.currentPuzzle, curTrack.id)) {
-            const practiceTracks = (PUZZLES[s.currentPuzzle]?.tracks || []).filter(t => !t.studyOnly && isTrackEnabled(s, s.currentPuzzle, t.id));
-            const defTrack = practiceTracks.find(t => t.id === PUZZLES[s.currentPuzzle]?.defaultTrack);
-            s.currentTrackId = defTrack?.id || practiceTracks[0]?.id || getDefaultTrack(s.currentPuzzle)?.id || s.currentTrackId;
-            appStore.loadTrackSelection(s.currentPuzzle, s.currentTrackId);
-          }
-        }
-      }
-    } else if (s.mode === "study") {
-      const curTrack = getTrack(s.currentPuzzle, s.currentTrackId);
-      if (!curTrack || curTrack.practiceOnly || !isTrackEnabled(s, s.currentPuzzle, curTrack.id)) {
-        const studyTracks = (PUZZLES[s.currentPuzzle]?.tracks || []).filter(t => !t.practiceOnly && isTrackEnabled(s, s.currentPuzzle, t.id));
-        const defTrack = studyTracks.find(t => t.id === PUZZLES[s.currentPuzzle]?.defaultTrack);
-        s.currentTrackId = defTrack?.id || studyTracks[0]?.id || getDefaultTrack(s.currentPuzzle)?.id || s.currentTrackId;
-        appStore.loadTrackSelection(s.currentPuzzle, s.currentTrackId);
-      }
+      s.statsType = s.trainSubMode === "timed-drill" ? "log" : "recog";
     }
+    applyNavigation({ preferTrack: true });
 
     const didModeViewUpdate =
       s.mode === "study" ||
@@ -882,9 +813,7 @@ export function createNavController({
     s.solveTarget = activeSess.target || "full";
     appStore.syncEffectiveSolveOptions?.();
 
-    if (s.mode === "practice" && s.trainSubMode === "timed-drill") {
-      ensureTimedDrillTargetAndSession();
-    }
+    applyNavigation();
 
     appStore.loadTrackSelection(s.currentPuzzle, s.currentTrackId);
     renderTrackBar();
@@ -961,7 +890,7 @@ export function createNavController({
     if (sub) setTrainSubMode(sub);
   });
 
-  function startAlgDrill({ puzzleId = null, trackId = null, caseIds = [] } = {}) {
+  function startAlgDrill({ puzzleId = null, trackId = null, caseIds = [], temporary = false } = {}) {
     const s = appStore.state;
     if (puzzleId && puzzleId !== s.currentPuzzle) {
       setPuzzle(puzzleId);
@@ -978,10 +907,10 @@ export function createNavController({
     const drillView = getAlgDrillView();
     if (Array.isArray(caseIds) && caseIds.length > 0) {
       if (drillView) {
-        drillView.setCasePool(caseIds);
+        drillView.setCasePool(caseIds, { temporary });
         casePickerCtrl?.buildCasePicker?.();
         casePickerCtrl?.renderSelection?.();
-      } else {
+      } else if (!temporary) {
         appStore.setSelection(new Set(caseIds), { persist: true });
         casePickerCtrl?.buildCasePicker?.();
         casePickerCtrl?.renderSelection?.();
@@ -996,6 +925,7 @@ export function createNavController({
   }
 
   return {
+    applyNavigation,
     renderPuzzleButtons,
     renderTrackBar,
     renderStage,

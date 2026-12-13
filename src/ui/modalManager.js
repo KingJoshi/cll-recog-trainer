@@ -241,7 +241,7 @@ export function createModalManager({
       confirmBtn.addEventListener("click", () => finish(true));
 
       open(overlay, {
-        initialFocus: confirmBtn,
+        initialFocus: danger ? cancelBtn : confirmBtn,
         onClose: () => {
           if (!settled) {
             settled = true;

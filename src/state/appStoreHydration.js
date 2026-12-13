@@ -13,7 +13,7 @@ import { sanitizeShortcutOverrides } from '../services/keyboardShortcuts.js';
 import { ALL_BOTTOM_FACES, sanitizeTrainingBottomFaces } from '../services/scrambleService.js';
 import { sanitizeTurnMetric, sanitizeDoubleTurnDelayMs } from '../services/solveStats.js';
 import { writeStorageJSON } from './storage.js';
-import { normalizeFMoveMode } from '../layerSolver.js';
+import { normalizeFMoveMode } from '../services/fMoveMode.js';
 import {
   saveSessionsToIdb,
   loadAndMigrateSessionsFromIdb,

@@ -292,6 +292,7 @@ export class PracticeView {
 
     this.container.innerHTML = `
       <div class="practice-header">
+        ${isInspectionDrill ? "" : `<button type="button" class="btn btn-small" id="trainingOptions" aria-expanded="${Boolean(this.optionsOpen)}">Practice options</button>`}
         <div class="practice-title-group">
           <h2 class="practice-title">${isInspectionDrill ? 'Inspection Planning Drill' : 'Case Recognition Drill'}</h2>
           <span class="practice-subtext">
@@ -331,6 +332,15 @@ export class PracticeView {
       </div>
     `;
 
+    const toggle = this.container.querySelector("#trainingOptions");
+    if (toggle) {
+      const options = this.container.querySelector(".recognition-mode-toggle-wrap");
+      if (options) this.container.querySelector(".practice-header-controls").append(options);
+      toggle.onclick = () => {
+        this.optionsOpen = !this.optionsOpen;
+        toggle.setAttribute("aria-expanded", String(this.optionsOpen));
+      };
+    }
     this.bindEvents(isInspectionDrill);
   }
 

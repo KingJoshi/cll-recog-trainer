@@ -1,3 +1,4 @@
+import { appMarkup } from "./appMarkup.js";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -166,7 +167,7 @@ test('importCsTimerSessions merges idempotently into AppStore without duplicatin
 test('cstimerImport is registered as an experimental feature and gated in index.html & cloudSyncController', () => {
   assert.ok(EXPERIMENTAL_FEATURE_IDS.includes('cstimerImport'));
 
-  const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const html = appMarkup;
   assert.ok(html.includes('id="settingsExp_cstimerImport"'));
   assert.ok(html.includes('data-experimental-feature="cstimerImport"'));
   assert.ok(html.includes('id="settingsCsTimerImportSection" hidden'));

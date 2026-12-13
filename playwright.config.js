@@ -19,6 +19,11 @@ export default defineConfig({
     {
       name: "chromium",
       use: { ...devices["Desktop Chrome"] }
+    },
+    {
+      name: "webkit",
+      testMatch: "**/smoke.spec.js",
+      use: { ...devices["Desktop Safari"] }
     }
   ],
   webServer: {

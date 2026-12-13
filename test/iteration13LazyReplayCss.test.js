@@ -13,7 +13,7 @@ test("index.html no longer statically embeds #solveReplayModal and replayView mo
 
   assert.equal(html.includes('id="solveReplayModal"'), false, "#solveReplayModal must be lazy-mounted by replayView.js");
   assert.equal(/^import\s+.*customLabelModal\.js/m.test(mainSrc), false, "customLabelModal must be lazy-loaded in main.js");
-  assert.ok(viteCfgSrc.includes("**/customLabelModal-*.js"));
+  assert.ok(!viteCfgSrc.includes("**/customLabelModal-*.js"));
 
   // Simulate lazy DOM injection via ensureReplayModalDom + SolveReplayViewer.init
   const appended = [];

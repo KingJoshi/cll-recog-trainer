@@ -55,11 +55,6 @@ export function preloadSmartCube() {
   return Promise.resolve(null);
 }
 
-// Eagerly initiate preload in browser environments
-if (typeof window !== "undefined") {
-  preloadSmartCube().catch(() => {});
-}
-
 export async function getConnectSmartCube() {
   return getConnectSmartCubeFn();
 }

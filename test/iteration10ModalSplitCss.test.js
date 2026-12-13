@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
-test("main.js lazy-splits heavy modals, simulator, and replay viewer and vite configures PWA ignores", () => {
+test("main.js lazy-splits heavy modals, simulator, and replay viewer and vite configures offline caching", () => {
   const root = path.resolve(import.meta.dirname, "..");
   const mainSrc = fs.readFileSync(path.join(root, "src/main.js"), "utf8");
   const viteCfgSrc = fs.readFileSync(path.join(root, "vite.config.js"), "utf8");
@@ -23,19 +23,8 @@ test("main.js lazy-splits heavy modals, simulator, and replay viewer and vite co
     );
   }
 
-  for (const expectedPattern of [
-    "**/settingsModal-*.js",
-    "**/shortcutsModal-*.js",
-    "**/solveDetailModal-*.js",
-    "**/quickSimModal-*.js",
-    "**/simulatorController-*.js",
-    "**/replayView-*.js",
-    "**/solverWorker-*.js",
-    "**/crossSolver-*.js",
-    "**/layerSolver-*.js"
-  ]) {
-    assert.ok(viteCfgSrc.includes(expectedPattern), `Missing globIgnores pattern: ${expectedPattern}`);
-  }
+  assert.match(viteCfgSrc, /globPatterns: .*js,css,html/);
+  assert.doesNotMatch(viteCfgSrc, /globIgnores/);
 });
 
 test("dead CSS selectors pruned stay absent across stylesheets", () => {

@@ -1,3 +1,4 @@
+import { appMarkup } from "./appMarkup.js";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -67,7 +68,7 @@ test('GPL-3.0 LICENSE, README, and Vite PWA manifest branding are properly confi
 });
 
 test('index.html has 3-slot mode bar, icon-only header, 3-tab Devices modal, split Settings tabs, clean Footer & About', () => {
-  const html = readText('index.html');
+  const html = appMarkup;
   const stageCss = readText('src/styles/features/stage.css');
 
   // Top-level .mode-seg has 3 slots in HTML and CSS
@@ -137,7 +138,7 @@ test('index.html has 3-slot mode bar, icon-only header, 3-tab Devices modal, spl
   assert.ok(devicesTabIdx > 0 && syncTabIdx > devicesTabIdx && expTabIdx > syncTabIdx);
   assert.ok(html.includes('data-settings-panel="sessions"'));
   const expPanelStart = html.indexOf('data-settings-panel="experimental"');
-  const expPanelSlice = html.slice(expPanelStart, settingsEnd);
+  const expPanelSlice = html.slice(expPanelStart, html.indexOf(`id="settingsDoneBtn"`, expPanelStart));
   assert.ok(expPanelSlice.includes('id="settingsExpCheckAllBtn"'));
   assert.ok(expPanelSlice.includes('Check All'));
   assert.ok(expPanelSlice.includes('id="settingsExpRemoveAllBtn"'));
@@ -171,7 +172,7 @@ test('index.html has 3-slot mode bar, icon-only header, 3-tab Devices modal, spl
 
   // About modal highlights benefits only, omits jperm/csTimer & privacy/terms buttons, keeps only inline GitHub link
   const aboutStart = html.indexOf('id="aboutModal"');
-  const aboutEnd = html.indexOf('id="onboardingModal"');
+  const aboutEnd = html.indexOf('</body>', aboutStart);
   const aboutSlice = html.slice(aboutStart, aboutEnd);
   assert.ok(!/jperm/i.test(aboutSlice));
   assert.ok(!/cstimer/i.test(aboutSlice));

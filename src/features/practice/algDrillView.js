@@ -45,6 +45,8 @@ export class AlgDrillView {
     this.showAlg = true;
 
     // Queue state
+    this.temporaryPool = false;
+    this.poolExpanded = false;
     this.poolIds = [];
     this.weakReasonsById = {};
     this.queueIdx = 0;
@@ -108,6 +110,7 @@ export class AlgDrillView {
 
   setTrack(puzzleId, trackId) {
     this.deactivate();
+    this.temporaryPool = false;
     this.currentPuzzle = puzzleId || this.currentPuzzle;
     this.currentTrackId = trackId || this.currentTrackId;
     this.queueIdx = 0;
@@ -120,15 +123,18 @@ export class AlgDrillView {
     this.render();
   }
 
-  setCasePool(caseIds = []) {
+  setCasePool(caseIds = [], { temporary = false } = {}) {
     const track = getTrack(this.currentPuzzle, this.currentTrackId);
     if (!track || !track.cases?.length) return;
     const valid = caseIds.filter(id => track.caseById?.has(id));
     if (valid.length === 0) return;
 
     this.deactivate();
-    this.appStore.setSelection(new Set(valid), { persist: true });
-    this.onSelectionChange?.();
+    this.temporaryPool = temporary;
+    if (!temporary) {
+      this.appStore.setSelection(new Set(valid), { persist: true });
+      this.onSelectionChange?.();
+    }
 
     this.poolIds = [...valid];
     this.queueIdx = 0;
@@ -138,6 +144,7 @@ export class AlgDrillView {
   }
 
   syncPoolFromSelection() {
+    this.temporaryPool = false;
     this._syncPoolFromStore();
     if (!this.poolIds.includes(this.currentCase?.id)) {
       this.queueIdx = 0;
@@ -153,7 +160,7 @@ export class AlgDrillView {
       this.poolIds = [];
       return;
     }
-    const sel = this.appStore?.state?.selectedCases;
+    const sel = this.temporaryPool ? new Set(this.poolIds) : this.appStore?.state?.selectedCases;
     let ids = track.cases.filter(c => sel?.has(c.id)).map(c => c.id);
     if (ids.length === 0) {
       ids = track.cases.slice(0, Math.min(3, track.cases.length)).map(c => c.id);
@@ -586,7 +593,7 @@ export class AlgDrillView {
     this.weakReasonsById = res.reasonsById || {};
     if (res.caseIds.length > 0) {
       this.orderMode = "weakest";
-      this.setCasePool(res.caseIds);
+      this.setCasePool(res.caseIds, { temporary: this.temporaryPool });
     }
   }
 
@@ -728,13 +735,15 @@ export class AlgDrillView {
       <div class="alg-drill-card">
         <div class="alg-drill-top-bar">
           <div class="alg-drill-pool-head">
-            <strong>Drill Pool (${this.poolIds.length} case${this.poolIds.length === 1 ? "" : "s"})</strong>
+            <strong>${this.temporaryPool ? "Temporary" : "Drill"} Pool (${this.poolIds.length} case${this.poolIds.length === 1 ? "" : "s"})</strong>
+            <button type="button" id="toggleDrillPool" class="btn btn-small" aria-controls="algPoolChips" aria-expanded="${this.poolExpanded}">${this.poolExpanded ? "Hide cases" : "Show cases"}</button>
+            ${this.temporaryPool ? '<button type="button" id="saveDrillPool" class="btn btn-small">Save as Active Cases</button>' : ""}
             <div class="alg-drill-pool-actions">
               <button type="button" id="algDrillChooseCasesBtn" class="btn btn-small" title="Open Active Cases picker above to add or remove cases">⚙️ Choose Cases</button>
               <button type="button" id="algDrillLoadWeakestBtn" class="btn btn-small btn-weakest">⚡ Load Weakest</button>
             </div>
           </div>
-          <div class="alg-drill-pool-chips">${poolChipsHtml}</div>
+          <div id="algPoolChips" class="alg-drill-pool-chips">${poolChipsHtml}</div>
         </div>
 
         <div class="alg-drill-controls-row">
@@ -831,6 +840,17 @@ export class AlgDrillView {
     this.container.querySelector("#algDrillLoadWeakestBtn")?.addEventListener("click", () => {
       this.loadWeakestCases();
     });
+    this.container.querySelector("#saveDrillPool")?.addEventListener("click", () => {
+      this.temporaryPool = false;
+      this.appStore.setSelection(new Set(this.poolIds), { persist: true });
+      this.onSelectionChange?.();
+      this.render();
+    });
+    this.container.querySelector("#toggleDrillPool")?.addEventListener("click", e => {
+      this.poolExpanded = !this.poolExpanded;
+      e.currentTarget.setAttribute("aria-expanded", String(this.poolExpanded));
+      e.currentTarget.textContent = this.poolExpanded ? "Hide cases" : "Show cases";
+    });
     this.container.querySelectorAll("[data-pool-jump]").forEach(btn => {
       btn.addEventListener("click", () => {
         const idx = Number(btn.dataset.poolJump);
@@ -846,7 +866,7 @@ export class AlgDrillView {
       btn.addEventListener("click", () => {
         const rmId = btn.dataset.poolRemove;
         const nextIds = this.poolIds.filter(id => id !== rmId);
-        if (nextIds.length > 0) this.setCasePool(nextIds);
+        if (nextIds.length > 0) this.setCasePool(nextIds, { temporary: this.temporaryPool });
       });
     });
     this.container.querySelectorAll("[data-drill-order]").forEach(btn => {

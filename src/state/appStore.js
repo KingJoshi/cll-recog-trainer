@@ -37,6 +37,7 @@ import {
   loadSessions,
   saveSessions,
   saveSessionsToIdb,
+  waitForSessionWrites,
   loadSessionsFromIdbOnly,
   getActiveSessionId,
   setActiveSessionId,
@@ -89,7 +90,8 @@ import {
   sanitizeHexColor,
   sanitizeStoredStats
 } from './appStoreDefaults.js';
-import { normalizeFMoveMode } from '../layerSolver.js';
+import { updateSolveSummary } from '../services/solveStats.js';
+import { normalizeFMoveMode } from '../services/fMoveMode.js';
 import {
   buildSettingsPayload,
   buildUiCookiePayload,
@@ -145,6 +147,7 @@ export class AppStore {
     this.listeners = new Set();
     this._isHydrating = false;
     this._idbHydrated = !isIndexedDbAvailable();
+    this._pendingAppends = new Map();
     this._idbReadError = false;
     this._idbHydratePromise = null;
     this._sessionsModifiedBeforeIdbHydrate = false;
@@ -488,8 +491,56 @@ export class AppStore {
     return this.getActiveSession().solves || [];
   }
 
-  setSolves(nextSolves) {
-    const sess = this.getActiveSession();
+  appendSolve(sessionId, solve) {
+    const s = this.state;
+    let session = s.sessions.find(item => item.id === sessionId &&
+      (item.puzzle || "222") === solve.puzzle && (item.target || "full") === solve.target);
+    if (!session) {
+      // The original session may have been removed or retargeted in another tab.
+      const result = resolveSessionForTarget(s.sessions, "", solve.puzzle, solve.target, { timingMode: solve.timingMode });
+      session = result.session;
+      if (result.action === "created") s.sessions.push(session);
+      if (s.currentPuzzle === solve.puzzle && s.solveTarget === solve.target) {
+        s.activeSessionId = session.id;
+      }
+    }
+    const solves = session.solves || [];
+    solves.push(solve);
+    if (Number.isFinite(MAX_SOLVES) && solves.length > MAX_SOLVES) {
+      solves.splice(0, solves.length - MAX_SOLVES);
+    }
+    if (session.id === s.activeSessionId) s.lastSolve = solve;
+    this.setSolves(solves, session, { appended: true });
+    if (isIndexedDbAvailable()) {
+      this._pendingAppends.set(solve.uid, { sessionId: session.id, solve });
+      void this.whenIdbHydrated().then(async () => {
+        if (this._idbHydrated && await waitForSessionWrites()) this._pendingAppends.delete(solve.uid);
+      });
+    }
+  }
+
+  // A navigation can abort a transaction after the time is shown. Only
+  // journal uncommitted solves in this tab, and never replay a deleted time.
+  savePendingAppends() {
+    const pending = [...this._pendingAppends.values()].filter(({ sessionId, solve }) =>
+      this.state.sessions.find(item => item.id === sessionId)?.solves?.some(s => s.uid === solve.uid));
+    if (pending.length) writeSessionStorageJSON("cll_pending_appends", pending);
+  }
+
+  async recoverPendingAppends() {
+    if (!this._idbHydrated) return;
+    const pending = readSessionStorageJSON("cll_pending_appends", []);
+    if (!Array.isArray(pending) || !pending.length) return;
+    for (const { sessionId, solve } of pending) {
+      if (!solve?.uid || !Number.isFinite(solve.ms)) continue;
+      if (this.state.sessions.some(session => session.solves?.some(s => s.uid === solve.uid))) continue;
+      this.appendSolve(sessionId, solve);
+    }
+    if (await waitForSessionWrites()) writeSessionStorageJSON("cll_pending_appends", []);
+  }
+
+  setSolves(nextSolves, sess = this.getActiveSession(), { appended = false } = {}) {
+    updateSolveSummary(nextSolves, appended);
     sess.solves = nextSolves;
     sess.lastUsedAt = Date.now();
     this.saveSessions({ silent: true });
@@ -522,7 +573,9 @@ export class AppStore {
         return;
       }
       const shouldBroadcast = !this._isHydrating;
-      void saveSessionsToIdb(this.state.sessions).then(ok => {
+      void saveSessionsToIdb(this.state.sessions, () => {
+        void this.reloadSessionsFromExternalTab();
+      }).then(ok => {
         if (!ok) {
           this.notify("storageError", { section: "sessions" });
         } else if (shouldBroadcast) {
@@ -632,7 +685,7 @@ export class AppStore {
     return true;
   }
 
-  selectOrCreateSessionForTarget(targetId) {
+  selectOrCreateSessionForTarget(targetId, timingMode = null) {
     const s = this.state;
     const puzzle = s.currentPuzzle || "222";
     const target = targetId || "full";
@@ -643,7 +696,7 @@ export class AppStore {
       s.activeSessionId,
       puzzle,
       target,
-      { puzzleShortName, targetLabel }
+      { puzzleShortName, targetLabel, timingMode }
     );
     if (result.action === "created") {
       s.sessions.push(result.session);

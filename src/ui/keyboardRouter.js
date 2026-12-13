@@ -11,6 +11,7 @@ export function createKeyboardRouter({
   modalManager = null,
   getMode = () => "solve",
   isTimerActive = null,
+  isTimerIdle = () => true,
   isSimulateActive = null,
   isReplayOpen = () => false,
   onReplayKey = () => false,
@@ -23,6 +24,17 @@ export function createKeyboardRouter({
   onCustomShortcutKeyDown = () => false,
   onFreeMoveKeyDown = () => false
 } = {}) {
+  let pointerFocus = null;
+  const controls = "button, a[href], summary, [role=button]";
+  const trackPointer = e => { pointerFocus = e.target?.closest?.(controls); };
+  const clearPointer = e => { if (!e || e.target === pointerFocus) pointerFocus = null; };
+
+  function nativeActivation(e, target) {
+    if (e.key === "Tab") clearPointer();
+    return isTimerIdle() && (e.code === "Space" || e.key === "Enter") &&
+      target !== pointerFocus && target?.matches?.(controls);
+  }
+
   function handleKeyDown(e) {
     // 1. Active modal (Escape closes top modal, Tab stays trapped inside it)
     if (modalManager?.hasOpenModal?.()) {
@@ -49,7 +61,7 @@ export function createKeyboardRouter({
 
     // 3. Do not intercept hotkeys while typing inside inputs
     const target = e.target || (typeof document !== "undefined" ? document.activeElement : null);
-    if (isEditableElement(target)) {
+    if (isEditableElement(target) || nativeActivation(e, target)) {
       return false;
     }
 
@@ -74,7 +86,7 @@ export function createKeyboardRouter({
   function handleKeyUp(e) {
     if (modalManager?.hasOpenModal?.() || isReplayOpen()) return false;
     const target = e.target || (typeof document !== "undefined" ? document.activeElement : null);
-    if (isEditableElement(target)) return false;
+    if (isEditableElement(target) || nativeActivation(e, target)) return false;
 
     const timerActive = typeof isTimerActive === "function" ? Boolean(isTimerActive()) : getMode() === "solve";
     if (timerActive) {
@@ -85,9 +97,13 @@ export function createKeyboardRouter({
 
   function mount(target = typeof document !== "undefined" ? document : null) {
     if (!target || typeof target.addEventListener !== "function") return () => {};
+    target.addEventListener("pointerdown", trackPointer, true);
+    target.addEventListener("focusout", clearPointer, true);
     target.addEventListener("keydown", handleKeyDown, true);
     target.addEventListener("keyup", handleKeyUp);
     return () => {
+      target.removeEventListener("pointerdown", trackPointer, true);
+      target.removeEventListener("focusout", clearPointer, true);
       target.removeEventListener("keydown", handleKeyDown, true);
       target.removeEventListener("keyup", handleKeyUp);
     };

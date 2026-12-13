@@ -2,6 +2,7 @@
 
 export function createLazyViewProxy({
   load,
+  onLoadError,
   passiveMethods = [],
   syncFallbacks = {},
   syncMethodFallbacks = {}
@@ -49,8 +50,11 @@ export function createLazyViewProxy({
         const ops = pendingOps.splice(0, pendingOps.length);
         loadPromise = null;
         for (const op of ops) {
-          if (op.type === "call") op.reject?.(err);
+          if (op.type !== "call") continue;
+          if (onLoadError) op.resolve?.(undefined);
+          else op.reject?.(err);
         }
+        onLoadError?.(err);
         throw err;
       }
     })();
