@@ -330,7 +330,8 @@ export function createSmartCubeController({
     if (s.solveInspection) {
       smartCubeStage = "inspecting";
       timerCtrl?.startSolveInspection?.({ bypassCooldown: true });
-    } else if (isInstantTimedDrillMode(s) && !extConnected) {
+    } else if (isInstantTimedDrillMode(s) && !extConnected &&
+        getEffectiveSessionTimingMode(appStore.getActiveSession?.()) === "cube") {
       smartCubeStage = "solving";
       timerCtrl?.startSolveImmediatelyFromScramble?.();
       updateSmartCubeIndicator();

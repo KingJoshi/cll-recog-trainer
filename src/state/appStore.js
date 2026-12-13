@@ -488,8 +488,29 @@ export class AppStore {
     return this.getActiveSession().solves || [];
   }
 
-  setSolves(nextSolves) {
-    const sess = this.getActiveSession();
+  appendSolve(sessionId, solve) {
+    const s = this.state;
+    let session = s.sessions.find(item => item.id === sessionId &&
+      (item.puzzle || "222") === solve.puzzle && (item.target || "full") === solve.target);
+    if (!session) {
+      // The original session may have been removed or retargeted in another tab.
+      const result = resolveSessionForTarget(s.sessions, "", solve.puzzle, solve.target, { timingMode: solve.timingMode });
+      session = result.session;
+      if (result.action === "created") s.sessions.push(session);
+      if (s.currentPuzzle === solve.puzzle && s.solveTarget === solve.target) {
+        s.activeSessionId = session.id;
+      }
+    }
+    const solves = session.solves || [];
+    solves.push(solve);
+    if (Number.isFinite(MAX_SOLVES) && solves.length > MAX_SOLVES) {
+      solves.splice(0, solves.length - MAX_SOLVES);
+    }
+    if (session.id === s.activeSessionId) s.lastSolve = solve;
+    this.setSolves(solves, session);
+  }
+
+  setSolves(nextSolves, sess = this.getActiveSession()) {
     sess.solves = nextSolves;
     sess.lastUsedAt = Date.now();
     this.saveSessions({ silent: true });
@@ -522,7 +543,9 @@ export class AppStore {
         return;
       }
       const shouldBroadcast = !this._isHydrating;
-      void saveSessionsToIdb(this.state.sessions).then(ok => {
+      void saveSessionsToIdb(this.state.sessions, () => {
+        void this.reloadSessionsFromExternalTab();
+      }).then(ok => {
         if (!ok) {
           this.notify("storageError", { section: "sessions" });
         } else if (shouldBroadcast) {
@@ -632,7 +655,7 @@ export class AppStore {
     return true;
   }
 
-  selectOrCreateSessionForTarget(targetId) {
+  selectOrCreateSessionForTarget(targetId, timingMode = null) {
     const s = this.state;
     const puzzle = s.currentPuzzle || "222";
     const target = targetId || "full";
@@ -643,7 +666,7 @@ export class AppStore {
       s.activeSessionId,
       puzzle,
       target,
-      { puzzleShortName, targetLabel }
+      { puzzleShortName, targetLabel, timingMode }
     );
     if (result.action === "created") {
       s.sessions.push(result.session);

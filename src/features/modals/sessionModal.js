@@ -1,9 +1,11 @@
 // Multi-session Create/Edit/Switch/Delete controller & modal
 
+import { smartCube } from '../../smartCube.js';
 import { PUZZLES, getSolveTargetsForPuzzle } from '../../data/algRegistry.js';
 import { isBetaTrack, isTrackEnabled } from '../../state/appStore.js';
 import {
   getDropdownSessionsForPuzzle,
+  getDefaultTimingForTarget,
   getEffectiveSessionTimingMode,
   normalizeSessionTimingMode
 } from '../../state/sessionStore.js';
@@ -40,13 +42,13 @@ export function createSessionModalController({
   let sessionModalMode = "create";
   let timingTouchedByUser = false;
 
-  function getDefaultTimingForTarget(tgt) {
-    return (!tgt || tgt === "full" || tgt === "timer-drill") ? "timer" : "cube";
-  }
 
   function updateSessionTimingBadge(sess = appStore.getActiveSession?.()) {
     if (!sessionTimingBadge || !sess) return;
-    const mode = getEffectiveSessionTimingMode(sess);
+    const connected = smartCube.getStatus().connected;
+    const mode = getEffectiveSessionTimingMode(sess, connected);
+    const manual = document.getElementById("useManualTimerBtn");
+    if (manual) manual.hidden = connected || mode !== "cube";
     if (mode === "mixed") {
       sessionTimingBadge.textContent = "Mixed Timing";
       sessionTimingBadge.title = "Contains both timed and no-timer solves — split in Stats or Settings to separate";
@@ -146,7 +148,7 @@ export function createSessionModalController({
       if (timingModeSelect) {
         timingModeSelect.disabled = false;
         timingModeSelect.removeAttribute("title");
-        timingModeSelect.value = getDefaultTimingForTarget(defaultTarget?.value || "full");
+        timingModeSelect.value = getDefaultTimingForTarget(defaultTarget?.value || "full", smartCube.getStatus().connected);
       }
       const pName = PUZZLES[s.currentPuzzle]?.shortName || PUZZLES[s.currentPuzzle]?.name || s.currentPuzzle;
       if (titleEl) titleEl.textContent = `New ${pName} Session`;
@@ -222,7 +224,7 @@ export function createSessionModalController({
     }
     const s = appStore.state;
     const target = defaultTarget?.value || "full";
-    const timingMode = normalizeSessionTimingMode(timingModeSelect?.value) || getDefaultTimingForTarget(target);
+    const timingMode = normalizeSessionTimingMode(timingModeSelect?.value) || getDefaultTimingForTarget(target, smartCube.getStatus().connected);
     const defaultShowCube = Boolean(s.globalSolveShowCube ?? s.solveShowCube ?? true);
     const defaultInspection = Boolean(s.globalSolveInspection ?? s.solveInspection ?? true);
     const showCube = showCubeCheckbox ? showCubeCheckbox.checked : defaultShowCube;
@@ -295,12 +297,18 @@ export function createSessionModalController({
   });
   defaultTarget?.addEventListener("change", () => {
     if (sessionModalMode === "create" && timingModeSelect && !timingTouchedByUser) {
-      timingModeSelect.value = getDefaultTimingForTarget(defaultTarget.value);
+      timingModeSelect.value = getDefaultTimingForTarget(defaultTarget.value, smartCube.getStatus().connected);
     }
   });
   timingModeSelect?.addEventListener("change", () => {
     timingTouchedByUser = true;
   });
+  if (typeof document !== "undefined") {
+    document.getElementById("useManualTimerBtn")?.addEventListener("click", () => {
+      const { session } = appStore.selectOrCreateSessionForTarget(appStore.state.solveTarget, "timer");
+      switchSession(session.id);
+    });
+  }
   solveSessionSelect?.addEventListener("change", () => switchSession(solveSessionSelect.value));
   newSessionBtn?.addEventListener("click", () => open("create"));
   renameSessionBtn?.addEventListener("click", () => open("edit"));

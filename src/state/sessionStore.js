@@ -5,7 +5,7 @@ import {
   isIndexedDbAvailable,
   idbGetResult,
   idbGetMany,
-  idbBatchWrite,
+  updateIndexedRecords,
   onIndexedDbCacheReset
 } from './indexedDbStore.js';
 import {
@@ -39,13 +39,16 @@ export const LEGACY_SESSION_STORAGE_KEYS = [
 ];
 export const ACTIVE_SESSION_STORAGE_KEY = "cll_active_session_id_v2";
 
-export function getEffectiveSessionTimingMode(sess) {
+export function getDefaultTimingForTarget(target, cubeAvailable = true) {
+  return !cubeAvailable || !target || target === "full" || target === "timer-drill" ? "timer" : "cube";
+}
+
+export function getEffectiveSessionTimingMode(sess, cubeAvailable = true) {
   const explicit = normalizeSessionTimingMode(sess?.timingMode);
   if (explicit) return explicit;
   const solves = Array.isArray(sess?.solves) ? sess.solves : [];
   if (solves.length === 0) {
-    const tgt = sess?.target || "full";
-    return (tgt === "full" || tgt === "timer-drill") ? "timer" : "cube";
+    return getDefaultTimingForTarget(sess?.target, cubeAvailable);
   }
   let hasTimer = false;
   let hasCube = false;
@@ -291,6 +294,9 @@ export function mergeSessionLists(primarySessions = [], secondarySessions = []) 
   return result;
 }
 
+let localBaseline = new Map();
+let indexRevision = 0;
+let writeEpoch = 0;
 let activeIdbWrite = null;
 let pendingIdbSnapshot = null;
 let pendingIdbResolvers = [];
@@ -299,6 +305,9 @@ let lastPersistedOrder = null;
 let hasMigratedLegacyKey = false;
 
 export function resetSessionIdbCache() {
+  localBaseline = new Map();
+  indexRevision = 0;
+  writeEpoch++;
   activeIdbWrite = null;
   pendingIdbSnapshot = null;
   pendingIdbResolvers = [];
@@ -351,7 +360,9 @@ function sessionPersistSignature(sess) {
   ].join("|");
 }
 
-function recordCommittedSessionMeta(sessions, { migratedLegacy = hasMigratedLegacyKey } = {}) {
+function recordCommittedSessionMeta(sessions, revision) {
+  indexRevision = revision;
+  localBaseline = new Map(sessions.map(s => [s.id, cloneForIdb(s)]));
   const nextMeta = new Map();
   const nextOrder = [];
   for (const s of (Array.isArray(sessions) ? sessions : [])) {
@@ -361,7 +372,40 @@ function recordCommittedSessionMeta(sessions, { migratedLegacy = hasMigratedLega
   }
   lastPersistedSessionMeta = nextMeta;
   lastPersistedOrder = nextOrder;
-  hasMigratedLegacyKey = Boolean(migratedLegacy);
+  hasMigratedLegacyKey = true;
+}
+
+// Replay only fields this tab changed since its last snapshot. In particular,
+// absence is a deletion only for solves that this tab had actually seen.
+function patchFields(base, local, disk, omit = "") {
+  const result = { ...disk };
+  for (const key of new Set([...Object.keys(base), ...Object.keys(local)])) {
+    if (key === omit || JSON.stringify(base[key]) === JSON.stringify(local[key])) continue;
+    if (Object.hasOwn(local, key)) result[key] = local[key];
+    else delete result[key];
+  }
+  return result;
+}
+
+export function reconcileSession(base, local, disk) {
+  if (!disk) return local;
+  const next = patchFields(base || {}, local, disk, "solves");
+  const keyed = session => new Map((session?.solves || []).map(s => [getSolveDedupeKey(s), s]));
+  const before = keyed(base);
+  const persisted = keyed(disk);
+  for (const solve of local.solves || []) {
+    const key = getSolveDedupeKey(solve);
+    const previous = before.get(key);
+    if (!previous) persisted.set(key, solve);
+    else if (persisted.has(key)) {
+      persisted.set(key, patchFields(previous, solve, persisted.get(key)));
+    }
+    before.delete(key);
+  }
+  for (const key of before.keys()) persisted.delete(key);
+  next.solves = [...persisted.values()].sort((a, b) => (a.at || 0) - (b.at || 0));
+  next.lastUsedAt = Math.max(local.lastUsedAt || 0, disk.lastUsedAt || 0);
+  return next;
 }
 
 function flushPendingIdbWrite() {
@@ -371,7 +415,7 @@ function flushPendingIdbWrite() {
   pendingIdbSnapshot = null;
   pendingIdbResolvers = [];
 
-  const puts = [];
+  const dirty = new Map();
   const deletes = [];
   const nextOrder = [];
   const nextMeta = new Map();
@@ -383,7 +427,7 @@ function flushPendingIdbWrite() {
     nextOrder.push(entry.id);
     nextMeta.set(entry.id, entry.sig);
     if (lastPersistedSessionMeta.get(entry.id) !== entry.sig) {
-      puts.push([sessionRecordKey(entry.id), entry.data || cloneForIdb(entry.raw)]);
+      dirty.set(entry.id, entry.data || cloneForIdb(entry.raw));
     }
   }
 
@@ -402,26 +446,65 @@ function flushPendingIdbWrite() {
     lastPersistedOrder.length !== nextOrder.length ||
     nextOrder.some((id, i) => id !== lastPersistedOrder[i]);
 
-  if (puts.length === 0 && deletes.length === 0 && !orderChanged) {
-    for (const resolve of resolvers) resolve(true);
+  if (dirty.size === 0 && deletes.length === 0 && !orderChanged) {
+    for (const { resolve } of resolvers) resolve(true);
     return;
   }
 
-  puts.push([SESSIONS_INDEX_KEY, { version: 2, order: nextOrder, updatedAt: Date.now() }]);
-
-  activeIdbWrite = idbBatchWrite(puts, deletes)
+  let stale = false;
+  let revision;
+  activeIdbWrite = updateIndexedRecords(SESSIONS_INDEX_KEY, index => {
+    const latest = index?.revision ?? index?.updatedAt ?? 0;
+    revision = latest + 1;
+    stale = latest !== indexRevision;
+    return stale ? [...dirty.keys()].map(sessionRecordKey) : [];
+  }, (index, records) => {
+    const puts = [];
+    const diskIds = new Set(index?.order || []);
+    const order = stale
+      ? nextOrder.filter(id => !localBaseline.has(id) || diskIds.has(id))
+      : nextOrder;
+    if (stale) {
+      for (const id of diskIds) {
+        if (!curIds.has(id) && !localBaseline.has(id)) order.push(id);
+      }
+    }
+    for (const [id, local] of dirty) {
+      const key = sessionRecordKey(id);
+      const base = localBaseline.get(id);
+      if (stale && base && !diskIds.has(id)) {
+        // Another tab deleted this session. Preserve only newly recorded times.
+        const seen = new Set((base.solves || []).map(getSolveDedupeKey));
+        const added = local.solves.filter(s => !seen.has(getSolveDedupeKey(s)));
+        if (!added.length) continue;
+        const recovered = createDefaultSession(local.puzzle, local.name + " (recovered)");
+        order.push(recovered.id);
+        puts.push([sessionRecordKey(recovered.id), { ...local, id: recovered.id, name: recovered.name, solves: added }]);
+        continue;
+      }
+      puts.push([key, stale ? reconcileSession(base, local, records.get(key)) : local]);
+    }
+    puts.push([SESSIONS_INDEX_KEY, { version: 2, order, revision, updatedAt: Date.now() }]);
+    return { puts, deletes };
+  })
     .then(
       ok => Boolean(ok),
       () => false
     )
     .then(ok => {
       if (ok) {
+        // Until a fresh reload, our local snapshot still lacks the other
+        // tab's changes. Later queued writes must also reconcile against disk.
+        indexRevision = stale ? null : revision;
+        for (const id of localBaseline.keys()) if (!curIds.has(id)) localBaseline.delete(id);
+        for (const [id, snapshot] of dirty) localBaseline.set(id, snapshot);
         lastPersistedSessionMeta = nextMeta;
         lastPersistedOrder = nextOrder;
         hasMigratedLegacyKey = true;
       }
-      for (const resolve of resolvers) {
+      for (const { resolve, onConflict } of resolvers) {
         resolve(ok);
+        if (ok && stale) onConflict?.();
       }
       activeIdbWrite = null;
       if (pendingIdbSnapshot) {
@@ -431,7 +514,8 @@ function flushPendingIdbWrite() {
     });
 }
 
-export function saveSessionsToIdb(sessions) {
+export function saveSessionsToIdb(sessions, onConflict) {
+  writeEpoch++;
   if (!isIndexedDbAvailable()) {
     return Promise.resolve(saveSessions(sessions));
   }
@@ -449,13 +533,17 @@ export function saveSessionsToIdb(sessions) {
       };
     });
   return new Promise(resolve => {
-    pendingIdbResolvers.push(resolve);
+    pendingIdbResolvers.push({ resolve, onConflict });
     flushPendingIdbWrite();
   });
 }
 
 async function readIdbSessionsV2OrLegacy() {
+  // Do not let a late broadcast install a snapshot from before a local edit.
+  while (activeIdbWrite) await activeIdbWrite;
+  const epoch = writeEpoch;
   const idxRes = await idbGetResult(SESSIONS_INDEX_KEY);
+  if (epoch !== writeEpoch) return readIdbSessionsV2OrLegacy();
   if (!idxRes.ok) {
     return { ok: false, sessions: null, isV2: false };
   }
@@ -473,7 +561,8 @@ async function readIdbSessionsV2OrLegacy() {
         rawList.push(normalizeSession(rec));
       }
     }
-    recordCommittedSessionMeta(rawList, { migratedLegacy: true });
+    if (epoch !== writeEpoch) return readIdbSessionsV2OrLegacy();
+    recordCommittedSessionMeta(rawList, idxVal.revision ?? idxVal.updatedAt ?? 0);
     return {
       ok: true,
       sessions: rawList.length > 0 ? rawList : null,
@@ -857,23 +946,23 @@ export function resolveSessionForTarget(
   activeSessionId = "",
   puzzleId = "222",
   targetId = "full",
-  { puzzleShortName = "", targetLabel = "" } = {}
+  { puzzleShortName = "", targetLabel = "", timingMode = null } = {}
 ) {
   const puzzle = puzzleId || "222";
   const target = targetId || "full";
   const list = Array.isArray(sessions) ? sessions : [];
   const current = list.find(s => s && s.id === activeSessionId) || null;
 
-  if (current && (current.puzzle || "222") === puzzle && (current.target || "full") === target) {
-    return { action: "unchanged", session: current };
-  }
+  const compatible = s => s && (s.puzzle || "222") === puzzle && (s.target || "full") === target
+    && (!timingMode || getEffectiveSessionTimingMode(s) === timingMode);
+  if (compatible(current)) return { action: "unchanged", session: current };
 
-  const matching = list.filter(s => s && (s.puzzle || "222") === puzzle && (s.target || "full") === target);
+  const matching = list.filter(compatible);
   if (matching.length > 0) {
     return { action: "switched", session: rankBestMatchingSession(matching) };
   }
 
-  if (current && (current.puzzle || "222") === puzzle && (!current.solves || current.solves.length === 0)) {
+  if (!timingMode && current && (current.puzzle || "222") === puzzle && (!current.solves || current.solves.length === 0)) {
     current.puzzle = puzzle;
     current.target = target;
     current.updatedAt = Date.now();
@@ -886,6 +975,7 @@ export function resolveSessionForTarget(
     puzzle,
     name: makeUniqueSessionName(list, baseName),
     target,
+    ...(timingMode ? { timingMode } : {}),
     size: current?.size || "medium",
     showCube: current?.showCube ?? true,
     inspection: current?.inspection ?? true,

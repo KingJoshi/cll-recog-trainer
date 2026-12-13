@@ -911,6 +911,7 @@ function handleCustomShortcutKeyDown(e) {
 
 createKeyboardRouter({
   modalManager,
+  isTimerIdle: () => timerCtrl.getSolveState() === "idle",
   getMode: () => appStore.state.mode,
   isTimerActive: () => isTimerViewMode(appStore.state),
   isSimulateActive: () => isSimulateViewMode(appStore.state),

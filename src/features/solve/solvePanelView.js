@@ -14,6 +14,7 @@ import { showToast } from '../../ui/toastService.js';
 import { resolveTimerDrillPreset } from '../../ui/navController.js';
 import { describeTrainingBottomOrientation, stripSolveCubeRotations } from '../../services/scrambleService.js';
 import { renderLastSolveCfopInline, renderSolvePhaseInline } from './cfopBreakdownRenderer.js';
+import { getEffectiveSessionTimingMode } from '../../state/sessionStore.js';
 import { isInstantTimedDrillMode } from './timerController.js';
 
 export function renderSolveStatsBar(container, solvesList, { sessionName = "", compact = false, stepBreakdownHtml = "", onSelectSolve = null } = {}) {
@@ -344,7 +345,9 @@ export function createSolvePanelView({
     }
 
     const timerConnected = ganTimer.isConnected() || stackmatTimer.isConnected();
-    const instantSmartDrill = smartCube.getStatus().connected && !timerConnected && isInstantTimedDrillMode(s) && !s.solveInspection;
+    const connected = smartCube.getStatus().connected;
+    const cubeSession = getEffectiveSessionTimingMode(appStore.getActiveSession?.(), connected) === "cube";
+    const instantSmartDrill = connected && cubeSession && !timerConnected && isInstantTimedDrillMode(s) && !s.solveInspection;
 
     const metricOpts = {
       turnMetric: sanitizeTurnMetric(s.turnMetric),
@@ -449,6 +452,13 @@ export function createSolvePanelView({
             : s.solveInspection
               ? "Tap to inspect &bull; Hold to arm &bull; Release to start"
               : "Tap and hold to arm &bull; Release to start";
+      }
+      if (cubeSession && !instantSmartDrill) {
+        for (const hint of [keyHint, touchHint]) {
+          if (hint) hint.textContent = connected
+            ? "Turn the smart cube to start"
+            : "Connect your cube or use a separate manual timer session";
+        }
       }
     }
 

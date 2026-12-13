@@ -111,13 +111,14 @@ export function createSessionLogEventBinder({
       danger: true
     });
     if (!ok) return;
-    const [removed] = activeCtx.allSessSolves.splice(idx, 1);
-    const fp = getSolveFingerprint(removed);
+    const solves = appStore.getActiveSession()?.solves || [];
+    const fp = getSolveFingerprint(solve);
+    const current = solves.findIndex(item => getSolveFingerprint(item) === fp);
+    if (current < 0) return;
+    solves.splice(current, 1);
     if (fp) recordTombstone("solves", fp);
-    if (activeCtx.s.lastSolve === solve || (activeCtx.s.lastSolve && activeCtx.s.lastSolve.at === solve.at)) {
-      activeCtx.s.lastSolve = activeCtx.allSessSolves.length ? activeCtx.allSessSolves[activeCtx.allSessSolves.length - 1] : null;
-    }
-    appStore.setSolves(activeCtx.allSessSolves);
+    activeCtx.s.lastSolve = solves.at(-1) || null;
+    appStore.setSolves(solves);
     getSessionModal()?.populateSessionSelect?.();
     getSolvePanel()?.renderSolvePanel?.();
     onRender?.(container);
