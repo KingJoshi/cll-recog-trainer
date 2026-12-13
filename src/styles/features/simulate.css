@@ -3,6 +3,14 @@
    Simulate Mode
    -------------------------------------------------------------------------- */
 
+.mode-simulate .cube-card {
+    align-items: center;
+}
+
+.mode-simulate .cube-card-controls {
+    justify-content: center;
+}
+
 .simulate-panel {
     display: grid;
     gap: var(--gap);

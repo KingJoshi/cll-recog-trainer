@@ -85,6 +85,28 @@ test("the header remembers the event and the side panel stays clear of the cube"
 test.describe("phone training", () => {
   test.use({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });
 
+  test("Simulate centers the cube and reset control on phones and tablets", async ({ page }) => {
+    await boot(page);
+    await page.selectOption("#puzzleSelect", "222");
+    await page.tap('.mode-btn[data-mode="practice"]');
+    await page.tap('[data-train-submode="simulate"]');
+    const card = page.locator(".mode-simulate .cube-card");
+    const cube = card.locator("#display-container scramble-display");
+    const reset = card.locator("#resetOrientationBtn");
+    const centerX = async locator => {
+      const box = await locator.boundingBox();
+      return box.x + box.width / 2;
+    };
+    await expect(cube).toBeVisible();
+    await expect(reset).toBeVisible();
+    for (const [width, height] of [[360, 740], [450, 878], [768, 1024]]) {
+      await page.setViewportSize({ width, height });
+      for (const element of [cube, reset]) {
+        await expect.poll(async () => Math.abs(await centerX(element) - await centerX(card))).toBeLessThan(1);
+      }
+    }
+  });
+
   test("the last OLL answer stays in view through verification", async ({ page }) => {
     await boot(page);
     await page.tap('.mode-btn[data-mode="practice"]');

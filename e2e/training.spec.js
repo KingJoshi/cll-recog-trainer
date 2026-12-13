@@ -62,7 +62,15 @@ for (const [width, height] of [[360, 740], [390, 844]]) {
       await page.tap('[data-train-submode="timed-drill"]');
       await visibleWithoutScrolling("#solveTimerPad");
       await page.tap('[data-train-submode="simulate"]');
-      await visibleWithoutScrolling("#simPlayText");
+      // The timeline scrolls after the simulator opens. Check the page once
+      // the first solution move has actually come into view within its list.
+      await expect(page.locator("#simStepCounter")).toContainText("Case ready");
+      await expect.poll(() => page.locator("#simMoveList").evaluate(list => {
+        const move = list.querySelector(".is-solution")?.getBoundingClientRect();
+        const bounds = list.getBoundingClientRect();
+        return !!move && move.top >= bounds.top && move.bottom <= bounds.bottom;
+      })).toBe(true);
+      await visibleWithoutScrolling("#simBtnPlay");
     });
 
     test("answers and Verify fit without scrolling and taps leave no hover tooltip", async ({ page }, info) => {
