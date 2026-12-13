@@ -1,3 +1,4 @@
+import { ICON_PLAY, ICON_RESET_ANGLE } from '../../ui/transportIcons.js';
 // Pure formatting, cell rendering, and cache-key helpers for SessionLogView
 
 import { computeMedianDelta, countMovesForMetric } from '../../services/solveStats.js';
@@ -252,4 +253,17 @@ export function renderTwoStatRowHtml(scopeTitle, subMeta, statsObj, pauseCnt, pa
       <td>${formatPauseSummary(pauseCnt, pauseMsVal)}</td>
     </tr>
   `;
+}
+
+export function renderLogActions(sv, num, origIdx) {
+  const hasReplay = Array.isArray(sv.moves) && sv.moves.length > 0;
+  return `<div class="layer-log-actions">
+    ${hasReplay ? `<button type="button" class="btn-replay-solve" data-index="${origIdx}" data-num="${num}" aria-label="Replay solve ${num}" data-tooltip="Replay solve #${num}">${ICON_PLAY}</button>` : ""}
+    <button type="button" class="btn-reattempt-solve" data-index="${origIdx}" data-num="${num}" aria-label="Reattempt solve ${num}" data-tooltip="Reattempt scramble">${ICON_RESET_ANGLE}</button>
+    <button type="button" class="btn-del-solve" data-index="${origIdx}" data-num="${num}" aria-label="Delete solve ${num}" data-tooltip="Delete solve #${num}">&times;</button>
+  </div>`;
+}
+
+export function selectLogRow(solve, metricOpts) {
+  return { cubeMsVal: getSolveCubeMs(solve), tpsStr: computeDisplayTps(solve, metricOpts) };
 }

@@ -18,21 +18,26 @@ Built with vanilla ES modules, Vite, [`cubing`](https://github.com/cubing/cubing
 
 ## Modes & Key Capabilities
 
-- **Study**: Browse full case grids or side-by-side **Grid + 3D** flashcards, preview starting AUF angles, star preferred algorithms (`★`, scoped independently per puzzle such as 3x3 vs 3x3 OH), attach custom trigger/mnemonic labels, view 2-sided PLL/OLL recognition cues, and read puzzle-specific Reference Guides.
-- **Practice**: Run **Casual Practice** or **Timed Sprints** with dynamic track keypads, **2-Sided Recognition** view lock on 3x3 OLL/PLL, and 15-second **WCA Inspection Planning Drills** backed by optimal 2x2 Layer/Face and 3x3 Cross solvers.
+- **Learn** lets you start a temporary Alg Drill from a single case or a filtered list. Only **Save as Active Cases** replaces your selection. Browse full case grids or side-by-side **Grid + 3D** flashcards, preview starting AUF angles, star preferred algorithms (`★`, scoped independently per puzzle such as 3x3 vs 3x3 OH), attach custom trigger/mnemonic labels, view 2-sided PLL/OLL recognition cues, and read puzzle-specific Reference Guides.
+- **Train** includes Recognition, Alg Drill, Timed Drills and Simulate. Run **Casual Practice** or **Timed Sprints** with dynamic track keypads, **2-Sided Recognition** view lock on 3x3 OLL/PLL, and 15-second **WCA Inspection Planning Drills** backed by optimal 2x2 Layer/Face and 3x3 Cross solvers.
 - **Solve**: Multi-session WCA timer (Spacebar / touch hold-to-arm, optional 15s inspection, compact rolling Best / Median / Trim 10% / Mean / Ao5 / Ao12 / Ao100 strip), 2x2 Layer & 3x3 Cross solver widgets, **Timer & Pickup/Putdown Drills**, and automatic CFOP step splits.
-- **Simulate**: Interactive 3D algorithm & scramble timeline with playback speed control, preset scrambles, solver sequence loading, Free Face Turns, and live `window.cllSimulator` scripting hooks.
+- **Train → Simulate** provides an interactive 3D algorithm & scramble timeline with playback speed control, preset scrambles, solver sequence loading, Free Face Turns, and live `window.cllSimulator` scripting hooks.
 - **Bluetooth Smart Cube & GAN Timer**: Real-time turn tracking, Scramble Assistant with off-track undo recovery, Virtual Keyboard Cube fallback, automatic CFOP phase analysis, GAN Timer Pickup/Cube/Putdown splits, 3D Solve Replay Viewer, Diagnostics logging, and CSV export in **Stats & History**.
-- **Settings & Offline Support**: Dark/Light theme, Always White Bottom (`z2`) & AUF options, floating reflection facelets toggle, 2D diagram color customization (`Bright`, `High Contrast Neon`, `Competition Matte`, or custom HEX), and full offline PWA caching.
+- **Quick Setup** is available in an empty trainer and in Settings. Tooltips support mouse hover and keyboard focus. Check **Settings → Sync** for offline readiness before disconnecting.
+- **Settings & Offline Support** includes dark/light theme, Always White Bottom (`z2`) & AUF options, floating reflection facelets toggle, 2D diagram color customization (`Bright`, `High Contrast Neon`, `Competition Matte`, or custom HEX), and full offline PWA caching.
 - **Google Drive Cloud Sync & Merge**: Optional Google Account login saving all settings, sessions, solve logs, recognition stats, tags, custom labels, starred preferred algorithms, and smart cube MAC entries privately into your Google Drive `appDataFolder`, with automatic cross-device reload and conflict-free merging.
 
 ## Google Drive Cloud Sync Setup
 
 Cloud sync uses Google Identity Services (OAuth 2.0) and the Google Drive `appDataFolder` scope (`https://www.googleapis.com/auth/drive.appdata`), keeping `speedcube-trainer-sync.json` private to the app without touching your visible Drive folders.
 
+Cubing.cc includes a Google client ID. Open **☁️ Cloud Sync** and sign in to back up and merge your data across devices.
+
+To use your own Google Cloud project, for example on a self-hosted domain, follow these steps.
+
 1. In [Google Cloud Console](https://console.cloud.google.com/), enable the **Google Drive API** and create an **OAuth 2.0 Client ID** (*Web application*) with your app URL (e.g. `http://localhost:5173`) in **Authorized JavaScript origins**.
 2. Either set `VITE_GOOGLE_CLIENT_ID=<your-client-id>` in `.env` (see `.env.example`) before building, or paste your Client ID directly inside the **☁️ Cloud Sync** dialog in the app header.
-3. Sign in on any device to back up, reload, and automatically merge local and remote changes.
+3. Sign in with Google. A client ID saved in the browser takes priority until you select **Clear** to restore the build setting or the Cubing.cc default.
 
 ## Getting Started
 
@@ -42,6 +47,8 @@ npm run dev    # Start Vite dev server (http://localhost:5173)
 npm test       # Run Node test suite (node --test test/**/*.test.js)
 npm run build  # Build production bundle & Workbox service worker into dist/
 npm run preview
+npx playwright install chromium webkit  # One-time browser setup
+npm run verify # Unit tests, production build, Chromium and WebKit checks
 ```
 
 ## Project Structure
@@ -54,7 +61,7 @@ npm run preview
 │   └── generators/             # Algorithm & data generation helpers
 ├── src/
 │   ├── main.js                 # Composition root wiring stores, UI & features
-│   ├── studyView.js            # Study Grid, Grid+3D Flashcard, Guides
+│   ├── studyView.js            # Learn grid, Grid+3D flashcards and guides
 │   ├── practiceView.js         # Casual/Timed recognition & inspection drills
 │   ├── replayView.js           # Interactive 3D solve replay modal
 │   ├── crossSolver.js          # 3x3 multi-color Cross / Cross+1 / EO solver

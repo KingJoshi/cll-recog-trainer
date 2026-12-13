@@ -124,7 +124,7 @@ test('minOf, maxOf, and computeStats handle 150,000 solves without RangeError', 
   assert.strictEqual(stats.validCount, n);
 });
 
-test('statsPanelController defers rendering while statsPanel is hidden or collapsed and flushes on reveal', () => {
+test('statsPanelController defers rendering while statsPanel is hidden or collapsed and flushes on reveal', async () => {
   let tableWrites = 0;
   const statsPanel = makeFakeElement('section');
   statsPanel.hidden = true;
@@ -183,7 +183,7 @@ test('statsPanelController defers rendering while statsPanel is hidden or collap
 
     // Unhiding + flushIfDirty renders exactly once
     statsPanel.hidden = false;
-    assert.strictEqual(ctrl.flushIfDirty(), true);
+    assert.strictEqual(await ctrl.flushIfDirty(), true);
     assert.strictEqual(tableWrites, 1);
     assert.strictEqual(ctrl.flushIfDirty(), false);
 

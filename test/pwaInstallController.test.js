@@ -145,7 +145,7 @@ test('createPwaInstallController captures beforeinstallprompt, handles dismissal
   assert.strictEqual(ctrl.getState(), 'browser-cache');
   assert.strictEqual(els.get('pwaInstallBanner').hidden, true);
   assert.strictEqual(els.get('settingsPwaInstallBtn').hidden, true);
-  assert.match(els.get('settingsPwaStatus').textContent, /Offline caching is active/);
+  assert.match(els.get('settingsPwaStatus').textContent, /Install .* Home Screen/);
 
   // Browser fires beforeinstallprompt
   let prevented = false;

@@ -6,7 +6,7 @@ import { escapeHtml, capitalize } from '../../services/htmlUtils.js';
 import { copyTextWithButtonFeedback } from '../../services/clipboard.js';
 import { ICON_POPUP_SIM } from '../../ui/transportIcons.js';
 import { showToast } from '../../ui/toastService.js';
-import { normalizeFMoveMode } from '../../layerSolver.js';
+import { normalizeFMoveMode } from '../../services/fMoveMode.js';
 import { formatLayerSolutionBadge, renderLayerFMoveBadge, renderLayerSolutionMovesHtml, formatLayerSolutionCopyText } from './layerSolutionFormat.js';
 
 export const ALL_SOLVER_FACES = ["white", "yellow", "green", "blue", "red", "orange"];

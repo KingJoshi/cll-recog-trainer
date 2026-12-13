@@ -474,11 +474,20 @@ export function createSolveDetailModal({
     }
   }
 
+  function refreshActiveSolve() {
+    if (!activeSolve) return false;
+    const key = getSolveFingerprint(activeSolve);
+    const latest = appStore.getActiveSession()?.solves?.find(s => getSolveFingerprint(s) === key);
+    if (!latest) return false;
+    activeSolve = latest;
+    return true;
+  }
+
   function saveActiveNote() {
     if (!activeSolve || !noteInput) return;
     const nextComment = String(noteInput.value || "").trim();
     const prevComment = String(activeSolve.comment || "").trim();
-    if (nextComment === prevComment) return;
+    if (nextComment === prevComment || !refreshActiveSolve()) return;
     if (nextComment) {
       activeSolve.comment = nextComment;
     } else {
@@ -509,7 +518,7 @@ export function createSolveDetailModal({
   }
 
   function setActivePenalty(targetPenalty, { toggle = false } = {}) {
-    if (!activeSolve) return;
+    if (!refreshActiveSolve()) return;
     applySolvePenalty(activeSolve, targetPenalty, { toggle });
     const st = appStore?.state;
     const last = st?.lastSolve;
@@ -787,7 +796,7 @@ export function createSolveDetailModal({
   betterFMoveAllBtn?.addEventListener("click", () => handleBetterFMoveSwitch("allow"));
 
   toggleHideBadBtn?.addEventListener("click", () => {
-    if (!activeSolve) return;
+    if (!refreshActiveSolve()) return;
     const nextHidden = !Boolean(activeSolve.hideBadFirstLayer);
     if (nextHidden) {
       activeSolve.hideBadFirstLayer = true;

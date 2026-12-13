@@ -105,7 +105,7 @@
     box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--primary) 28%, transparent);
 }
 
-.solve-timer-pad.is-cooldown {
+.solve-timer-pad.is-cooldown .solve-hint {
     opacity: 0.6;
 }
 
@@ -2052,4 +2052,42 @@ body.is-focus-mode .stage.mode-solve .solve-surface:has(#solveInlineRecentStats:
     }
 }
 
+}
+
+.feature-load-error {
+    position: fixed;
+    inset: auto 1rem 1rem;
+    z-index: 10000;
+    background: var(--surface);
+    color: var(--text);
+    padding: 1rem;
+    border: 1px solid currentColor;
+}
+
+@layer features {
+    .session-actions { position: relative; }
+    .session-actions > summary { list-style: none; cursor: pointer; }
+    .session-actions-list {
+        position: absolute;
+        z-index: 20;
+        top: 100%;
+        right: 0;
+        width: max-content;
+        padding: 6px;
+        display: grid;
+        gap: 4px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow);
+    }
+    .session-actions-list .btn { min-height: 44px; }
+    @media (max-width: 639.98px) {
+        #solveSessionSelect, #sessionActions summary, .solve-scramble-btns .btn, #firstSessionSetup {
+            min-height: 44px;
+            justify-content: center;
+        }
+        .solve-session-control { flex-wrap: wrap; }
+        #solveSessionSelect { min-width: 120px; font-size: .84rem; }
+    }
 }

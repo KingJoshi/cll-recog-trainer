@@ -203,66 +203,61 @@ export async function idbGetMany(keys = []) {
   }
 }
 
-export async function idbBatchWrite(puts = [], deletes = []) {
-  const putList = Array.isArray(puts) ? puts : [];
-  const deleteList = Array.isArray(deletes) ? deletes : [];
-  if (putList.length === 0 && deleteList.length === 0) return true;
-  if (!isIndexedDbAvailable()) return false;
-  try {
-    const db = await openDb();
-    return await new Promise((resolve) => {
-      let settled = false;
-      let txCompleted = false;
-      let remaining = 0;
-      const done = (ok) => {
-        if (!settled) {
-          settled = true;
-          resolve(ok);
+// Read the index, optionally read stale records, and apply changes in one
+// transaction. Keep the planner synchronous so IndexedDB never auto-commits
+// between a read and the corresponding write.
+export async function updateIndexedRecords(indexKey, selectKeys, plan) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE_NAME, "readwrite");
+    const store = tx.objectStore(IDB_STORE_NAME);
+    let pending = 1;
+    let complete = false;
+    const finish = () => {
+      if (complete && pending === 0) resolve(true);
+    };
+    const fail = () => reject(tx.error || new Error("IndexedDB update failed"));
+    tx.oncomplete = () => { complete = true; finish(); };
+    tx.onerror = tx.onabort = fail;
+
+    function request(req, onSuccess) {
+      req.onerror = fail;
+      req.onsuccess = () => {
+        try {
+          onSuccess?.(req.result);
+          pending--;
+          finish();
+        } catch (error) {
+          tx.abort?.();
+          reject(error);
         }
       };
-      const maybeFinish = () => {
-        if (txCompleted && remaining <= 0) done(true);
-      };
-      try {
-        const tx = db.transaction(IDB_STORE_NAME, "readwrite");
-        const store = tx.objectStore(IDB_STORE_NAME);
-        const supportsDelete = typeof store.delete === "function";
-        remaining = putList.length + (supportsDelete ? deleteList.length : 0);
-        if (remaining === 0) {
-          done(true);
-          return;
+    }
+
+    request(store.get(indexKey), index => {
+      const keys = selectKeys(index);
+      const records = new Map();
+      function write() {
+        const { puts, deletes } = plan(index, records);
+        for (const [key, value] of puts) {
+          pending++;
+          request(store.put(value, key));
         }
-        tx.oncomplete = () => {
-          txCompleted = true;
-          maybeFinish();
-        };
-        tx.onerror = () => done(false);
-        tx.onabort = () => done(false);
-        for (const [k, val] of putList) {
-          const req = store.put(val, k);
-          req.onsuccess = () => {
-            remaining -= 1;
-            maybeFinish();
-          };
-          req.onerror = () => done(false);
+        for (const key of deletes) {
+          pending++;
+          request(store.delete(key));
         }
-        if (supportsDelete) {
-          for (const k of deleteList) {
-            const req = store.delete(k);
-            req.onsuccess = () => {
-              remaining -= 1;
-              maybeFinish();
-            };
-            req.onerror = () => done(false);
-          }
-        }
-      } catch {
-        done(false);
+      }
+      if (!keys.length) write();
+      for (const key of keys) {
+        pending++;
+        request(store.get(key), value => {
+          records.set(key, value);
+          if (records.size === keys.length) write();
+        });
       }
     });
-  } catch {
-    return false;
-  }
+  });
 }
 
 export async function requestPersistentStorage() {

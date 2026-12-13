@@ -107,9 +107,7 @@ test("feature stylesheets are split out of index.css and dynamically loaded by m
   for (const sheet of splitSheets) {
     assert.equal(indexCss.includes(sheet), false, `${sheet} must not be imported eagerly in index.css`);
     assert.ok(mainSrc.includes(`./styles/features/${sheet}`), `${sheet} must be dynamically imported in main.js`);
-    const baseName = sheet.replace(/\.css$/, "");
-    assert.ok(viteCfg.includes(`**/${baseName}-*.css`), `vite.config.js should exclude lazy ${sheet} from precache`);
+    assert.ok(!viteCfg.includes(sheet.replace(".css", "-*.css")), "Lazy styles must be precached");
   }
-
-  assert.match(viteCfg, /urlPattern:\s*\/\\\/assets\\\/\.\*\\\.\(\?:js\|css\)\$\//);
+  assert.match(viteCfg, /globPatterns: .*js,css,html/);
 });

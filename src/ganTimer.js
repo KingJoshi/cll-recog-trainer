@@ -114,10 +114,6 @@ export function preloadGanTimer() {
   return Promise.resolve(null);
 }
 
-if (typeof window !== "undefined") {
-  preloadGanTimer().catch(() => {});
-}
-
 export class GanTimerManager extends EventTarget {
   constructor({ connectGanTimerFn = null } = {}) {
     super();

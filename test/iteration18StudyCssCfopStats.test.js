@@ -26,7 +26,7 @@ test("study.css is code-split out of index.css and dynamically loaded by main.js
   assert.equal(indexCss.includes("features/study.css"), false);
   const hits = [...mainSrc.matchAll(/import\(['"]\.\/styles\/features\/study\.css['"]\)/g)];
   assert.ok(hits.length >= 4, "study.css should be dynamically imported across study/practice/quickSim/settings");
-  assert.ok(viteCfg.includes("**/study-*.css"));
+  assert.ok(!viteCfg.includes("**/study-*.css"));
 });
 
 test("cfopAnalyzer re-exports exact stats & 2-look mapping functions from cfopStats", () => {

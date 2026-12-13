@@ -92,6 +92,7 @@ export class StudyView {
     this.container = options.container;
     this.onSelectCase = options.onSelectCase; // (caseObj) => void
     this.onSimulateCase = options.onSimulateCase; // (caseObj, algObj) => void
+    this.onStartAlgDrill = options.onStartAlgDrill;
     this.onPracticeCase = options.onPracticeCase; // (caseObj) => void
     this.onEditLabel = options.onEditLabel; // (caseObj, algObj) => void
     this.onQuickSimSolutions = options.onQuickSimSolutions || null; // (payload) => void
@@ -565,6 +566,7 @@ export class StudyView {
     const selectedInTrack = this.getTrackSelectedCases(track);
     const activeMatchingCount = [...this.activeGroupFilters].filter(g => availableGroups.includes(g)).length;
     const isAll = activeMatchingCount === 0;
+    const count = this.getFilteredCases(track).length;
     return `
       <div class="study-group-filter-bar ui-chip-group" role="group" aria-label="Filter cases by group (multi-select)">
         <span class="study-filter-label">Group:</span>
@@ -578,6 +580,8 @@ export class StudyView {
           const active = this.activeGroupFilters.has(g);
           return `<button type="button" class="study-group-pill ui-filter-chip ${active ? 'active' : ''}" data-group="${g}" aria-pressed="${active}"><span class="ui-chip-check" aria-hidden="true"></span><span>${g} (${count})</span></button>`;
         }).join('')}
+        ${this.onStartAlgDrill && count && !track.studyOnly ? `
+          <button type="button" id="studyDrillFiltered" class="btn btn-small">Practise these ${count}</button>` : ""}
       </div>
     `;
   }
@@ -873,7 +877,7 @@ export class StudyView {
 
               ${isPracticeableCase ? `<div class="study-detail-footer">
                 <button type="button" id="studyPracticeThisBtn" class="btn btn-primary btn-small" data-case-id="${c.id}">
-                  Practice this case &rarr;
+                  Drill this case &rarr;
                 </button>
               </div>` : ''}
             </div>
@@ -1270,12 +1274,20 @@ export class StudyView {
       });
     }
 
+    const startDrill = caseIds => this.onStartAlgDrill?.({
+      puzzleId: this.currentPuzzle, trackId: this.currentTrackId, caseIds, temporary: true
+    });
+    this.container.querySelector("#studyDrillFiltered")?.addEventListener("click", () => {
+      startDrill(this.getFilteredCases(track).map(c => c.id));
+    });
+
     // Practice this case button
     const practiceBtn = this.container.querySelector('#studyPracticeThisBtn');
     if (practiceBtn) {
       practiceBtn.addEventListener('click', () => {
         const c = this.getCaseById(track, practiceBtn.dataset.caseId);
-        if (c && this.onPracticeCase) {
+        if (c && this.onStartAlgDrill) startDrill([c.id]);
+        else if (c && this.onPracticeCase) {
           this.onPracticeCase(c);
         }
       });

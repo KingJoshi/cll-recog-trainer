@@ -5,19 +5,20 @@ import { stackmatTimer } from '../../stackmatTimer.js';
 import { smartCube } from '../../smartCube.js';
 import { ensureSolveCfop } from '../../cfopAnalyzer.js';
 import { ensureSolveTwoByTwo } from '../../twoByTwoAnalyzer.js';
-import { MAX_SOLVES, isTimerViewMode, isExperimentalEnabled, sanitizePostSolveCooldownSec } from '../../state/appStore.js';
-import { getEffectiveSessionTimingMode, normalizeSessionTimingMode } from '../../state/sessionStore.js';
+import { isTimerViewMode, isExperimentalEnabled, sanitizePostSolveCooldownSec } from '../../state/appStore.js';
+import { getEffectiveSessionTimingMode } from '../../state/sessionStore.js';
 import { playInspectionCallout, cancelInspectionCallout, startMetronome, stopMetronome, playPauseAlert } from '../../services/audioService.js';
 import { formatSolveTime, formatSolveDisplay } from '../../services/htmlUtils.js';
 import { applySolvePenalty, countMovesForMetric, sanitizeTurnMetric, sanitizeDoubleTurnDelayMs } from '../../services/solveStats.js';
 import { getSolveFingerprint } from '../../services/syncMerge.js';
 import { recordTombstone } from '../../services/syncStorage.js';
+import { createTimerInputs } from "./timerInputs.js";
+export { TOUCH_HOLD_MS, TOUCH_CANCEL_SLIDE_PX } from "./timerInputs.js";
+import { captureSolve, buildSolveRecord } from './solveRecord.js';
+import { modalManager } from '../../ui/modalManager.js';
 import { showToast } from '../../ui/toastService.js';
 
 const PARTIAL_CUBE_TARGETS = new Set(["layer", "face", "cross", "f2l", "oll"]);
-export const TOUCH_HOLD_MS = 200;
-const TOUCH_MOVE_CANCEL_PX = 10;
-export const TOUCH_CANCEL_SLIDE_PX = 50;
 const SINGLE_QUARTER_MOVE_RE = /^[UDLRFBMESudlrfb]'?$/;
 const DOUBLE_MOVE_RE = /^[UDLRFBMESudlrfb]2'?$/;
 const ROTATION_MOVE_RE = /^[xyz](?:2'|2|')?$/i;
@@ -59,19 +60,15 @@ export function createTimerController({
   const solveDeleteLastBtn = typeof document !== "undefined" ? document.getElementById("solveDeleteLastBtn") : null;
 
   let solveState = "idle"; // "idle" | "inspecting" | "armed" | "running"
+  let solveContext;
   let solveStart = 0;
   let solveRaf = 0;
   let solveInspectionStart = 0;
   let solveInspectionInterval = 0;
-  let solveArmTimeout = 0;
   let solvePenalty = null; // null | "+2" | "DNF"
   let solveWarning8Played = false;
   let solveWarning12Played = false;
   let overlayHideOnPointerUp = false;
-  let swallowNextClick = false;
-  let swallowClickTimeout = 0;
-  let pendingTouchHold = null; // { pointerId, startX, startY, timerId, forInspection }
-  let activeOverlayPointer = null; // { pointerId, startX, startY }
   let lastInputType = "keyboard"; // "keyboard" | "mouse" | "touch"
   let armedByInput = null; // null | "keyboard" | "mouse" | "touch"
   let lastSolveFinishedAt = 0;
@@ -113,20 +110,6 @@ export function createTimerController({
     lastSolveFinishedAt = 0;
     clearTimeout(cooldownUiTimeout);
     solveTimerPad?.classList.remove("is-cooldown");
-  }
-
-  function armSwallowNextClick() {
-    swallowNextClick = true;
-    clearTimeout(swallowClickTimeout);
-    swallowClickTimeout = setTimeout(() => { swallowNextClick = false; }, 350);
-  }
-
-  function clearPendingTouchHold() {
-    if (pendingTouchHold) {
-      if (pendingTouchHold.timerId) clearTimeout(pendingTouchHold.timerId);
-      pendingTouchHold = null;
-    }
-    solveTimerPad?.classList.remove("is-touch-holding");
   }
 
   // External hardware timer (GAN Smart Timer / Stackmat G5), Spacebar/Touch & Smart Cube split timestamps
@@ -251,6 +234,7 @@ export function createTimerController({
     const s = appStore.state;
     if (!isTimerViewMode(s) || solveState !== "idle" || (!bypassCooldown && isInPostSolveCooldown())) return;
     if (bypassCooldown) clearPostSolveCooldown();
+    ensureManualSession();
     solveState = "inspecting";
     solvePenalty = null;
     solveWarning8Played = false;
@@ -313,7 +297,7 @@ export function createTimerController({
     }, 100);
   }
 
-  let lastTimingBlockToastAt = 0;
+  let lastTimingBlockToastAt = -Infinity;
   function showTimingModeToast(msg) {
     const t = nowFn();
     if (t - lastTimingBlockToastAt >= 2800) {
@@ -323,7 +307,14 @@ export function createTimerController({
   }
 
   function isNoTimerSession() {
-    return getEffectiveSessionTimingMode(appStore.getActiveSession?.()) === "cube";
+    return getEffectiveSessionTimingMode(appStore.getActiveSession?.(), smartCube.getStatus().connected) === "cube";
+  }
+
+  function ensureManualSession() {
+    if (smartCube.getStatus().connected || !isNoTimerSession()) return;
+    appStore.selectOrCreateSessionForTarget(appStore.state.solveTarget, "timer");
+    getSolvePanel()?.renderSolvePanel?.();
+    showToast("Switched to a timer session. Your smart cube times are separate.", "info");
   }
 
   function isNoTimerSmartCubeBlocked() {
@@ -341,6 +332,7 @@ export function createTimerController({
       return;
     }
 
+    ensureManualSession();
     solveState = "armed";
     armedByInput = inputSource || lastInputType || "keyboard";
     if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
@@ -370,13 +362,16 @@ export function createTimerController({
     if (autoStart && solveState === "idle" && !bypassCooldown && isInPostSolveCooldown()) return;
     if (bypassCooldown) clearPostSolveCooldown();
 
+    solveContext = captureSolve(appStore.state, {
+      fromSmartCube, timerDriven, timerSource,
+      hardwareScramble: smartCube.getStatus().connected ? smartCube.currentHardwareScramble : ""
+    });
     solveState = "running";
     armedByInput = null;
-    activeOverlayPointer = null;
     cancelInspectionCallout();
     clearInterval(solveInspectionInterval);
     solveInspectionInterval = 0;
-    clearTimeout(solveArmTimeout);
+    resetInputs();
 
     solveStart = startTs != null ? startTs : performance.now();
     solveInspectionMs = solveInspectionStart > 0 ? Math.max(0, Math.round(solveStart - solveInspectionStart)) : null;
@@ -436,11 +431,6 @@ export function createTimerController({
     clearInterval(solveInspectionInterval);
 
     const hasMoves = trackedSolveMoves && trackedSolveMoves.length > 0;
-    const smartHwScramble = (hasMoves && smartCube.getStatus().connected && smartCube.currentHardwareScramble)
-      ? smartCube.currentHardwareScramble
-      : "";
-    const scr = smartHwScramble || s.scrambleMoves || s.currentSolveScramble || s.scramble;
-    const isCaseTarget = ["cll", "pll", "oll", "f2l", "ortega", "eg1", "eg2", "lbl", "coll", "cmll", "wv", "parity", "timer-drill"].includes(s.solveTarget);
     const metricOpts = {
       turnMetric: sanitizeTurnMetric(s.turnMetric),
       doubleTurnDelayMs: sanitizeDoubleTurnDelayMs(s.doubleTurnDelayMs)
@@ -453,7 +443,7 @@ export function createTimerController({
     if (solvePenalty === "+2") finalMs += 2000;
 
     // Evaluate unfinished Smart Cube state on full-cube targets (+2 if 1 HTM move away, DNF otherwise)
-    const expectsSolvedCube = !PARTIAL_CUBE_TARGETS.has(s.solveTarget);
+    const expectsSolvedCube = !PARTIAL_CUBE_TARGETS.has(solveContext.target);
     const smartCubeTracked = smartCube.getStatus().connected && (solveTimerDriven || hasMoves);
     let unsolvedFinishState = null;
     if (expectsSolvedCube && smartCubeTracked && !solveCubeSolvedTs) {
@@ -486,40 +476,13 @@ export function createTimerController({
     const tpsBaseMs = phases?.cubeMs != null ? phases.cubeMs : rawMs;
     const tps = hasMoves && tpsBaseMs > 0 ? Number((moveCount / (tpsBaseMs / 1000)).toFixed(2)) : null;
 
-    const resolvedTimingMode = hadTimerStart
-      ? "timer"
-      : ((hasMoves || smartCubeName)
-          ? "cube"
-          : (getEffectiveSessionTimingMode(appStore.getActiveSession?.()) === "cube" ? "cube" : "timer"));
-
-    const lastSolve = {
+    const lastSolve = buildSolveRecord(solveContext, {
       uid: "s-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
-      puzzle: s.currentPuzzle,
-      track: s.currentTrackId,
-      target: s.solveTarget,
-      timingMode: resolvedTimingMode,
-      id: isCaseTarget ? (s.currentCaseId || null) : null,
-      ms: finalMs,
-      rawMs: Math.round(rawMs),
-      penalty: solvePenalty,
-      at: Date.now(),
-      scramble: scr,
-      moves: hasMoves ? [...trackedSolveMoves] : null,
-      moveCount,
-      tps,
-      smartCube: smartCubeName
-    };
-    if (unsolvedFinishState) {
-      lastSolve.finishState = unsolvedFinishState;
-    }
-    if (solveInspectionMs != null) {
-      lastSolve.inspectionMs = solveInspectionMs;
-    }
+      at: Date.now(), rawMs, ms: finalMs, penalty: solvePenalty,
+      moves: trackedSolveMoves, moveCount, tps, smartCube: smartCubeName,
+      finishState: unsolvedFinishState, inspectionMs: solveInspectionMs, phases
+    });
     if (hadTimerStart) {
-      lastSolve.timer = solveTimerSource || "GAN Smart Timer";
-      lastSolve.pickupMs = phases.pickupMs;
-      lastSolve.cubeMs = phases.cubeMs;
-      lastSolve.putdownMs = phases.putdownMs;
       smartCube.logDiag("TIMER_SOLVE_DONE", {
         timer: lastSolve.timer,
         rawMs: lastSolve.rawMs,
@@ -530,16 +493,6 @@ export function createTimerController({
 
     solveInspectionStart = 0;
     solvePenalty = null;
-    // Ensure active session matches puzzle/target before recording solve so targets never mix
-    const activeSess = appStore.getActiveSession?.();
-    if (
-      activeSess &&
-      ((activeSess.puzzle || "222") !== (lastSolve.puzzle || s.currentPuzzle || "222") ||
-        (activeSess.target || "full") !== (lastSolve.target || "full"))
-    ) {
-      appStore.selectOrCreateSessionForTarget?.(lastSolve.target || "full");
-    }
-    s.lastSolve = lastSolve;
     resetTimerPhaseTracking();
     ensureSolveCfop(lastSolve, metricOpts);
     if ((lastSolve.puzzle || s.currentPuzzle) === "222") {
@@ -551,12 +504,7 @@ export function createTimerController({
     }
     s.sessionLogPage = 1;
 
-    const solves = appStore.getSolves();
-    solves.push(lastSolve);
-    if (Number.isFinite(MAX_SOLVES) && solves.length > MAX_SOLVES) {
-      solves.splice(0, solves.length - MAX_SOLVES);
-    }
-    appStore.setSolves(solves);
+    appStore.appendSolve(solveContext.sessionId, lastSolve);
 
     if (solveOverlayTime) solveOverlayTime.textContent = formatSolveDisplay(lastSolve);
     if (solveLiveStats) solveLiveStats.hidden = true;
@@ -595,8 +543,6 @@ export function createTimerController({
   }
 
   function cancelSolve() {
-    clearPendingTouchHold();
-    activeOverlayPointer = null;
     armedByInput = null;
     solveState = "idle";
     stopMetronome();
@@ -607,7 +553,7 @@ export function createTimerController({
     cancelInspectionCallout();
     clearInterval(solveInspectionInterval);
     solveInspectionInterval = 0;
-    clearTimeout(solveArmTimeout);
+    resetInputs();
     solveInspectionStart = 0;
     solvePenalty = null;
     trackedSolveMoves = [];
@@ -725,7 +671,6 @@ export function createTimerController({
   }
 
   function startManualArmedSolve(source = "Spacebar") {
-    const s = appStore.state;
     const scUi = getSmartCubeUi();
     const stage = scUi?.getSmartCubeStage?.();
     if (smartCube.getStatus().connected && stage === "needs_reset") {
@@ -736,8 +681,10 @@ export function createTimerController({
     }
     const cubeTracking = smartCube.getStatus().connected &&
       (stage === "inspecting" || stage === "ready");
-    const explicitSessionTiming = normalizeSessionTimingMode(appStore.getActiveSession?.()?.timingMode);
-    const useHandlingTimerMode = cubeTracking && (explicitSessionTiming === "timer" || (explicitSessionTiming !== "cube" && !isInstantTimedDrillMode(s)));
+    const session = appStore.getActiveSession?.();
+    const handling = session?.timingMode === "timer" || session?.solves?.length > 0 ||
+      !isInstantTimedDrillMode(appStore.state);
+    const useHandlingTimerMode = cubeTracking && handling && !isNoTimerSession();
 
     if (useHandlingTimerMode) {
       scUi?.setSmartCubeStage?.("solving");
@@ -746,11 +693,11 @@ export function createTimerController({
       scUi?.updateSmartCubeIndicator?.();
     } else if (cubeTracking) {
       scUi?.setSmartCubeStage?.("solving");
-      startSolve(false, { timerDriven: false });
+      startSolve(false, { timerSource: source });
       smartCube.logDiag("DRILL_TIMER_RUNNING", { timerSource: source, cubeTracking: true });
       scUi?.updateSmartCubeIndicator?.();
     } else {
-      startSolve(false);
+      startSolve(false, { timerSource: source });
     }
   }
 
@@ -765,79 +712,6 @@ export function createTimerController({
     } else {
       clearGanTimerHandsOverlay();
     }
-  }
-
-  function onSolveKeyDown(e) {
-    const s = appStore.state;
-    if (!isTimerViewMode(s)) return false;
-    if (solveState === "running") {
-      if (["Shift", "Control", "Alt", "Meta", "CapsLock"].includes(e.key)) {
-        return false;
-      }
-      if (solveTimerDriven && isHardwareTimerSource(solveTimerSource)) {
-        e.preventDefault();
-        if (e.key === "Escape") cancelSolve();
-        return true;
-      }
-      if (e.key === "Escape") {
-        e.preventDefault();
-        cancelSolve();
-        return true;
-      }
-      const isVirtualCube = Boolean(smartCube.getStatus().connected && smartCube.isVirtual);
-      if (isVirtualCube) {
-        if (e.code === "Space") {
-          e.preventDefault();
-          stopSolve(false);
-          return true;
-        }
-        return false;
-      }
-      e.preventDefault();
-      stopSolve(false);
-      return true;
-    }
-    if (e.key === "Escape" && (solveState === "inspecting" || solveState === "armed")) {
-      e.preventDefault();
-      cancelSolve();
-      return true;
-    }
-    if (e.code === "Space") {
-      e.preventDefault();
-      if (e.repeat) return true;
-      lastInputType = "keyboard";
-      if (solveState === "idle") {
-        if (isInPostSolveCooldown()) return true;
-        if (smartCube.getStatus().connected && getSmartCubeUi()?.getSmartCubeStage?.() === "needs_reset") {
-          showToast("Solve & reset your smart cube first (or click ↺ Cube Solved / Reset).", "warning", 3000);
-          return true;
-        }
-        if (s.solveInspection) startSolveInspection();
-        else armSolve("keyboard");
-        return true;
-      }
-      if (solveState === "inspecting") {
-        clearTimeout(solveArmTimeout);
-        solveArmTimeout = setTimeout(() => {
-          if (solveState === "inspecting") armSolve("keyboard");
-        }, 150);
-      }
-      return true;
-    }
-    return false;
-  }
-
-  function onSolveKeyUp(e) {
-    if (!isTimerViewMode(appStore.state)) return false;
-    if (e.code === "Space") {
-      e.preventDefault();
-      clearTimeout(solveArmTimeout);
-      if (solveState === "armed") {
-        startManualArmedSolve("Spacebar");
-      }
-      return true;
-    }
-    return false;
   }
 
   function toggleLastSolvePenalty(targetPenalty, { toggle = true } = {}) {
@@ -934,148 +808,15 @@ export function createTimerController({
     return trackedSolveMoves.length;
   }
 
-  // Pointer & penalty button bindings (attached only to #solveTimerPad above inline stats)
-  solveTimerPad?.addEventListener("pointerdown", e => {
-    if (
-      e.target.closest("button") ||
-      e.target.closest("input") ||
-      e.target.closest("label") ||
-      e.target.closest("select") ||
-      e.target.closest(".bt-disconnect-banner") ||
-      e.target.closest(".solve-inline-recent-stats") ||
-      e.target.closest(".cfop-step-table-wrap") ||
-      e.target.closest(".solve-post-summary") ||
-      e.target.closest(".solve-last-actions") ||
-      e.target.closest(".smart-cube-solve-indicator")
-    ) return;
-    if (!isTimerViewMode(appStore.state) || solveState !== "idle" || isInPostSolveCooldown()) return;
-    if (smartCube.getStatus().connected && getSmartCubeUi()?.getSmartCubeStage?.() === "needs_reset") {
-      showToast("Solve & reset your smart cube first (or click ↺ Cube Solved / Reset).", "warning", 3000);
-      return;
-    }
-
-    lastInputType = e.pointerType === "mouse" ? "mouse" : "touch";
-
-    if (e.pointerType === "mouse") {
-      e.preventDefault();
-      if (appStore.state.solveInspection) startSolveInspection();
-      else armSolve("mouse");
-      return;
-    }
-
-    // On touch/pen: when inspection is enabled, a clean stationary tap starts inspection on release;
-    // when inspection is off, require a TOUCH_HOLD_MS stationary hold so scrolling never arms the timer.
-    clearPendingTouchHold();
-    solveTimerPad.classList.add("is-touch-holding");
-    const pointerId = e.pointerId;
-    const startX = e.clientX;
-    const startY = e.clientY;
-    if (appStore.state.solveInspection) {
-      pendingTouchHold = { pointerId, startX, startY, timerId: 0, forInspection: true };
-      return;
-    }
-    const timerId = setTimeout(() => {
-      if (!pendingTouchHold || pendingTouchHold.pointerId !== pointerId) return;
-      clearPendingTouchHold();
-      if (!isTimerViewMode(appStore.state) || solveState !== "idle") return;
-      activeOverlayPointer = { pointerId, startX, startY };
-      armSolve("touch");
-    }, TOUCH_HOLD_MS);
-    pendingTouchHold = { pointerId, startX, startY, timerId, forInspection: false };
-  });
-
-  solveOverlay?.addEventListener("pointerdown", e => {
-    if (e.target.closest("#solveOverlayCancelBtn")) {
-      e.preventDefault();
-      e.stopPropagation();
-      cancelSolve();
-      armSwallowNextClick();
-      return;
-    }
-    e.preventDefault();
-    lastInputType = e.pointerType === "mouse" ? "mouse" : "touch";
-    if (!isTimerViewMode(appStore.state)) return;
-    if (solveState === "running") {
-      if (solveTimerDriven && isHardwareTimerSource(solveTimerSource)) return;
-      stopSolve(true);
-      return;
-    }
-    if (solveState === "inspecting") {
-      const ptrInput = e.pointerType === "mouse" ? "mouse" : "touch";
-      if (e.pointerType !== "mouse") {
-        activeOverlayPointer = { pointerId: e.pointerId, startX: e.clientX, startY: e.clientY };
-      }
-      clearTimeout(solveArmTimeout);
-      solveArmTimeout = setTimeout(() => {
-        if (solveState === "inspecting") armSolve(ptrInput);
-      }, 150);
-    }
-  });
-
-  if (typeof document !== "undefined") {
-    document.addEventListener("pointermove", e => {
-      if (pendingTouchHold && e.pointerId === pendingTouchHold.pointerId) {
-        if (Math.hypot(e.clientX - pendingTouchHold.startX, e.clientY - pendingTouchHold.startY) > TOUCH_MOVE_CANCEL_PX) {
-          clearPendingTouchHold();
-        }
-      }
-      if (activeOverlayPointer && (e?.pointerId == null || e.pointerId === activeOverlayPointer.pointerId)) {
-        const dist = Math.hypot(e.clientX - activeOverlayPointer.startX, e.clientY - activeOverlayPointer.startY);
-        if (solveState === "inspecting" && dist > TOUCH_MOVE_CANCEL_PX) {
-          clearTimeout(solveArmTimeout);
-        }
-        if ((solveState === "inspecting" || solveState === "armed") && dist >= TOUCH_CANCEL_SLIDE_PX) {
-          activeOverlayPointer = null;
-          cancelSolve();
-          armSwallowNextClick();
-        }
-      }
-    }, { passive: true });
-    document.addEventListener("pointerup", e => {
-      const pending = pendingTouchHold;
-      const matchesPending = Boolean(pending && (e?.pointerId == null || e.pointerId === pending.pointerId));
-      if (matchesPending) clearPendingTouchHold();
-      if (activeOverlayPointer && (e?.pointerId == null || e.pointerId === activeOverlayPointer.pointerId)) {
-        activeOverlayPointer = null;
-      }
-      if (!isTimerViewMode(appStore.state)) return;
-      clearTimeout(solveArmTimeout);
-      if (matchesPending && pending.forInspection && solveState === "idle") {
-        const moved = (typeof e?.clientX === "number" && typeof e?.clientY === "number")
-          ? Math.hypot(e.clientX - pending.startX, e.clientY - pending.startY)
-          : 0;
-        if (moved <= TOUCH_MOVE_CANCEL_PX) {
-          startSolveInspection();
-          armSwallowNextClick();
-        }
-        return;
-      }
-      if (solveState === "armed" && armedByInput !== "keyboard") {
-        startManualArmedSolve(armedByInput === "mouse" ? "Mouse" : "Touch");
-      } else if (overlayHideOnPointerUp) {
-        hideSolveOverlay();
-        armSwallowNextClick();
-      }
-    });
-    document.addEventListener("pointercancel", () => {
-      clearPendingTouchHold();
-      activeOverlayPointer = null;
-      if (isTimerViewMode(appStore.state) && (solveState === "armed" || solveState === "inspecting")) {
-        cancelSolve();
-      }
-    });
-    document.addEventListener("click", e => {
-      if (swallowNextClick) {
-        swallowNextClick = false;
-        e.stopPropagation();
-        e.preventDefault();
-      }
-    }, true);
-  }
-
-  solveOverlayCancelBtn?.addEventListener("click", (e) => {
-    e.stopPropagation();
-    if (isTimerViewMode(appStore.state)) cancelSolve();
+  const { onSolveKeyDown, onSolveKeyUp, resetInputs } = createTimerInputs({
+    appStore, solveTimerPad, solveOverlay, solveOverlayCancelBtn,
+    getSmartCubeUi, isInPostSolveCooldown, hideSolveOverlay,
+    armSolve, startSolveInspection, startManualArmedSolve, stopSolve, cancelSolve,
+    getState: () => solveState,
+    setInputType: type => { lastInputType = type; },
+    armedBy: () => armedByInput,
+    hardwareRunning: () => solveTimerDriven && isHardwareTimerSource(solveTimerSource),
+    shouldHideOverlay: () => overlayHideOnPointerUp
   });
 
   const blurIfPointer = (btn, e) => {
@@ -1093,12 +834,23 @@ export function createTimerController({
     toggleLastSolvePenalty("DNF", { toggle: true });
     blurIfPointer(solvePenaltyDnfBtn, e);
   });
-  solveDeleteLastBtn?.addEventListener("click", (e) => {
+  solveDeleteLastBtn?.addEventListener("click", async (e) => {
     blurIfPointer(solveDeleteLastBtn, e);
-    const solves = appStore.getSolves();
+    const session = appStore.getActiveSession();
     const last = appStore.state.lastSolve;
-    if (!last || !solves.length) return;
-    const removed = solves.pop();
+    if (!last || !session) return;
+    const key = getSolveFingerprint(last);
+    const confirmed = await modalManager.confirmDialog({
+      title: "Delete Solve",
+      message: "Delete " + formatSolveDisplay(last) + " from " + session.name + "?",
+      confirmLabel: "Delete",
+      danger: true
+    });
+    if (!confirmed || session.id !== appStore.state.activeSessionId) return;
+    const solves = appStore.getSolves();
+    const index = solves.findIndex(solve => getSolveFingerprint(solve) === key);
+    if (index < 0) return;
+    const [removed] = solves.splice(index, 1);
     const fp = getSolveFingerprint(removed);
     if (fp) recordTombstone("solves", fp);
     appStore.state.lastSolve = solves.length ? solves[solves.length - 1] : null;

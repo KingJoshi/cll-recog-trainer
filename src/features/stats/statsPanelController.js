@@ -10,7 +10,7 @@ import { recordTombstones } from '../../services/syncStorage.js';
 import { showToast } from '../../ui/toastService.js';
 import { createRecogStatsView } from './recogStatsView.js';
 import { createCaseSolveStatsView } from './caseSolveStatsView.js';
-import { createSessionLogView } from './sessionLogView.js';
+import { showFeatureError } from '../pwa/offlineStatus.js';
 import { createCaseSolvesModal } from '../modals/caseSolvesModal.js';
 
 export function createStatsPanelController({
@@ -39,16 +39,22 @@ export function createStatsPanelController({
 
   const recogView = createRecogStatsView({ appStore, onStartAlgDrill });
   const caseSolveView = createCaseSolveStatsView({ appStore, onStartAlgDrill, onOpenCaseSolves });
-  const sessionLogView = createSessionLogView({
-    appStore,
-    modalManager,
-    solveReplayViewer,
-    getSolveDetailModal,
-    getSolvePanel,
-    getSessionModal,
-    onStartAlgDrill,
-    onOpenCaseSolves
-  });
+  let sessionLogView;
+  let loadingLog;
+
+  function renderLog() {
+    if (sessionLogView) return sessionLogView.render(statsTableContainer);
+    if (loadingLog) return loadingLog;
+    loadingLog = import("./sessionLogView.js").then(({ createSessionLogView }) => {
+      sessionLogView = createSessionLogView({
+        appStore, modalManager, solveReplayViewer, getSolveDetailModal,
+        getSolvePanel, getSessionModal, onStartAlgDrill, onOpenCaseSolves
+      });
+      // The user may have switched tabs or collapsed History during import.
+      if (["log", "solve"].includes(appStore.state.statsType)) updateStatsTable();
+    }, showFeatureError).finally(() => { loadingLog = null; });
+    return loadingLog;
+  }
 
   function renderStatsToggle() {
     const s = appStore.state;
@@ -81,7 +87,7 @@ export function createStatsPanelController({
     statsDirty = false;
     const t = appStore.state.statsType;
     if (t === "solve" || t === "log") {
-      sessionLogView.render(statsTableContainer);
+      return renderLog();
     } else if (t === "cll") {
       caseSolveView.render(statsTableContainer);
     } else {
@@ -92,8 +98,8 @@ export function createStatsPanelController({
   function flushIfDirty() {
     if (!statsDirty) return false;
     if (statsPanel && (statsPanel.hidden || Boolean(appStore.state.statsCollapsed))) return false;
-    updateStatsTable({ force: true });
-    return true;
+    const pending = updateStatsTable({ force: true });
+    return pending ? pending.then(() => true) : true;
   }
 
   function setStatsType(next) {

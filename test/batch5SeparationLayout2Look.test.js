@@ -1,3 +1,4 @@
+import { appMarkup } from "./appMarkup.js";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -374,7 +375,7 @@ test('AppStore manages llAnalyticsMode, trainSubMode, desktopMultiPane, legacy d
 });
 
 test('UI markup & CSS wire Learn/Train/Solve tabs, Train submodes, desktop multi-pane, and high-contrast CFOP chart colors', () => {
-  const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const html = appMarkup;
   assert.ok(html.includes('📚 Learn'));
   assert.ok(html.includes('🎯 Train'));
   assert.ok(html.includes('⏱️ Solve'));

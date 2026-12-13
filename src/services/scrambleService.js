@@ -28,17 +28,22 @@ const SCRAMBLE_FALLBACKS = {
   "clock": { custom: "clock" }
 };
 
-async function generateWcaScrambleWithTimeout(eventName, timeoutMs, fallbackKey) {
+async function generateWcaScrambleWithTimeout(eventName, timeoutMs, fallbackKey, onFallback) {
+  let timeout;
   try {
     const scrPromise = randomScrambleForEvent(eventName);
-    const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), timeoutMs));
+    const timeoutPromise = new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error("timeout")), timeoutMs); });
     const scr = await Promise.race([scrPromise, timeoutPromise]);
     if (scr && typeof scr.toString === "function") {
       const s = scr.toString().trim();
       if (s) return s;
     }
-  } catch {}
-
+  } catch {
+    // Fall through to a labelled practice scramble.
+  } finally {
+    clearTimeout(timeout);
+  }
+  onFallback?.();
   const cfg = SCRAMBLE_FALLBACKS[fallbackKey] || SCRAMBLE_FALLBACKS["333"];
   if (cfg.custom === "minx") {
     const rows = [];
@@ -159,25 +164,25 @@ export function normalize2x2ScrambleToURF(scrambleStr) {
     .join(" ");
 }
 
-export async function generateWca2x2Scramble() {
-  const raw = await generateWcaScrambleWithTimeout("222", 1500, "222");
+export async function generateWca2x2Scramble(onFallback) {
+  const raw = await generateWcaScrambleWithTimeout("222", 1500, "222", onFallback);
   return normalize2x2ScrambleToURF(raw);
 }
 
-export function generateWca3x3Scramble() {
-  return generateWcaScrambleWithTimeout("333", 800, "333");
+export function generateWca3x3Scramble(onFallback) {
+  return generateWcaScrambleWithTimeout("333", 800, "333", onFallback);
 }
 
-export function generateWca3x3OhScramble() {
-  return generateWcaScrambleWithTimeout("333oh", 1000, "333");
+export function generateWca3x3OhScramble(onFallback) {
+  return generateWcaScrambleWithTimeout("333oh", 1000, "333", onFallback);
 }
 
-export function generateWca4x4Scramble() {
-  return generateWcaScrambleWithTimeout("444", 2500, "444");
+export function generateWca4x4Scramble(onFallback) {
+  return generateWcaScrambleWithTimeout("444", 2500, "444", onFallback);
 }
 
-export function generateWca5x5Scramble() {
-  return generateWcaScrambleWithTimeout("555", 2500, "555");
+export function generateWca5x5Scramble(onFallback) {
+  return generateWcaScrambleWithTimeout("555", 2500, "555", onFallback);
 }
 
 const EXTRA_WCA_SCRAMBLES = new Set(["pyram", "skewb", "minx", "sq1", "clock", "333bf", "666", "777", "fto"]);
@@ -202,23 +207,23 @@ export function stripSolveCubeRotations(scrambleStr = "", puzzleId = "333") {
     .join(" ");
 }
 
-export async function generateWcaScrambleForPuzzle(puzzleId) {
+export async function generateWcaScrambleForPuzzle(puzzleId, onFallback) {
   const customDef = PUZZLES[puzzleId];
   if (customDef?.isCustomEvent) {
     if (!customDef.wcaEvent || customDef.wcaEvent === "none") {
       return "";
     }
-    return generateWcaScrambleForPuzzle(customDef.wcaEvent);
+    return generateWcaScrambleForPuzzle(customDef.wcaEvent, onFallback);
   }
   let raw = "";
-  if (puzzleId === "222") raw = await generateWca2x2Scramble();
-  else if (puzzleId === "333oh") raw = await generateWca3x3OhScramble();
-  else if (puzzleId === "444") raw = await generateWca4x4Scramble();
-  else if (puzzleId === "555") raw = await generateWca5x5Scramble();
+  if (puzzleId === "222") raw = await generateWca2x2Scramble(onFallback);
+  else if (puzzleId === "333oh") raw = await generateWca3x3OhScramble(onFallback);
+  else if (puzzleId === "444") raw = await generateWca4x4Scramble(onFallback);
+  else if (puzzleId === "555") raw = await generateWca5x5Scramble(onFallback);
   else if (EXTRA_WCA_SCRAMBLES.has(puzzleId)) {
-    raw = await generateWcaScrambleWithTimeout(puzzleId, 2000, puzzleId);
+    raw = await generateWcaScrambleWithTimeout(puzzleId, 2000, puzzleId, onFallback);
   } else {
-    raw = await generateWca3x3Scramble();
+    raw = await generateWca3x3Scramble(onFallback);
   }
   return stripSolveCubeRotations(raw, puzzleId);
 }

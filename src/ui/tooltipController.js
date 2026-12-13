@@ -115,7 +115,8 @@ export function createTooltipController({ isEnabled = () => true } = {}) {
     tipEl.classList.add("visible");
   }
 
-  function onMouseOver(e) {
+  function onPointerOver(e) {
+    if (e.pointerType !== "mouse" || window.matchMedia?.("(any-hover: none)").matches) return;
     if (!isEnabled()) return;
     const trigger = e.target?.closest?.("[data-tooltip]");
     if (!trigger) return;
@@ -127,7 +128,7 @@ export function createTooltipController({ isEnabled = () => true } = {}) {
     }, 300);
   }
 
-  function onMouseOut(e) {
+  function onPointerOut(e) {
     const trigger = e.target?.closest?.("[data-tooltip]");
     if (!trigger) return;
     const next = e.relatedTarget?.closest?.("[data-tooltip]");
@@ -140,7 +141,7 @@ export function createTooltipController({ isEnabled = () => true } = {}) {
     const trigger = e.target?.closest?.("[data-tooltip]");
     if (!trigger) return;
     const isKeyboardFocus = typeof trigger.matches === "function"
-      ? (trigger.matches(":focus-visible") || trigger.classList.contains("info-tip-btn"))
+      ? trigger.matches(":focus-visible")
       : true;
     if (!isKeyboardFocus) return;
     clearPendingTimer();
@@ -186,8 +187,8 @@ export function createTooltipController({ isEnabled = () => true } = {}) {
     if (activeTarget || showTimer) hide();
   }
 
-  document.addEventListener("mouseover", onMouseOver);
-  document.addEventListener("mouseout", onMouseOut);
+  document.addEventListener("pointerover", onPointerOver);
+  document.addEventListener("pointerout", onPointerOut);
   document.addEventListener("focusin", onFocusIn);
   document.addEventListener("focusout", onFocusOut);
   document.addEventListener("click", onClick);
@@ -200,8 +201,8 @@ export function createTooltipController({ isEnabled = () => true } = {}) {
     hide,
     destroy() {
       hide();
-      document.removeEventListener("mouseover", onMouseOver);
-      document.removeEventListener("mouseout", onMouseOut);
+      document.removeEventListener("pointerover", onPointerOver);
+      document.removeEventListener("pointerout", onPointerOut);
       document.removeEventListener("focusin", onFocusIn);
       document.removeEventListener("focusout", onFocusOut);
       document.removeEventListener("click", onClick);
