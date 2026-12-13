@@ -19,15 +19,16 @@ import {
   shouldUseDeltaChunk
 } from './syncDeltaLog.js';
 
-export const DRIVE_FILES_URL = "https://www.googleapis.com/drive/v3/files";
-export const DRIVE_UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files";
-export const LEGACY_DRIVE_SYNC_FILENAME = "speedcube-trainer-sync.json";
-export const DRIVE_MANIFEST_FILENAME = "cubing-sync-manifest.json";
-export const DRIVE_MANIFEST_BACKUP_FILENAME = "cubing-sync-manifest.prev.json";
-export const DRIVE_SETTINGS_SHARD_PREFIX = "cubing-sync-settings";
-export const DRIVE_STATS_SHARD_PREFIX = "cubing-sync-stats";
-export const DRIVE_SESSION_SHARD_PREFIX = "cubing-sync-session-";
-export const DRIVE_DELTA_SHARD_PREFIX = "cubing-sync-delta-";
+import { DRIVE_FILES_URL, DRIVE_UPLOAD_URL, DRIVE_PREFIX, DRIVE_SYNC_FILENAME } from "./driveProtocol.js";
+
+export { DRIVE_FILES_URL, DRIVE_UPLOAD_URL };
+export const LEGACY_DRIVE_SYNC_FILENAME = DRIVE_SYNC_FILENAME;
+export const DRIVE_MANIFEST_FILENAME = DRIVE_PREFIX + "cubing-sync-manifest.json";
+export const DRIVE_MANIFEST_BACKUP_FILENAME = DRIVE_PREFIX + "cubing-sync-manifest.prev.json";
+export const DRIVE_SETTINGS_SHARD_PREFIX = DRIVE_PREFIX + "cubing-sync-settings";
+export const DRIVE_STATS_SHARD_PREFIX = DRIVE_PREFIX + "cubing-sync-stats";
+export const DRIVE_SESSION_SHARD_PREFIX = DRIVE_PREFIX + "cubing-sync-session-";
+export const DRIVE_DELTA_SHARD_PREFIX = DRIVE_PREFIX + "cubing-sync-delta-";
 
 function buildBinaryMultipartBody(metadata, dataBytes, dataMimeType) {
   const boundary = `sync_${Math.random().toString(36).slice(2)}_${Date.now()}`;
@@ -69,10 +70,28 @@ async function runBounded(items, limit, worker) {
 }
 
 export async function listAppDataFiles(driveFetch, accessToken) {
-  const url = `${DRIVE_FILES_URL}?spaces=appDataFolder&pageSize=1000&fields=${encodeURIComponent("files(id,name,modifiedTime,size,md5Checksum)")}&orderBy=${encodeURIComponent("modifiedTime desc")}`;
-  const res = await driveFetch(url, accessToken, { method: "GET" });
-  const json = await res.json();
-  return Array.isArray(json?.files) ? json.files : [];
+  const query = new URLSearchParams({
+    spaces: "appDataFolder", pageSize: "1000", orderBy: "modifiedTime desc",
+    fields: "nextPageToken,incompleteSearch,files(id,name,modifiedTime,size,md5Checksum)",
+    q: "trashed=false"
+  });
+  const files = [];
+  const seen = new Set();
+  for (;;) {
+    const res = await driveFetch(`${DRIVE_FILES_URL}?${query}`, accessToken, { method: "GET" });
+    const page = await res.json();
+    if (!Array.isArray(page?.files) || page.incompleteSearch || seen.has(page.nextPageToken)) {
+      throw new Error("Incomplete Drive listing. Sync paused to protect your files.");
+    }
+    for (const file of page.files) {
+      if (file.name === DRIVE_SYNC_FILENAME || file.name?.startsWith(DRIVE_PREFIX + "cubing-sync-")) {
+        files.push(file);
+      }
+    }
+    if (!page.nextPageToken) return files;
+    seen.add(page.nextPageToken);
+    query.set("pageToken", page.nextPageToken);
+  }
 }
 
 export async function findDriveFileByName(driveFetch, accessToken, name) {
@@ -142,6 +161,13 @@ export async function deleteDriveFile(driveFetch, fileId, accessToken) {
   }
 }
 
+// Authentication and transport failures are not evidence of broken data.
+// Propagate them so the caller can renew or retry without replacing a file.
+function rethrowTransportError(error) {
+  if ((error?.status && error.status !== 404) || error instanceof TypeError ||
+      error?.name === "AbortError" || error?.name === "TimeoutError") throw error;
+}
+
 async function tryLoadManifestFile(driveFetch, file, accessToken) {
   if (!file?.id) return null;
   try {
@@ -152,7 +178,8 @@ async function tryLoadManifestFile(driveFetch, file, accessToken) {
       return null;
     }
     return manifest;
-  } catch {
+  } catch (error) {
+    rethrowTransportError(error);
     return null;
   }
 }
@@ -181,13 +208,14 @@ async function loadVerifiedShardWithBackup(driveFetch, kind, entry, accessToken,
     }
     return { ok: true, data, corrupted: false, recoveredFromBackup: false, fromCache: false };
   } catch (primaryErr) {
+    rethrowTransportError(primaryErr);
     if (entry.prevFileId) {
       try {
         const backupRaw = await downloadDriveBinary(driveFetch, entry.prevFileId, accessToken);
         const backupParsed = await gunzipJson(backupRaw);
         const backupData = await unwrapVerifiedEnvelope(backupParsed, kind, entry.prevSha256 || null);
         return { ok: true, data: backupData, corrupted: true, recoveredFromBackup: true, fromCache: false };
-      } catch {}
+      } catch (error) { rethrowTransportError(error); }
     }
     return { ok: false, data: null, corrupted: true, recoveredFromBackup: false, fromCache: false, error: primaryErr };
   }
@@ -217,6 +245,7 @@ export async function loadRemoteShardedState(driveFetch, accessToken, { shardCac
   }
 
   if (!manifest) {
+    if (manifestFile || backupManifestFile) throw new Error("No valid Drive manifest. Sync paused.");
     if (legacyFile?.id) {
       const legacyRaw = await downloadDriveBinary(driveFetch, legacyFile.id, accessToken);
       const legacyPayload = await gunzipJson(legacyRaw);
@@ -247,6 +276,17 @@ export async function loadRemoteShardedState(driveFetch, accessToken, { shardCac
     };
   }
 
+  // A Dev manifest must never reference production shards, including backup
+  // and delta IDs that might later be garbage collected.
+  function checkReferences(candidate) {
+    if (!DRIVE_PREFIX) return;
+    const allowed = new Set(files.map(f => f.id));
+    for (const id of collectManifestLiveFileIds(candidate)) {
+      if (!allowed.has(id)) throw new Error("Unexpected file reference outside this Drive workspace.");
+    }
+  }
+  checkReferences(manifest);
+
   const cacheState = shardCache ? await shardCache.load() : null;
   const cacheCtx = shardCache && cacheState ? { shardCache, cacheState, nowMs: nowFn(), cacheDirty: false } : null;
 
@@ -269,6 +309,7 @@ export async function loadRemoteShardedState(driveFetch, accessToken, { shardCac
   if (!settingsRes.ok && !recoveredFromBackup && backupManifestFile) {
     const fallbackManifest = await tryLoadManifestFile(driveFetch, backupManifestFile, accessToken);
     if (fallbackManifest) {
+      checkReferences(fallbackManifest);
       manifest = fallbackManifest;
       recoveredFromBackup = true;
       const retrySettings = await loadVerifiedShardWithBackup(driveFetch, "settings", manifest.settings, accessToken, cacheCtx);
@@ -322,7 +363,8 @@ export async function loadRemoteShardedState(driveFetch, accessToken, { shardCac
             cacheCtx.cacheDirty = true;
           }
           return { ok: true, delta, fromCache: false };
-        } catch {
+        } catch (error) {
+          rethrowTransportError(error);
           return { ok: false, corrupted: true, fileId: deltaEntry.fileId, fromCache: false };
         }
       });
