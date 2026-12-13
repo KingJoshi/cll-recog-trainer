@@ -1,5 +1,6 @@
 // Google Drive Cloud Sync UI Controller & Modal Bindings
 
+import { DRIVE_PREFIX } from "../../services/driveProtocol.js";
 import { showToast } from '../../ui/toastService.js';
 import {
   exportLocalSyncPayload,
@@ -99,6 +100,14 @@ export function createCloudSyncController({
 
   let dismissedError = false;
   let busy = false;
+  let preparing = false;
+  let prepareFailed = false;
+  const spaceNote = modal?.querySelector("#cloudSyncSpace");
+  if (spaceNote && DRIVE_PREFIX) {
+    spaceNote.hidden = false;
+    const label = { "dev-": "Dev", "preview-": "Preview", "local-": "Local testing" }[DRIVE_PREFIX];
+    spaceNote.textContent = label + " uses separate Drive files from cubing.cc. ";
+  }
   let lastManualSummary = null;
 
   function syncBetaVisibility() {
@@ -136,8 +145,9 @@ export function createCloudSyncController({
           ? "synced"
           : state.status;
 
+    const paused = state.signedIn && !state.autoSync;
     if (headerDot) {
-      headerDot.className = `sync-dot ${statusClass}`;
+      headerDot.className = `sync-dot ${paused && statusClass === "synced" ? "paused" : statusClass}`;
     }
 
     if (headerAvatar && headerIcon) {
@@ -158,7 +168,8 @@ export function createCloudSyncController({
         else if (state.status === "needs_reauth") statusDesc = "Cloud Sync: Reconnect needed";
         else if (state.status === "offline") statusDesc = "Cloud Sync: Offline";
         else if (state.status === "error") statusDesc = "Cloud Sync: Sync Error";
-        else if (state.pendingChanges) statusDesc = "Cloud Sync: Changes pending upload";
+        else if (paused) statusDesc = "Auto-sync is off";
+        else if (state.pendingChanges) statusDesc = "Changes waiting to sync";
         else statusDesc = `Cloud Sync: Synced${state.account?.email ? ` (${state.account.email})` : ""}`;
       }
       headerBtn.setAttribute("data-tooltip", statusDesc);
@@ -176,7 +187,7 @@ export function createCloudSyncController({
             ? " (Offline)"
             : state.status === "error"
               ? " (Sync error)"
-              : "";
+              : paused ? " (Auto-sync off)" : "";
         settingsStatusEl.textContent = `${state.account?.email || "Signed in"}${stateTag}${rel}`;
       }
     }
@@ -206,13 +217,15 @@ export function createCloudSyncController({
 
     if (cardDesc) {
       if (!state.signedIn) {
-        cardDesc.textContent = "Sign in with your Google account to save settings, sessions, solve logs, recognition stats, tags, custom labels, and preferred algorithms to your Google Drive.";
+        cardDesc.textContent = "Signing in merges this device’s solves, settings and training progress with the selected Google account.";
       } else if (state.status === "syncing" || busy) {
         cardDesc.textContent = `${state.account?.email} — Syncing and merging with Google Drive…`;
       } else if (state.status === "needs_reauth") {
-        cardDesc.textContent = `${state.account?.email} — Google browser session expired (1h limit). Click Reconnect & Sync to resume — all local data is safe.`;
+        cardDesc.textContent = `${state.account?.email} — Reconnect Google to resume sync. Your changes are saved on this device.`;
       } else if (state.status === "offline") {
-        cardDesc.textContent = `${state.account?.email} — Offline. Changes are saved locally and will sync automatically when reconnected.`;
+        cardDesc.textContent = `${state.account?.email} — Offline. Changes are saved on this device.`;
+      } else if (paused) {
+        cardDesc.textContent = `${state.account?.email} — Auto-sync is off. Use Sync Now to merge changes.`;
       } else if (state.pendingChanges) {
         cardDesc.textContent = `${state.account?.email} — Local changes queued for sync…`;
       } else {
@@ -232,7 +245,7 @@ export function createCloudSyncController({
     if (summaryBadgeEl) {
       const summaryObj = (state.signedIn && state.lastSummary) ? state.lastSummary : lastManualSummary;
       const summaryText = summaryObj ? formatMergeSummary(summaryObj) : "";
-      if (summaryText) {
+      if (summaryText && state.status === "synced" && !state.pendingChanges) {
         summaryBadgeEl.textContent = summaryText;
         summaryBadgeEl.hidden = false;
       } else {
@@ -252,8 +265,8 @@ export function createCloudSyncController({
     if (signInBtn) {
       if (!state.signedIn) {
         signInBtn.hidden = false;
-        signInBtn.textContent = busy ? "Signing in…" : "Sign in with Google";
-        signInBtn.disabled = busy || state.status === "syncing";
+        signInBtn.textContent = preparing ? "Loading Google…" : busy ? "Signing in…" : prepareFailed ? "Retry Google setup" : "Sign in with Google";
+        signInBtn.disabled = preparing || busy || state.status === "syncing";
       } else {
         signInBtn.hidden = true;
       }
@@ -261,12 +274,11 @@ export function createCloudSyncController({
 
     if (syncNowBtn) {
       syncNowBtn.hidden = !state.signedIn;
-      syncNowBtn.disabled = busy || state.status === "syncing";
-      syncNowBtn.textContent = state.status === "syncing"
-        ? "Syncing…"
-        : state.status === "needs_reauth"
-          ? "↻ Reconnect & Sync"
-          : "↻ Sync & Merge Now";
+      syncNowBtn.disabled = busy || preparing || state.status === "syncing";
+      syncNowBtn.textContent = preparing ? "Loading Google…"
+        : state.status === "syncing" ? "Syncing…"
+        : state.status === "needs_reauth" ? (prepareFailed ? "Retry Google setup" : "Reconnect & Sync")
+        : "Sync Now";
     }
 
     if (signOutBtn) {
@@ -279,16 +291,22 @@ export function createCloudSyncController({
     }
     if (autoToggle) {
       autoToggle.checked = Boolean(state.autoSync);
+      autoToggle.disabled = busy;
     }
 
+    for (const button of [clientIdSaveBtn, clientIdResetBtn]) {
+      if (button) button.disabled = busy || preparing || state.status === "syncing";
+    }
     if (clientIdInput && document.activeElement !== clientIdInput) {
       clientIdInput.value = state.storedClientId || "";
     }
     if (clientIdHint) {
       if (state.storedClientId) {
-        clientIdHint.textContent = "Using custom Google OAuth Client ID saved in this browser.";
+        clientIdHint.textContent = state.hosted
+          ? "This browser uses the site’s Google client."
+          : "Custom clients use browser sign-in and may need to reconnect after a reload.";
       } else if (state.clientId) {
-        clientIdHint.textContent = "Google sign-in is configured. Enter a client ID only to use your own Google Cloud project.";
+        clientIdHint.textContent = "Only change this if you use your own Google Cloud project. Changing clients signs you out.";
       } else {
         clientIdHint.textContent = "No Google OAuth Client ID configured yet. Follow the 3 steps below to connect your own free Google Cloud project.";
       }
@@ -298,13 +316,26 @@ export function createCloudSyncController({
     }
   }
 
+  // Prepare before the tap so the popup opens within the browser's user gesture.
+  async function prepareGoogle() {
+    const state = googleDriveSync.getState();
+    prepareFailed = false;
+    if (preparing || !state.clientId || state.renewable || state.hasToken) return;
+    preparing = true;
+    render(state);
+    try {
+      prepareFailed = await googleDriveSync.preloadGis?.() === false;
+    } finally {
+      preparing = false;
+      render();
+    }
+  }
+
   function open() {
     if (!modal) return;
     dismissedError = false;
     const state = googleDriveSync.getState();
-    if (state.clientId) {
-      void googleDriveSync.preloadGis?.();
-    }
+    void prepareGoogle();
     if (setupDetails && !state.clientId) {
       setupDetails.open = true;
     }
@@ -317,6 +348,7 @@ export function createCloudSyncController({
   }
 
   async function handleSignIn() {
+    if (prepareFailed) return prepareGoogle();
     const state = googleDriveSync.getState();
     if (!state.clientId) {
       if (setupDetails) setupDetails.open = true;
@@ -350,12 +382,22 @@ export function createCloudSyncController({
 
   async function handleSyncNow() {
     dismissedError = false;
-    const res = await googleDriveSync.syncNow({ reason: "manual", interactive: true });
+    if (prepareFailed && googleDriveSync.getState().status === "needs_reauth") return prepareGoogle();
+    setBusy(true);
+    let res;
+    try {
+      res = await googleDriveSync.syncNow({ reason: "manual", interactive: true });
+    } finally {
+      setBusy(false);
+    }
+    if (res?.needsReauth && !modal?.hidden) void prepareGoogle();
     if (res?.ok) {
       const msg = formatMergeSummary(res.summary);
       showToast(`Google Drive sync complete · ${msg}`, "success", 3200);
+    } else if (res?.deferred) {
+      showToast("Sync is paused during a solve. Your changes are saved locally.", "info", 3200);
     } else if (res?.offline) {
-      showToast("You are offline. Local changes will sync when back online.", "warning", 3200);
+      showToast("You’re offline. Your changes are saved locally.", "warning", 3200);
     } else if (res?.needsReauth && !res?.error) {
       return;
     } else if (res?.error) {
@@ -367,6 +409,7 @@ export function createCloudSyncController({
     setBusy(true);
     try {
       await googleDriveSync.signOut();
+      if (!modal?.hidden) void prepareGoogle();
       showToast("Signed out of Google Drive. All local data remains on this device.", "info", 3200);
     } finally {
       setBusy(false);
@@ -548,16 +591,22 @@ export function createCloudSyncController({
       return;
     }
     googleDriveSync.setCustomClientId(val);
+    void prepareGoogle();
     showToast("Saved Google OAuth Client ID.", "success", 2400);
   });
 
   clientIdResetBtn?.addEventListener("click", () => {
     googleDriveSync.setCustomClientId("");
+    void prepareGoogle();
     if (clientIdInput) clientIdInput.value = "";
     showToast("Cleared custom Google OAuth Client ID.", "info", 2200);
   });
 
+  let previousStatus = googleDriveSync.getState().status;
   googleDriveSync.subscribe((state) => {
+    const reconnect = previousStatus !== state.status && state.status === "needs_reauth";
+    previousStatus = state.status;
+    if (reconnect && !modal?.hidden && !preparing && !busy) void prepareGoogle();
     if (state.lastError) dismissedError = false;
     render(state);
   });

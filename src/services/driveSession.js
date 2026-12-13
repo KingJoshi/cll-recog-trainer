@@ -88,8 +88,13 @@ export class DriveSession {
   async prepare() {
     const status = await this.post("status");
     if (!this.hosted) return;
-    if (!status?.ready || status.client !== this.clientId) {
-      throw new Error("Google connection setup is incomplete for this site.");
+    if (!status?.ready) {
+      throw new Error(this.origin === "https://cubing.kiranjoshi.dev"
+        ? "Dev sync needs both Cloudflare secrets on cubing-dev. Set GOOGLE_CLIENT_SECRET and a 64-digit hexadecimal CUBING_SESSION_KEY, deploy, then retry."
+        : "Google connection setup is incomplete for this site.");
+    }
+    if (status.client !== this.clientId) {
+      throw new Error("The Google client IDs for the site and the connection service must match.");
     }
     await this.finishLogout();
   }

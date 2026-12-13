@@ -1,4 +1,6 @@
 import { test, expect } from "@playwright/test";
+import { session } from "../worker/google.mjs";
+import { GOOGLE_SCOPES } from "../src/services/googleClient.js";
 import { boot, disableInspection, start, storedSolves } from "./helpers.js";
 
 test("solve and open settings after reload", async ({ page }) => {
@@ -190,5 +192,105 @@ test.describe("mobile Solve controls", () => {
     }
     await page.locator("#solveLayout").selectOption({ label: "Stats" });
     await expect(page.locator(".stage")).toHaveAttribute("data-layout", "performance");
+  });
+});
+
+test.describe("hosted Drive", () => {
+  test.use({ serviceWorkers: "block" });
+
+  test("renews on reload, recovers from a revoked grant and signs out locally", async ({ page, baseURL, request: assets, browserName }) => {
+    // Use a trusted HTTPS origin but serve every byte from the local test build.
+    const origin = "https://cubing.kiranjoshi.dev";
+    const env = { APP_ORIGINS: origin, GOOGLE_CLIENT_SECRET: "fake" };
+    const ops = [];
+    let revoked = false;
+    const google = async (url, init) => {
+      if (url.endsWith("/userinfo")) return Response.json({ sub: "123456", email: "cuber@example.com", email_verified: true });
+      const renewing = init.body.get("grant_type") === "refresh_token";
+      if (revoked && renewing) return Response.json({ error: "invalid_grant" }, { status: 400 });
+      return Response.json({ access_token: renewing ? "renewed" : "initial", refresh_token: "test-refresh", scope: GOOGLE_SCOPES, expires_in: 3600 });
+    };
+    await page.route(origin + "/**", async route => {
+      const req = route.request();
+      const path = new URL(req.url()).pathname;
+      if (path !== "/api/google") {
+        const response = await assets.get(baseURL + path);
+        return route.fulfill({ response });
+      }
+      ops.push(req.postDataJSON().op);
+      const request = new Request(req.url(), { method: req.method(), headers: await req.allHeaders(), body: req.postData() });
+      // WebKit intercepts before attaching cookies and skips Set-Cookie on
+      // fulfilled responses, so shuttle them through its isolated cookie jar.
+      if (browserName === "webkit") {
+        const jar = await page.context().cookies(origin);
+        request.headers.set("Cookie", jar.map(c => c.name + "=" + c.value).join("; "));
+      }
+      const result = await session(request, env, google);
+      const cookie = result.headers.get("set-cookie");
+      if (browserName === "webkit" && cookie) {
+        const [pair] = cookie.split(";");
+        const name = pair.slice(0, pair.indexOf("="));
+        const value = pair.slice(pair.indexOf("=") + 1);
+        if (value) await page.context().addCookies([{
+          name, value, url: origin + "/", secure: true, httpOnly: true, sameSite: "Strict",
+          expires: Math.floor(Date.now() / 1000) + 3600
+        }]);
+        else await page.context().clearCookies({ name });
+        result.headers.delete("set-cookie");
+      }
+      await route.fulfill({ status: result.status, headers: Object.fromEntries(result.headers), body: await result.text() });
+    });
+
+    await page.addInitScript(() => {
+      window.google = { accounts: { oauth2: {
+        initTokenClient() { throw new Error("Unexpected token client"); },
+        initCodeClient: config => ({ requestCode: () => config.callback({ code: "test-code" }) })
+      } } };
+      const original = window.fetch;
+      window.driveUploads = [];
+      window.fetch = async (url, options) => {
+        if (!String(url).startsWith("https://www.googleapis.com/")) return original(url, options);
+        if (options.method === "GET") return Response.json({ files: [] });
+        const body = new TextDecoder().decode(options.body);
+        const name = JSON.parse(body.split("\r\n")[3]).name;
+        window.driveUploads.push([name, options.headers.Authorization]);
+        return Response.json({ id: "id-" + window.driveUploads.length, modifiedTime: new Date().toISOString() });
+      };
+    });
+    await page.goto(origin);
+    await page.click("#cloudSyncBtn");
+    await expect(page.locator("#cloudSyncSpace")).toContainText("Dev uses separate Drive files");
+    await expect(page.locator("#cloudSyncErrorText")).toContainText("cubing-dev");
+    env.CUBING_SESSION_KEY = "ab".repeat(32);
+    await page.getByRole("button", { name: "Retry Google setup" }).click();
+    await expect(page.locator("#cloudSyncErrorBanner")).toBeHidden();
+    await page.getByRole("button", { name: "Sign in with Google", exact: true }).click();
+    const sync = page.locator("#cloudSyncNowBtn");
+    await expect(sync).toBeVisible();
+    await expect(sync).toHaveText("Sync Now");
+    await expect(page.locator("#cloudSyncLastSynced")).toBeVisible();
+    expect(ops).toEqual(["status", "status", "exchange", "verify"]);
+    const uploads = () => page.evaluate(() => window.driveUploads);
+    expect(await uploads()).toContainEqual(["dev-cubing-sync-manifest.json", "Bearer initial"]);
+    expect((await uploads()).every(([name]) => name.startsWith("dev-"))).toBeTruthy();
+    await page.reload();
+    await expect.poll(uploads).toContainEqual(["dev-cubing-sync-manifest.json", "Bearer renewed"]);
+    expect(ops).toEqual(["status", "status", "exchange", "verify", "renew"]);
+    revoked = true;
+    await page.reload();
+    await page.click("#cloudSyncBtn");
+    await expect(sync).toHaveText("Reconnect & Sync");
+    await expect(page.locator("#cloudSyncCardDesc")).toContainText("Reconnect Google");
+    await sync.click();
+    await expect(sync).toHaveText("Sync Now");
+    await expect(page.locator("#cloudSyncSummaryBadge")).toBeVisible();
+    await page.locator("#cloudSyncSignOutBtn").click();
+    await expect(page.locator("#cloudSyncSignInBtn")).toBeEnabled();
+    await expect(page.locator("#cloudSyncSignInBtn")).toBeVisible();
+    await page.reload();
+    await page.click("#cloudSyncBtn");
+    await expect(page.locator("#cloudSyncCardTitle")).toHaveText("Not signed in");
+    expect(ops.filter(op => op === "renew")).toHaveLength(2);
+    await page.unrouteAll({ behavior: "wait" });
   });
 });

@@ -26,19 +26,21 @@ Built with vanilla ES modules, Vite, [`cubing`](https://github.com/cubing/cubing
 - **Bluetooth Smart Cube & GAN Timer**: Real-time turn tracking, Scramble Assistant with off-track undo recovery, Virtual Keyboard Cube fallback, automatic CFOP phase analysis, GAN Timer Pickup/Cube/Putdown splits, 3D Solve Replay Viewer, Diagnostics logging, and CSV export in **Stats & History**.
 - **Quick Setup** is available in an empty trainer and in Settings. Tooltips support mouse hover and keyboard focus. Check **Settings → Sync** for offline readiness before disconnecting.
 - **Settings & Offline Support** includes dark/light theme, Always White Bottom (`z2`) & AUF options, a floating side panel with a **Hidden faces** toggle for stickers on the far side of the cube, 2D diagram color customization (`Bright`, `High Contrast Neon`, `Competition Matte`, or custom HEX), and full offline PWA caching.
-- **Google Drive Cloud Sync & Merge**: Optional Google Account login saving all settings, sessions, solve logs, recognition stats, tags, custom labels, starred preferred algorithms, and smart cube MAC entries privately into your Google Drive `appDataFolder`, with automatic cross-device reload and conflict-free merging.
+- **Optional Google Drive sync** merges solves, settings and training progress between devices. You can also export and import JSON backups offline.
 
 ## Google Drive Cloud Sync Setup
 
-Cloud sync uses Google Identity Services (OAuth 2.0) and the Google Drive `appDataFolder` scope (`https://www.googleapis.com/auth/drive.appdata`), keeping `speedcube-trainer-sync.json` private to the app without touching your visible Drive folders.
+Open **Cloud Sync** and sign in with Google. This merges local training data with the selected account’s private Drive app folder. Sign out to disconnect this browser and keep local solves. Use **Sync Now** for manual sync.
 
-Cubing.cc includes a Google client ID. Open **☁️ Cloud Sync** and sign in to back up and merge your data across devices.
+On supported Cloudflare deployments the browser renews access through a Worker. With auto-sync enabled it checks for changes after edits, on startup, when the app regains focus or connectivity, and every two minutes while visible. Sync waits during solves. Closing the app stops polling.
+
+See [Worker setup and Dev testing](docs/drive-sync.md) for Google and Cloudflare configuration, file isolation and release steps.
 
 To use your own Google Cloud project, for example on a self-hosted domain, follow these steps.
 
 1. In [Google Cloud Console](https://console.cloud.google.com/), enable the **Google Drive API** and create an **OAuth 2.0 Client ID** (*Web application*) with your app URL (e.g. `http://localhost:5173`) in **Authorized JavaScript origins**.
 2. Either set `VITE_GOOGLE_CLIENT_ID=<your-client-id>` in `.env` (see `.env.example`) before building, or paste your Client ID directly inside the **☁️ Cloud Sync** dialog in the app header.
-3. Sign in with Google. A client ID saved in the browser takes priority until you select **Clear** to restore the build setting or the Cubing.cc default.
+3. Sign in with Google. A saved ID takes priority until you select **Clear**. Local development and custom clients use browser-only sign-in. You may need to reconnect after reload or when access expires.
 
 ## Getting Started
 
