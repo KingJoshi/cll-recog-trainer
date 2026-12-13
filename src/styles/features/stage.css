@@ -76,8 +76,16 @@
 
 .stage .mode-seg { order: 1; }
 .stage .train-submode-bar { order: 2; }
-.stage .track-bar:not(.train-submode-bar) { order: 3; }
-.stage > .settings { order: 4; }
+.track-controls {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr);
+    order: 3;
+    gap: inherit;
+    width: 100%;
+}
+.track-controls:has(#trackBar[hidden] + #settingsPanel[hidden]),
+body.is-focus-mode .track-controls { display: none; }
 .stage .study-container { order: 5; }
 .stage .solve-scramble { order: 6; }
 .stage .cube-card { order: 7; }
@@ -607,7 +615,7 @@ scramble-display {
     .stage.mode-practice { gap: 6px; }
     .stage.mode-practice .cube-card { padding: 4px; align-items: center; position: relative; }
     .stage.mode-practice .cube-card #display-container {
-      width: min(100%, 265px, 29dvh);
+      width: min(100%, 265px, 22dvh);
     }
     .stage.mode-practice .cube-card-controls {
       position: absolute;

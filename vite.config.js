@@ -88,7 +88,7 @@ export default defineConfig({
         name: 'Cubing.cc',
         short_name: 'Cubing.cc',
         description: 'Ad-free, offline-ready speedcube timer, algorithm learner, smart cube analyzer & 3D drill trainer (2x2–7x7, OH, BLD & WCA events)',
-        theme_color: '#007bff',
+        theme_color: '#2859d9',
         background_color: '#ffffff',
         display: 'standalone',
         scope: '/',

@@ -185,7 +185,11 @@ export function createSolvePanelView({
   const solveTimesEl = typeof document !== "undefined" ? document.getElementById("solveTimes") : null;
   const solveNewScrambleBtn = typeof document !== "undefined" ? document.getElementById("solveNewScrambleBtn") : null;
   const solveCustomScrambleBtn = typeof document !== "undefined" ? document.getElementById("solveCustomScrambleBtn") : null;
-  const solveFocusToggleBtn = typeof document !== "undefined" ? document.getElementById("solveFocusToggleBtn") : null;
+  const solveLayout = typeof document !== "undefined" ? document.getElementById("solveLayout") : null;
+  const sessionMetrics = typeof document !== "undefined" ? document.getElementById("sessionMetrics") : null;
+  // Layout is local to this browser. Zen temporarily hides the current layout.
+  let performanceLayout = false;
+  try { performanceLayout = localStorage.getItem("cubing.solveLayout") === "performance"; } catch {}
   const solveCustomScrambleRow = typeof document !== "undefined" ? document.getElementById("solveCustomScrambleRow") : null;
   const solveCustomInput = typeof document !== "undefined" ? document.getElementById("solveCustomInput") : null;
   const solveCustomClearBtn = typeof document !== "undefined" ? document.getElementById("solveCustomClearBtn") : null;
@@ -293,11 +297,9 @@ export function createSolvePanelView({
     const solves = appStore.getSolves();
     const lastSolve = s.lastSolve;
 
-    if (solveFocusToggleBtn) {
-      const focused = Boolean(s.focusMode);
-      solveFocusToggleBtn.classList.toggle("active", focused);
-      solveFocusToggleBtn.setAttribute("aria-pressed", String(focused));
-      solveFocusToggleBtn.textContent = focused ? "Exit Zen" : "Zen";
+    if (solveLayout) {
+      solveLayout.value = s.focusMode ? "zen" : (performanceLayout ? "performance" : "balanced");
+      solveLayout.closest(".stage").dataset.layout = solveLayout.value;
     }
 
     const currentScr = s.currentSolveScramble || s.scramble || s.scrambleMoves;
@@ -348,6 +350,17 @@ export function createSolvePanelView({
     };
 
     const statsMode = s.statsDisplayMode || (s.showStatsPanel === false ? "none" : (s.advancedMode ? "advanced" : "basic"));
+    if (sessionMetrics) {
+      sessionMetrics.hidden = s.focusMode || statsMode === "none";
+      if (!sessionMetrics.hidden) {
+        const { bestSingle, curAo5, curAo12 } = getSolveSummary(solves);
+        const time = ms => ms == null ? "—" : ms === -1 || ms === "DNF" ? "DNF" : formatSolveTime(ms);
+        const fields = [["Solves", solves.length], ["Best", time(bestSingle)], ["Ao5", time(curAo5)], ["Ao12", time(curAo12)]];
+        sessionMetrics.innerHTML = fields.map(([label, value]) =>
+          `<div><span>${label}</span><strong>${value}</strong></div>`
+        ).join("");
+      }
+    }
     let refMedians = null;
     if (lastSolve) {
       const isLast222 = (lastSolve.puzzle || s.currentPuzzle) === "222";
@@ -411,11 +424,7 @@ export function createSolvePanelView({
     } else {
       if (solveTimeEl) solveTimeEl.textContent = "0.00";
       if (solveCaseEl) {
-        solveCaseEl.textContent = instantSmartDrill
-          ? "Scramble cube — timer starts right away (includes recog) & stops on solve."
-          : (s.solveInspection
-            ? "Scramble cube, then inspect & start timer."
-            : "Scramble cube, then hold to arm & start timer.");
+        solveCaseEl.textContent = "";
       }
       if (solveStepBreakdown) {
         solveStepBreakdown.hidden = true;
@@ -424,6 +433,10 @@ export function createSolvePanelView({
       if (solvePostSummary) solvePostSummary.hidden = true;
     }
 
+    if (solveTimeEl) {
+      solveTimeEl.classList.toggle("long-time", solveTimeEl.textContent.length > 5);
+      solveTimeEl.classList.toggle("extra-long-time", solveTimeEl.textContent.length > 8);
+    }
     if (solveSurface) {
       const keyHint = solveSurface.querySelector(".solve-hint-key");
       const touchHint = solveSurface.querySelector(".solve-hint-touch");
@@ -434,8 +447,8 @@ export function createSolvePanelView({
           : instantSmartDrill
             ? "Smart cube connected &bull; Timer starts right after scramble (includes recog) &amp; stops on solve"
             : s.solveInspection
-              ? "Space to inspect &bull; Hold Space to arm &bull; Release to start"
-              : "Hold Space to arm &bull; Release to start &bull; any key to stop";
+              ? "Press <kbd>Space</kbd> to start inspection"
+              : "Hold <kbd>Space</kbd> and release to start";
       }
       if (touchHint) {
         touchHint.innerHTML = timerConnected
@@ -443,8 +456,8 @@ export function createSolvePanelView({
           : instantSmartDrill
             ? "Smart cube connected &bull; Timer starts right after scramble (includes recog) &amp; stops on solve"
             : s.solveInspection
-              ? "Tap to inspect &bull; Hold to arm &bull; Release to start"
-              : "Tap and hold to arm &bull; Release to start";
+              ? "Tap to start inspection"
+              : "Hold and release to start";
       }
       if (cubeSession && !instantSmartDrill) {
         for (const hint of [keyHint, touchHint]) {
@@ -641,8 +654,15 @@ export function createSolvePanelView({
     solveScrambleSource = "";
     getNavCtrl()?.regenerateScramble?.();
   });
-  solveFocusToggleBtn?.addEventListener("click", () => {
-    appStore.setFocusMode(!appStore.state.focusMode);
+  solveLayout?.addEventListener("change", () => {
+    const zen = solveLayout.value === "zen";
+    if (!zen) {
+      performanceLayout = solveLayout.value === "performance";
+      try { localStorage.setItem("cubing.solveLayout", solveLayout.value); } catch {}
+    }
+    if (zen !== appStore.state.focusMode) appStore.setFocusMode(zen);
+    else renderSolvePanel();
+    solveLayout.blur();
   });
   solveCustomScrambleBtn?.addEventListener("click", () => toggleSolveCustomScramble());
   solveCustomCancelBtn?.addEventListener("click", () => toggleSolveCustomScramble(false));

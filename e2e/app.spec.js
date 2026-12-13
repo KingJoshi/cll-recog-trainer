@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 
 function trackRuntimeErrors(page) {
+  const origin = new URL(test.info().project.use.baseURL).origin;
   const errors = [];
   page.on("pageerror", (err) => {
     errors.push(`pageerror: ${err?.stack || err?.message || String(err)}`);
@@ -15,7 +16,7 @@ function trackRuntimeErrors(page) {
   });
   page.on("requestfailed", (req) => {
     const url = req.url();
-    if (url.startsWith("http://127.0.0.1:4173") || url.startsWith("http://localhost:4173")) {
+    if (new URL(url).origin === origin) {
       errors.push(`requestfailed: ${url} (${req.failure()?.errorText || "failed"})`);
     }
   });
@@ -103,12 +104,12 @@ test.describe("Cubing.cc production E2E verification", () => {
     await expect(page.locator("#studyViewContainer")).toBeVisible();
     await expect(page.locator("#studyViewContainer")).not.toBeEmpty();
 
-    await page.click('.puzzle-btn[data-puzzle="222"]');
-    await expect(page.locator('.puzzle-btn[data-puzzle="222"]')).toHaveAttribute("aria-pressed", "true");
+    await page.selectOption("#puzzleSelect", "222");
+    await expect(page.locator("#puzzleSelect")).toHaveValue("222");
     await expect(page.locator("#studyViewContainer")).not.toBeEmpty();
 
-    await page.click('.puzzle-btn[data-puzzle="333"]');
-    await expect(page.locator('.puzzle-btn[data-puzzle="333"]')).toHaveAttribute("aria-pressed", "true");
+    await page.selectOption("#puzzleSelect", "333");
+    await expect(page.locator("#puzzleSelect")).toHaveValue("333");
 
     // Train mode: Recognition -> Alg Drill -> Timed Drills -> Simulate
     await page.click('.mode-btn[data-mode="practice"]');
@@ -244,6 +245,10 @@ test.describe("Cubing.cc production E2E verification", () => {
       await expect(statsPanel).toBeVisible();
     }
 
+    // Opening History navigates to the log. Return to Solve for the top-of-page test.
+    await page.click('.mode-btn[data-mode="solve"]');
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+
     // Case 1: Settings modal opened at top of page — wheeling over dialog or backdrop must not scroll background
     await page.click("#settingsBtn");
     const settingsModal = page.locator("#settingsModal");
@@ -331,8 +336,8 @@ test.describe("Cubing.cc production E2E verification", () => {
     await expect(page.locator("#solveSurface")).toBeVisible();
 
     // Switch to 2x2 so 1st Layer Practice target is available
-    await page.click('.puzzle-btn[data-puzzle="222"]');
-    await expect(page.locator('.puzzle-btn[data-puzzle="222"]')).toHaveAttribute("aria-pressed", "true");
+    await page.selectOption("#puzzleSelect", "222");
+    await expect(page.locator("#puzzleSelect")).toHaveValue("222");
 
     const fullSessionId = await page.locator("#solveSessionSelect").inputValue();
     expect(fullSessionId.length).toBeGreaterThan(0);
@@ -395,8 +400,8 @@ test.describe("Cubing.cc production E2E verification", () => {
     await expect(page.locator("#solveSurface")).toBeVisible();
 
     // Switch to 2x2 and record a Spacebar solve so the session log has a 2x2 solve with scramble
-    await page.click('.puzzle-btn[data-puzzle="222"]');
-    await expect(page.locator('.puzzle-btn[data-puzzle="222"]')).toHaveAttribute("aria-pressed", "true");
+    await page.selectOption("#puzzleSelect", "222");
+    await expect(page.locator("#puzzleSelect")).toHaveValue("222");
 
     const inspBtn = page.locator("#quickToggleInspectionBtn");
     if ((await inspBtn.getAttribute("aria-pressed")) === "true") {

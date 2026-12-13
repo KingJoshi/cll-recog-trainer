@@ -28,20 +28,14 @@
     color: #f87171;
   }
 
-  .app-header .puzzle-btn:not(.active) .beta-sup,
   .track-btn.active .beta-sup,
   .track-btn[aria-pressed="true"] .beta-sup,
-  .btn-primary .beta-sup,
-  [data-theme="dark"] .puzzle-btn.active .beta-sup {
+  .btn-primary .beta-sup {
     background: rgba(255, 255, 255, 0.94);
     color: #b91c1c;
     padding: 1px 3.5px;
     border-radius: 3px;
     line-height: 1;
     text-shadow: none;
-  }
-
-  .puzzle-btn.active .beta-sup {
-    color: #dc2626;
   }
 }

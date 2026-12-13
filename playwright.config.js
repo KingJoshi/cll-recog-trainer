@@ -1,5 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
 
+// An unrelated Vite preview may already be running on the default port.
+const port = 47183;
+const baseURL = `http://127.0.0.1:${port}`;
+
 export default defineConfig({
   testDir: "./e2e",
   timeout: 30000,
@@ -11,7 +15,7 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
   use: {
-    baseURL: "http://127.0.0.1:4173",
+    baseURL,
     trace: "on-first-retry",
     screenshot: "only-on-failure"
   },
@@ -27,9 +31,9 @@ export default defineConfig({
     }
   ],
   webServer: {
-    command: "npx vite preview --port 4173 --host 127.0.0.1 --strictPort",
-    url: "http://127.0.0.1:4173",
-    reuseExistingServer: !process.env.CI,
+    command: `npx vite preview --port ${port} --host 127.0.0.1 --strictPort`,
+    url: baseURL,
+    reuseExistingServer: false,
     timeout: 30000
   }
 });

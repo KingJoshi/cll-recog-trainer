@@ -288,7 +288,7 @@ export function createSessionLimitController({
     if (toggleBtn) {
       toggleBtn.classList.remove("is-limit-active", "is-limit-paused", "is-limit-warning", "is-limit-expired");
       if (status === "idle") {
-        toggleBtn.textContent = "⏱ Limit";
+        toggleBtn.textContent = "Session limit";
         toggleBtn.setAttribute("aria-pressed", "false");
       } else if (status === "running") {
         toggleBtn.textContent = `⏱ ${timeText}`;

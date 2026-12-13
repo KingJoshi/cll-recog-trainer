@@ -710,11 +710,7 @@ export function createSessionLogView({
       `;
     }
 
-    const solveLogHint = is3x3Puzzle
-      ? "Click any column header to sort · Tap any row for full CFOP breakdown &amp; 3D replay"
-      : (is2x2Puzzle
-          ? "Click any column header to sort · Tap any row for full 1st Layer &amp; CLL breakdown &amp; 3D replay"
-          : "Click any column header to sort · Tap any row for solve details");
+    const solveLogHint = "Select a heading to sort or a solve to see details.";
 
     html += `
       <div class="stats-subwidget stats-subwidget-log ${s.solveLogOpen ? "" : "is-collapsed"}" data-stats-widget="solveLog">
@@ -771,7 +767,15 @@ export function createSessionLogView({
     };
     const rowSelClass = (sv, origIdx) => (showCbCol && isAnalyzableSolve(sv) && viewState.selectedReanalyzeIndices.has(origIdx) ? " is-reanalyze-selected" : "");
 
-    if (is3x3Puzzle && !isAdvanced) {
+    // Reuse the time / target / scramble table when no phase data was recorded.
+    const manualLog = !isAdvanced && !showCbCol && !analyzableEntries.length &&
+      displaySolves.every(sv => {
+        if (sv.id || (sv.target && sv.target !== "full")) return false;
+        const splits = analysisCache.get(sv)?.splits;
+        return !splits || !Object.values(splits).some(value => value != null);
+      });
+
+    if (is3x3Puzzle && !isAdvanced && !manualLog) {
       html += `
         <div class="cfop-table-scroll">
           <table class="layer-log-table cfop-solve-log-table is-basic-log">
@@ -862,7 +866,7 @@ export function createSessionLogView({
         </div>
       </div>
       `;
-    } else if (is3x3Puzzle) {
+    } else if (is3x3Puzzle && isAdvanced) {
       html += `
         <div class="cfop-table-scroll">
           <table class="layer-log-table cfop-solve-log-table">
@@ -1029,7 +1033,7 @@ export function createSessionLogView({
           ...metricOpts
         });
       }
-    } else if (is2x2Puzzle && !isAdvanced) {
+    } else if (is2x2Puzzle && !isAdvanced && !manualLog) {
       const layerHdr = twoByTwoMethod === "ortega" ? "1st Face" : "1st Layer";
       const llHdr = twoByTwoMethod === "ortega" ? "OLL+PBL" : "CLL";
       html += `
@@ -1120,7 +1124,7 @@ export function createSessionLogView({
         </div>
       </div>
       `;
-    } else if (is2x2Puzzle) {
+    } else if (is2x2Puzzle && isAdvanced) {
       const layerHdr = twoByTwoMethod === "ortega" ? "1st Face" : "1st Layer";
       const llHdr = twoByTwoMethod === "ortega" ? "OLL+PBL" : (twoByTwoMethod === "auto" ? "CLL / LL" : "CLL");
       html += `
@@ -1276,11 +1280,11 @@ export function createSessionLogView({
           <table class="layer-log-table standard-solve-log-table is-basic-log">
             <thead>
               <tr>
-                <th scope="col" class="sortable" data-log-sort="num" style="width: 44px;">#<span class="sort-icon">${logSortArrow("num")}</span></th>
-                <th scope="col" class="sortable" data-log-sort="ms" style="width: 110px;">Time<span class="sort-icon">${logSortArrow("ms")}</span></th>
-                <th scope="col" class="sortable" data-log-sort="id" style="width: 140px;">Case / Target<span class="sort-icon">${logSortArrow("id")}</span></th>
-                <th scope="col">Scramble</th>
-                <th scope="col" style="width: 84px;">Actions</th>
+                <th scope="col" class="sortable" data-log-sort="num">#<span class="sort-icon">${logSortArrow("num")}</span></th>
+                <th scope="col" class="sortable" data-log-sort="ms">Time<span class="sort-icon">${logSortArrow("ms")}</span></th>
+                <th scope="col" class="sortable" data-log-sort="id">Case / Target<span class="sort-icon">${logSortArrow("id")}</span></th>
+                <th scope="col" class="standard-log-scramble-cell">Scramble</th>
+                <th scope="col">Actions</th>
               </tr>
             </thead>
             <tbody>

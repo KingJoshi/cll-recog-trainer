@@ -318,7 +318,7 @@ export function createNavScrambleOrchestrator({
         updateSolveOrientationLabel(describeTrainingBottomOrientation(s.scramble, s.solveTarget));
         if (solveScrambleSubtext) {
           solveScrambleSubtext.hidden = false;
-          solveScrambleSubtext.textContent = `${targetTrack.shortName || s.solveTarget}: ${caseObj.shortName || caseObj.name} (${caseObj.group})`;
+          solveScrambleSubtext.textContent = caseObj.shortName || caseObj.name || caseObj.id;
         }
         widgets?.updateLayerSolutions?.(s.scrambleMoves);
       }

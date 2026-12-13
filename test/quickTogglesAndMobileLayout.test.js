@@ -29,7 +29,6 @@ function createMockElement(tagName = 'div', id = '') {
   const attrs = new Map();
   const classes = new Set();
   const listeners = new Map();
-  const children = [];
   return {
     tagName: tagName.toUpperCase(),
     id,
@@ -63,16 +62,6 @@ function createMockElement(tagName = 'div', id = '') {
     },
     blur() {
       this.blurred = true;
-    },
-    appendChild(child) {
-      children.push(child);
-      return child;
-    },
-    querySelector(sel) {
-      if (sel === '.quick-dock-chevron') {
-        return children.find(c => c.classList?.contains('quick-dock-chevron')) || null;
-      }
-      return null;
     }
   };
 }
@@ -81,11 +70,6 @@ function createMockDocument() {
   const byId = new Map();
   const dock = createMockElement('aside', 'quickTogglesDock');
   const collapseBtn = createMockElement('button', 'quickTogglesCollapseBtn');
-  const chevron = createMockElement('span', '');
-  chevron.classList.add('quick-dock-chevron');
-  chevron.textContent = '›';
-  collapseBtn.appendChild(chevron);
-
   const listEl = createMockElement('div', 'quickTogglesList');
   const reflectionBtn = createMockElement('button', 'quickToggleReflectionBtn');
   const cubeBtn = createMockElement('button', 'quickToggleCubeBtn');
@@ -101,7 +85,6 @@ function createMockDocument() {
 
   return {
     byId,
-    chevron,
     documentElement: {
       style: {
         setProperty() {},
@@ -419,7 +402,7 @@ test('createQuickTogglesController toggles all 5 options, persists collapse stat
     assert.equal(dock.classList.contains('is-collapsed'), true);
     assert.equal(listEl.hidden, true);
     assert.equal(collapseBtn.getAttribute('aria-expanded'), 'false');
-    assert.equal(mockDoc.chevron.textContent, '‹');
+    assert.equal(collapseBtn.getAttribute('aria-label'), 'Open quick settings');
     assert.equal(mem.getItem(QUICK_TOGGLES_COLLAPSED_KEY), 'true');
 
     // Re-instantiate controller and verify collapsed state persisted
@@ -446,7 +429,7 @@ test('createQuickTogglesController toggles all 5 options, persists collapse stat
   }
 });
 
-test('HTML and CSS contain mobile single-row header dropdown, compact single-screen solve layout, and quick toggles dock', () => {
+test('HTML and CSS contain a header event picker, compact solve layout and floating side panel', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const headerCss = fs.readFileSync(new URL('../src/styles/features/header.css', import.meta.url), 'utf8');
   const stageCss = fs.readFileSync(new URL('../src/styles/features/stage.css', import.meta.url), 'utf8');
@@ -463,14 +446,14 @@ test('HTML and CSS contain mobile single-row header dropdown, compact single-scr
   assert.ok(html.includes('id="quickToggleSolutionsBtn"'));
   assert.ok(html.includes('id="quickToggleStatsBtn"'));
 
-  assert.match(headerCss, /\.puzzle-select\s*\{\s*display:\s*none;/);
-  assert.match(headerCss, /@media\s*\(max-width:\s*680px\)[\s\S]*?\.app-header[\s\S]*?flex-direction:\s*row/);
-  assert.match(headerCss, /@media\s*\(max-width:\s*680px\)[\s\S]*?\.puzzle-seg\s*\{\s*display:\s*none;/);
-  assert.match(headerCss, /@media\s*\(max-width:\s*680px\)[\s\S]*?\.puzzle-select\s*\{\s*display:\s*inline-block;/);
+  assert.match(html, /<header class="app-header">[^]*?<select id="puzzleSelect"[^]*?<\/header>/);
+  assert.doesNotMatch(html, /workspace-bar|puzzle-seg|>Mirrors</);
+  assert.match(headerCss, /\.puzzle-select\s*\{[^}]*min-height:\s*var\(--tap\)/);
 
   assert.match(stageCss, /@media\s*\(max-width:\s*639\.98px\)[\s\S]*?\.stage\.mode-solve\s+\.cube-card\s+#display-container/);
   assert.match(solveCss, /@media\s*\(max-width:\s*639\.98px\)[\s\S]*?\.solve-timer-pad/);
-  assert.match(quickCss, /\.quick-toggles-dock\s*\{[\s\S]*?position:\s*fixed;/);
+  assert.match(quickCss, /\.quick-toggles-dock\s*\{\s*position:\s*fixed/);
+  assert.match(quickCss, /flex-direction:\s*column/);
   assert.match(quickCss, /body\.is-focus-mode\s+\.quick-toggles-dock/);
   assert.ok(indexCss.includes("@import './features/quickToggles.css';"));
 });

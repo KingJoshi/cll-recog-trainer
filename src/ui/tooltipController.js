@@ -4,13 +4,24 @@ const VIEWPORT_MARGIN = 8;
 
 /**
  * Pure viewport-clamped positioning helper (Node-testable).
- * Places the tooltip below the trigger by default, flipping above if near the bottom edge.
+ * Place side panel hints to the left when possible. Other hints open below
+ * the trigger by default and flip above near the bottom edge.
  */
-export function computeTooltipPosition(triggerRect, tipRect, viewport, gap = 8) {
+export function computeTooltipPosition(triggerRect, tipRect, viewport, gap = 8, preferredSide = "bottom") {
   const vw = Math.max(120, Number(viewport?.width) || 320);
   const vh = Math.max(120, Number(viewport?.height) || 320);
   const tw = Math.min(Number(tipRect?.width) || 180, vw - VIEWPORT_MARGIN * 2);
   const th = Number(tipRect?.height) || 36;
+
+  const maxTop = Math.max(VIEWPORT_MARGIN, vh - th - VIEWPORT_MARGIN);
+  if (preferredSide === "left" && triggerRect.left >= tw + gap + VIEWPORT_MARGIN) {
+    const center = (triggerRect.top + triggerRect.bottom) / 2;
+    return {
+      placement: "left",
+      left: Math.round(triggerRect.left - gap - tw),
+      top: Math.round(Math.max(VIEWPORT_MARGIN, Math.min(maxTop, center - th / 2)))
+    };
+  }
 
   const centeredLeft = (triggerRect?.left || 0) + ((triggerRect?.width || 0) - tw) / 2;
   const maxLeft = Math.max(VIEWPORT_MARGIN, vw - tw - VIEWPORT_MARGIN);
@@ -31,7 +42,6 @@ export function computeTooltipPosition(triggerRect, tipRect, viewport, gap = 8) 
     rawTop = VIEWPORT_MARGIN;
   }
 
-  const maxTop = Math.max(VIEWPORT_MARGIN, vh - th - VIEWPORT_MARGIN);
   const top = Math.round(Math.max(VIEWPORT_MARGIN, Math.min(maxTop, rawTop)));
 
   return { left, top, placement };
@@ -104,10 +114,11 @@ export function createTooltipController({ isEnabled = () => true } = {}) {
 
     const triggerRect = target.getBoundingClientRect();
     const tipRect = tipEl.getBoundingClientRect();
+    const preferredSide = target.closest("[data-tooltip-placement]")?.dataset.tooltipPlacement;
     const pos = computeTooltipPosition(triggerRect, tipRect, {
       width: window.innerWidth || document.documentElement.clientWidth,
       height: window.innerHeight || document.documentElement.clientHeight
-    });
+    }, 8, preferredSide);
 
     tipEl.style.left = `${pos.left}px`;
     tipEl.style.top = `${pos.top}px`;

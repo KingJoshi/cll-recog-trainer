@@ -404,3 +404,14 @@
 }
 
 }
+
+@layer workspace {
+  @media (max-width: 639.98px) {
+    #settingsBody .section-head { flex-wrap: wrap; margin-bottom: 8px; }
+    #settingsBody .bulk-actions { flex: 1 0 100%; }
+    #settingsBody .bulk-actions button { flex: 1 0 auto; padding-inline: 6px; min-height: var(--tap); }
+    #settingsBody :is(.group-toggle, .case-chip, .tag-filter-btn) { min-height: var(--tap); }
+    #settingsBody .case-row { flex-grow: 1; min-width: 0; }
+    #settingsBody .case-chip:not(:has(svg)) { min-width: 40px; flex-grow: 1; }
+  }
+}

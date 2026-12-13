@@ -664,18 +664,6 @@
     color: #fff;
 }
 
-.recog-latency-avg {
-    font-weight: 500;
-    color: var(--muted);
-    font-size: 0.78em;
-}
-
-.recog-feedback-latency {
-    font-size: 0.85em;
-    opacity: 0.85;
-    font-variant-numeric: tabular-nums;
-}
-
 .recognition-mode-toggle-wrap {
     display: flex;
     flex-wrap: wrap;
@@ -1651,4 +1639,185 @@
     color: var(--text);
 }
 
+}
+
+@layer workspace {
+  .alg-drill-stage { padding: 0; border: 0; background: none; }
+  .alg-drill-teleprompter { padding: 16px; background: var(--surface-2); }
+  .alg-drill-tokens-wrap { justify-content: center; }
+  .drill-tok { font-size: 1.15rem; }
+  .alg-drill-action-row .btn { min-height: 44px; }
+  .alg-drill-case-title-row h3 { color: var(--text); }
+  #algDrillConnectCubeBtn { margin-left: auto; }
+  #algDrillManualBtn { min-width: 105px; }
+  .alg-drill-pool-head { flex-wrap: wrap; }
+
+  @media (max-width: 639.98px) {
+    .stage.mode-alg-drill .cube-card #display-container { width: min(46vw,21dvh); }
+    .alg-drill-card { padding: 12px; }
+    .alg-drill-stage { gap: 8px; }
+    .alg-drill-stage-header { flex-wrap: nowrap; gap: 6px; align-items: center; }
+    .alg-drill-case-banner { gap: 6px; }
+    .alg-drill-case-svg { width: 42px; height: 42px; }
+    .alg-drill-case-title-row h3 { font-size: .9rem; }
+    .alg-drill-ble-badge:not(.is-connected) { display: none; }
+    .alg-drill-phase-sub { font-size: .76rem; }
+    .alg-drill-timer-box { min-width: 64px; padding: 6px; }
+    .alg-drill-timer { font-size: 1.1rem; }
+    .alg-drill-teleprompter { padding: 8px; }
+    .drill-tok { min-width: 23px; padding: 3px; font-size: 1rem; }
+    .alg-drill-tokens-wrap { gap: 4px; }
+    .alg-drill-action-row { display: grid; grid-template-columns: 1fr auto 1fr; gap: 5px; }
+    .alg-drill-action-row .btn { padding: 4px 8px; font-size: .86rem; }
+    #algDrillConnectCubeBtn { grid-column: 1/-1; margin: 0; }
+    #algDrillManualBtn { min-width: 0; }
+    .drill-opt-btn { min-height: 34px; }
+    .stage.mode-simulate .cube-card #display-container { width: min(66vw, 33dvh); }
+    .stage.mode-simulate .cube-card { padding: 6px; }
+  }
+}
+
+@layer workspace {
+  /* Keep the question and result in the same slot above the answer keys. */
+  .keypad-range { display: none; }
+  .pll-keypad-grid .named-case { grid-column: span 2; font-size: .82rem; }
+  .casual-recognition { gap: 12px; padding: 20px; }
+  .casual-recognition .recognition-keypad-box {
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+    border: 0;
+  }
+  .casual-recognition :is(.guess-label, .recognition-feedback) {
+    display: grid;
+    place-items: center;
+    min-height: 32px;
+    line-height: 1.25;
+    text-align: center;
+    color: var(--text);
+    font-size: 1rem;
+    font-weight: 650;
+    border-radius: var(--radius-sm);
+    order: 0;
+  }
+  .casual-recognition .guess-label { margin-bottom: 12px; }
+  .casual-recognition .recognition-feedback:not([hidden]) + fieldset .guess-label { display: none; }
+  .casual-recognition .recognition-feedback.correct { background: #e3f7ed; color: #11633d; }
+  .casual-recognition .recognition-feedback.incorrect { background: #fff0ed; color: #a62c20; }
+  [data-theme="dark"] .casual-recognition .recognition-feedback.correct { background: #133e38; color: #92efbf; }
+  [data-theme="dark"] .casual-recognition .recognition-feedback.incorrect { background: #452833; color: #ffb8af; }
+  .casual-recognition .seg-case { margin-top: 8px; }
+  .casual-recognition .seg button:disabled:not(.active) { color: var(--muted); background: var(--surface-2); }
+  .casual-recognition fieldset:enabled .seg button:disabled {
+    text-decoration: line-through;
+    opacity: .55;
+  }
+  .casual-recognition fieldset:disabled button { cursor: default; pointer-events: none; }
+  .casual-recognition .seg button:focus-visible { outline-offset: -4px; }
+  .casual-recognition .recognition-actions { display: flex; gap: 8px; }
+  .casual-recognition .recognition-actions .btn { min-height: var(--tap); flex: 1; }
+  .casual-recognition .recognition-actions .btn-primary { flex: 2; }
+  .casual-recognition .recognition-status-bar {
+    display: grid;
+    order: 3;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0;
+    padding-top: 14px;
+    margin-top: 4px;
+    border-top: 1px solid var(--border);
+  }
+  .recognition-score-item {
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+    font-size: 1rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .recognition-score-item + .recognition-score-item { border-left: 1px solid var(--border); }
+  .recognition-score-item .score-label { color: var(--muted); font-size: .82rem; font-weight: 500; }
+  .recognition-score-item .score-value { white-space: nowrap; }
+  .practice-header:has(#trainingOptions) .recognition-mode-toggle-wrap .btn { border-radius: var(--radius-sm); }
+  @media (min-width: 640px) {
+    .practice-header:has(#trainingOptions) .practice-subtext { display: none; }
+    .practice-header:has(#trainingOptions) .practice-header-controls { display: contents; }
+    .practice-header:has(#trainingOptions) .bottom-layer-picker { order: 1; }
+    .practice-header:has(#trainingOptions) .recognition-mode-toggle-wrap { order: 2; }
+    .practice-header:has(#trainingOptions) .practice-subnav { margin-left: auto; }
+    .practice-header:has(#trainingOptions) .practice-title { font-size: 1.06rem; }
+  }
+  @media (max-width: 639.98px) {
+    .casual-recognition .keypad-range { display: inline; color: var(--muted); }
+    .casual-recognition .guess-label { display: block; line-height: 28px; }
+    .casual-recognition .numbered-cases {
+      /* Reserve the cube's 26dvh plus the header, question and action row. */
+      max-height: clamp(116px, 74dvh - 390px, 234px);
+      overflow-y: auto;
+      scrollbar-gutter: stable;
+      overscroll-behavior-y: contain;
+      padding: 3px;
+      scroll-padding: 3px;
+    }
+    .casual-recognition .numbered-cases button { padding-inline: 2px; }
+    .stage.mode-practice:has(.casual-recognition) .cube-card #display-container {
+      width: min(100%, 260px, 26dvh);
+    }
+    #trainingOptions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      min-height: var(--tap);
+      padding: 0 10px;
+      border-radius: var(--radius-sm);
+      background: transparent;
+      border: 0;
+      color: var(--muted);
+      font-size: .84rem;
+      font-weight: 500;
+    }
+    #trainingOptions > span:last-child { display: inline-flex; gap: 6px; align-items: center; color: var(--primary-dark); font-weight: 600; }
+    #trainingOptions .chevron { width: 7px; height: 7px; border-color: currentColor; }
+    #trainingOptions[aria-expanded="true"] .chevron { transform: rotate(225deg); margin-top: 6px; }
+    .practice-header:has(#trainingOptions[aria-expanded="true"]) {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      border-radius: var(--radius);
+      gap: 0;
+    }
+    #trainingOptions ~ #practiceOptions { padding: 0 10px 10px; gap: 8px; }
+    #trainingOptions ~ #practiceOptions :is(.practice-subnav-btn, .btn-xs) {
+      min-height: var(--tap);
+      justify-content: center;
+      border-radius: var(--radius-sm);
+    }
+    #practiceOptions .bottom-layer-picker { width: 100%; }
+    #practiceOptions .bottom-layer-faces button { min-height: var(--tap); justify-content: center; border-radius: var(--radius-sm); }
+    #practiceOptions .bottom-layer-faces {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    #practiceOptions .ui-chip-divider { display: none; }
+    #practiceOptions .practice-subnav { flex: 1 0 auto; }
+    #practiceOptions .practice-subnav-btn { padding-inline: 7px; flex: 1; }
+    .stage.mode-practice .casual-recognition { padding: 10px; gap: 8px; }
+    .casual-recognition :is(.guess-label, .recognition-feedback) { min-height: 28px; font-size: .91rem; }
+    .casual-recognition .guess-label { margin-bottom: 8px; }
+    .casual-recognition .seg-case { margin-top: 6px; }
+    .casual-recognition .recognition-auf-picker { margin-top: 8px; padding-top: 8px; gap: 5px; }
+    .casual-recognition .auf-picker-buttons {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 1.3fr repeat(3, 1fr);
+      gap: 5px;
+    }
+    .casual-recognition .btn-recog-auf { min-width: 0; padding-inline: 3px; }
+    .casual-recognition .recog-auf-alg-hint code { display: block; margin-top: 4px; overflow-wrap: anywhere; }
+    .casual-recognition .recognition-status-bar { padding-top: 9px; margin-top: 3px; }
+    .recognition-score-item { font-size: clamp(.78rem, 3.8vw, .94rem); gap: 2px; }
+    .recognition-score-item .score-label { font-size: .76rem; }
+  }
+  @media (max-height: 700px) and (max-width: 639.98px) {
+    .stage.mode-practice:has(.casual-recognition) .cube-card #display-container { width: min(100%, 21dvh); }
+  }
 }

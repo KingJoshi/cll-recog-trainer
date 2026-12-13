@@ -1,5 +1,23 @@
 import { PUZZLES, getSolveTargetsForPuzzle } from "../data/algRegistry.js";
-import { isTrackEnabled, isSimulateViewMode } from "../state/appStore.js";
+import {
+  DEFAULT_VISIBLE_EVENTS, VALID_PUZZLES, isBetaPuzzle, isExperimentalEnabled,
+  isPuzzleEnabled, isTrackEnabled, isSimulateViewMode, sanitizeVisibleEvents
+} from "../state/appStore.js";
+
+export function puzzleOptionsFor(state) {
+  const visible = sanitizeVisibleEvents(state.visibleEvents, state.showExtraWcaEvents)
+    .filter(id => isPuzzleEnabled(state, id));
+  const enabled = visible.length ? visible : DEFAULT_VISIBLE_EVENTS;
+  const options = VALID_PUZZLES
+    .filter(id => enabled.includes(id) || (id === state.currentPuzzle && isPuzzleEnabled(state, id)))
+    .map(id => ({ id, label: PUZZLES[id].shortName + (isBetaPuzzle(id) ? " β" : "") }));
+  if (isExperimentalEnabled(state, "customEvents")) {
+    for (const event of state.customEvents || []) {
+      options.push({ id: event.id, label: (event.shortName || event.name) + " β" });
+    }
+  }
+  return options;
+}
 
 export function visibleTracksFor(state) {
   const { mode, currentPuzzle, trainSubMode } = state;

@@ -33,7 +33,7 @@ test("concurrent same-session solves survive a delayed cross-tab notification", 
 
 test("manual timed drill without a smart cube records timer time", async ({ page }) => {
   await boot(page);
-  await page.click('[data-puzzle="222"]');
+  await page.selectOption("#puzzleSelect", "222");
   await page.click('[data-mode="practice"]');
   await page.click('[data-train-submode="timed-drill"]');
   await disableInspection(page);
