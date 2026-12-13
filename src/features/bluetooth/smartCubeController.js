@@ -537,7 +537,7 @@ export function createSmartCubeController({
   }
 
   function openBluetoothModal(opts = {}) {
-    void preloadSmartCube();
+    void preloadSmartCube().catch(() => {});
     prepareDevicesView(opts);
     if (onOpenDevicesTab) {
       onOpenDevicesTab();

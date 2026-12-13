@@ -1,3 +1,4 @@
+import { loadSmartCubeBluetooth } from '../../cube/bleLoader.js';
 // Unified Settings Modal (Theme, Orientation/AUF/Hint toggles, 2x2 Layer & 3x3 Cross Faces, Color Palette, Bluetooth reset)
 
 import {
@@ -120,6 +121,7 @@ export function createSettingsModalController({
         sessionsManagerDirty = false;
       }
     } else if (activeTab === "devices") {
+      void loadSmartCubeBluetooth().catch(() => {});
       getSmartCubeCtrl()?.syncExperimentalDevicesUI?.();
       getSmartCubeCtrl()?.updateBluetoothUI?.();
     } else if (activeTab === "sync") {

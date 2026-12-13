@@ -21,7 +21,6 @@ import {
   exportLocalSyncPayload,
   applyMergedSyncPayload
 } from './syncStorage.js';
-import { performShardedDriveSync } from './driveShardStore.js';
 import { createSyncShardCache } from './syncShardCache.js';
 
 export const DRIVE_SYNC_FILENAME = "speedcube-trainer-sync.json";
@@ -730,6 +729,7 @@ export class GoogleDriveSyncService {
     const isStaleSession = () => epoch !== this._syncEpoch || !this.isSignedIn();
     if (this.useShardedSync) {
       const accountKey = this.meta?.sub || this.meta?.email || "";
+      const { performShardedDriveSync } = await import("./driveShardStore.js");
       const shardedRes = await performShardedDriveSync({
         driveFetch: (url, tok, opts) => this._driveFetch(url, tok, opts),
         accessToken,

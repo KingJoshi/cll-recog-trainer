@@ -37,6 +37,7 @@ import {
   loadSessions,
   saveSessions,
   saveSessionsToIdb,
+  waitForSessionWrites,
   loadSessionsFromIdbOnly,
   getActiveSessionId,
   setActiveSessionId,
@@ -89,7 +90,8 @@ import {
   sanitizeHexColor,
   sanitizeStoredStats
 } from './appStoreDefaults.js';
-import { normalizeFMoveMode } from '../layerSolver.js';
+import { updateSolveSummary } from '../services/solveStats.js';
+import { normalizeFMoveMode } from '../services/fMoveMode.js';
 import {
   buildSettingsPayload,
   buildUiCookiePayload,
@@ -145,6 +147,7 @@ export class AppStore {
     this.listeners = new Set();
     this._isHydrating = false;
     this._idbHydrated = !isIndexedDbAvailable();
+    this._pendingAppends = new Map();
     this._idbReadError = false;
     this._idbHydratePromise = null;
     this._sessionsModifiedBeforeIdbHydrate = false;
@@ -507,10 +510,37 @@ export class AppStore {
       solves.splice(0, solves.length - MAX_SOLVES);
     }
     if (session.id === s.activeSessionId) s.lastSolve = solve;
-    this.setSolves(solves, session);
+    this.setSolves(solves, session, { appended: true });
+    if (isIndexedDbAvailable()) {
+      this._pendingAppends.set(solve.uid, { sessionId: session.id, solve });
+      void this.whenIdbHydrated().then(async () => {
+        if (this._idbHydrated && await waitForSessionWrites()) this._pendingAppends.delete(solve.uid);
+      });
+    }
   }
 
-  setSolves(nextSolves, sess = this.getActiveSession()) {
+  // A navigation can abort a transaction after the time is shown. Only
+  // journal uncommitted solves in this tab, and never replay a deleted time.
+  savePendingAppends() {
+    const pending = [...this._pendingAppends.values()].filter(({ sessionId, solve }) =>
+      this.state.sessions.find(item => item.id === sessionId)?.solves?.some(s => s.uid === solve.uid));
+    if (pending.length) writeSessionStorageJSON("cll_pending_appends", pending);
+  }
+
+  async recoverPendingAppends() {
+    if (!this._idbHydrated) return;
+    const pending = readSessionStorageJSON("cll_pending_appends", []);
+    if (!Array.isArray(pending) || !pending.length) return;
+    for (const { sessionId, solve } of pending) {
+      if (!solve?.uid || !Number.isFinite(solve.ms)) continue;
+      if (this.state.sessions.some(session => session.solves?.some(s => s.uid === solve.uid))) continue;
+      this.appendSolve(sessionId, solve);
+    }
+    if (await waitForSessionWrites()) writeSessionStorageJSON("cll_pending_appends", []);
+  }
+
+  setSolves(nextSolves, sess = this.getActiveSession(), { appended = false } = {}) {
+    updateSolveSummary(nextSolves, appended);
     sess.solves = nextSolves;
     sess.lastUsedAt = Date.now();
     this.saveSessions({ silent: true });

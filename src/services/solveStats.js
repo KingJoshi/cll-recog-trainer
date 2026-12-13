@@ -316,6 +316,49 @@ export function getBestAverageOfN(solves, n) {
   return best;
 }
 
+const summaries = new WeakMap();
+const averageSizes = [5, 12, 100];
+
+function betterTime(previous, next) {
+  if (!Number.isFinite(next) || next < 0) return previous;
+  return previous == null ? next : Math.min(previous, next);
+}
+
+function calculateSummary(solves, previous) {
+  const recent = solves.slice(-100).reverse();
+  const summary = { count: solves.length, bestSingle: previous?.bestSingle ?? null };
+  if (previous) {
+    summary.bestSingle = betterTime(summary.bestSingle, getSolveTime(recent[0]));
+  } else {
+    for (const solve of solves) summary.bestSingle = betterTime(summary.bestSingle, getSolveTime(solve));
+  }
+  for (const n of averageSizes) {
+    const current = computeAverageOfN(recent, n);
+    summary["curAo" + n] = current;
+    summary["bestAo" + n] = previous
+      ? betterTime(previous["bestAo" + n], current)
+      : getBestAverageOfN(solves, n);
+  }
+  summaries.set(solves, summary);
+  return summary;
+}
+
+// The store explicitly announces appends. Imports, edits, removals and
+// truncations cannot be inferred from length and must invalidate the cache.
+export function updateSolveSummary(solves, appended = false) {
+  const cached = summaries.get(solves);
+  if (appended && cached && cached.count === solves.length - 1) {
+    calculateSummary(solves, cached);
+  } else {
+    summaries.delete(solves);
+  }
+}
+
+export function getSolveSummary(solves) {
+  const cached = summaries.get(solves);
+  return cached?.count === solves.length ? cached : calculateSummary(solves);
+}
+
 export function computeStats(solves = []) {
   const validTimes = solves
     .map(s => getSolveTime(s))

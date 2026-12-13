@@ -40,15 +40,8 @@ const UNROTATE = {
 
 export const FACE_ORDER = { white: 0, yellow: 1, green: 2, blue: 3, red: 4, orange: 5 };
 
-export const VALID_FMOVE_MODES = ['no-f', 'sledge-only', 'allow'];
-
-/**
- * Normalize an F-move preference string (`'no-f' | 'sledge-only' | 'allow'`).
- */
-export function normalizeFMoveMode(val, fallback = 'allow') {
-    const clean = typeof val === 'string' ? val.trim().toLowerCase() : '';
-    return VALID_FMOVE_MODES.includes(clean) ? clean : fallback;
-}
+import { normalizeFMoveMode } from './services/fMoveMode.js';
+export { normalizeFMoveMode, VALID_FMOVE_MODES } from './services/fMoveMode.js';
 
 export const COMMON_ALG_F_SEQUENCES = [
     // Sledge / Hedge and R2 variants (F2L, OLL, CLL)

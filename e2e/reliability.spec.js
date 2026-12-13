@@ -62,3 +62,23 @@ test("last solve deletion can be cancelled", async ({ page }) => {
   await confirm.getByRole("button", { name: "Delete", exact: true }).click();
   await expect.poll(async () => (await storedSolves(page)).length).toBe(0);
 });
+
+test("a reload recovers a solve if its write transaction was interrupted", async ({ page }) => {
+  await boot(page);
+  await disableInspection(page);
+  await start(page);
+  await page.evaluate(() => {
+    const transaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (store, mode, ...args) {
+      const tx = transaction.call(this, store, mode, ...args);
+      if (mode === "readwrite") tx.abort();
+      return tx;
+    };
+  });
+  await page.keyboard.press("Space");
+  await expect(page.locator("#solveSessionSelect option:checked")).toContainText("(1)");
+  await page.reload();
+  await expect.poll(async () => (await storedSolves(page)).length).toBe(1);
+  await page.reload();
+  await expect(page.locator("#solveSessionSelect option:checked")).toContainText("(1)");
+});

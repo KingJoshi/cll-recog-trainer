@@ -1148,10 +1148,12 @@ const pwaInstallCtrl = createPwaInstallController({
 pwaInstallCtrl.init();
 
 appStore.initCrossTabSync();
+window.addEventListener("pagehide", () => appStore.savePendingAppends());
 
 (async () => {
   try {
     const idbRes = await appStore.hydrateFromIndexedDb();
+    await appStore.recoverPendingAppends();
     if (idbRes?.hydrated) {
       refreshAllViewsAfterHydrate();
     }
