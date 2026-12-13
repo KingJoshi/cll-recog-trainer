@@ -30,7 +30,7 @@ test("Cloud Sync initializes Google sign-in on demand without manual setup", asy
   await expect.poll(clientId).toBeTruthy();
 });
 
-test("Solve layout preserves the session, supports Zen and remembers Performance", async ({ page }) => {
+test("Solve layout preserves the session, supports Zen and remembers Stats", async ({ page }) => {
   await boot(page);
   const layout = page.getByLabel("Solve layout", { exact: true });
   const session = page.locator("#solveSessionSelect");
@@ -38,7 +38,7 @@ test("Solve layout preserves the session, supports Zen and remembers Performance
   const scramble = await page.locator("#solveScrambleText").textContent();
   await expect(layout).toHaveValue("balanced");
   await expect(page.locator("#sessionMetrics strong").first()).toHaveText("0");
-  await layout.selectOption("performance");
+  await layout.selectOption({ label: "Stats" });
   await layout.selectOption("zen");
   await expect(page.locator(".app-header")).toBeHidden();
   await expect(page.locator(".cube-card")).toBeHidden();
@@ -50,6 +50,7 @@ test("Solve layout preserves the session, supports Zen and remembers Performance
   await expect(page.locator("#solveScrambleText")).toHaveText(scramble);
   await page.reload();
   await expect(layout).toHaveValue("performance");
+  await expect(layout.locator("option:checked")).toHaveText("Stats");
   await layout.selectOption("balanced");
   await expect(page.locator(".stage")).toHaveAttribute("data-layout", "balanced");
 });
@@ -113,5 +114,7 @@ test.describe("mobile Solve controls", () => {
       await expect(select).toBeInViewport({ ratio: 1 });
       expect((await select.boundingBox()).height).toBeGreaterThanOrEqual(44);
     }
+    await page.locator("#solveLayout").selectOption({ label: "Stats" });
+    await expect(page.locator(".stage")).toHaveAttribute("data-layout", "performance");
   });
 });
