@@ -90,7 +90,6 @@ export function createSmartCubeController({
 } = {}) {
   const bluetoothBtn = typeof document !== "undefined" ? document.getElementById("bluetoothBtn") : null;
   const bluetoothHeaderDot = typeof document !== "undefined" ? document.getElementById("bluetoothHeaderDot") : null;
-  const settingsModal = typeof document !== "undefined" ? document.getElementById("settingsModal") : null;
   const btDiagModal = typeof document !== "undefined" ? document.getElementById("btDiagModal") : null;
   const btDiagModalCloseBtn = typeof document !== "undefined" ? document.getElementById("btDiagModalCloseBtn") : null;
   const btDiagModalDismissBtn = typeof document !== "undefined" ? document.getElementById("btDiagModalDismissBtn") : null;
@@ -545,6 +544,7 @@ export function createSmartCubeController({
   }
 
   function closeBluetoothModal() {
+    const settingsModal = typeof document !== "undefined" && document.getElementById("settingsModal");
     if (settingsModal && modalManager.isOpen?.(settingsModal)) {
       modalManager.close(settingsModal);
     }

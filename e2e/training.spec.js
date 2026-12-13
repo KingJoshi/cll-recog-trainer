@@ -28,6 +28,16 @@ test("filtered Learn pool stays temporary until explicitly saved", async ({ page
   await expect(page.locator("#selectionCount")).toContainText("4 / 40");
 });
 
+test("a case detail launches a one-case drill without replacing Active Cases", async ({ page }) => {
+  await learnCLL(page);
+  await page.click('[data-view="hybrid"]');
+  const id = await page.locator("#studyPracticeThisBtn").getAttribute("data-case-id");
+  await page.click("#studyPracticeThisBtn");
+  await expect(page.locator("[data-pool-jump]")).toHaveCount(1);
+  await expect(page.locator("[data-pool-jump]")).toContainText(id);
+  await expect(page.locator("#selectionCount")).toContainText("40 / 40");
+});
+
 test("CLL remains selected in timed drills", async ({ page }) => {
   await learnCLL(page);
   await page.click('[data-mode="practice"]');
@@ -71,6 +81,24 @@ for (const [width, height] of [[360, 740], [390, 844]]) {
 
 test.describe("phone timer", () => {
   test.use({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });
+  test("mobile Settings shows the section picker and keeps filters and bulk actions optional", async ({ page }) => {
+    await boot(page);
+    await expect(page.locator("#settingsModal")).toHaveCount(0);
+    await page.tap("#settingsBtn");
+    await page.selectOption("#settingsCategory", "sessions");
+    await expect(page.locator("#settingsMobileNew")).toBeVisible();
+    await expect(page.locator("#settingsSessionsTargetFilter")).toBeHidden();
+    await page.tap("#settingsMoreActions");
+    await expect(page.locator("#settingsSessionsTargetFilter")).toBeVisible();
+    await page.tap("#settingsMobileNew");
+    await expect(page.locator("#settingsSessionEditor")).toBeVisible();
+    await page.tap("#settingsModalCloseBtn");
+    await page.tap("#settingsBtn");
+    await expect(page.locator("#settingsModal")).toHaveCount(1);
+    await page.selectOption("#settingsCategory", "devices");
+    await expect(page.locator("#btConnectBtn")).toBeVisible();
+  });
+
   test("a touch hold saves a manual time", async ({ page, context }, info) => {
     await boot(page);
     await page.screenshot({ path: info.outputPath("mobile-solve.png") });

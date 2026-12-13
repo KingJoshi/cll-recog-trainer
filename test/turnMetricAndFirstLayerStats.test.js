@@ -1,3 +1,4 @@
+import { appMarkup } from "./appMarkup.js";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -309,7 +310,7 @@ test('Case breakdown tables default to Median / Trim 10% without Avg/Mean column
 });
 
 test('Settings & Solve Detail HTML expose Turn Metric, Hide-Bad, and interactive 3D Better Layer preview controls', () => {
-  const html = fs.readFileSync(path.join(process.cwd(), 'index.html'), 'utf8');
+  const html = appMarkup;
   assert.ok(html.includes('data-turn-metric="htm"'));
   assert.ok(html.includes('data-turn-metric="qtm"'));
   assert.ok(html.includes('id="settingsDoubleTurnDelayRow"'));

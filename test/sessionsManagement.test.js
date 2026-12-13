@@ -1,3 +1,4 @@
+import { appMarkup } from "./appMarkup.js";
 import fs from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert';
@@ -140,7 +141,7 @@ test('mergeSessionLists and mergeSyncPayloads preserve hiddenFromDropdown and la
 });
 
 test('renderSessionsManagerListHtml and index.html expose Sessions tab controls and MRU list', () => {
-  const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const html = appMarkup;
   assert.ok(html.includes('id="sessionShowInDropdownCheckbox"'));
   assert.ok(html.includes('data-settings-tab="sessions"'));
   assert.ok(html.includes('data-settings-panel="sessions"'));
@@ -214,7 +215,7 @@ test('collectDeletableEmptySessions deletes all empty sessions when puzzle has n
 });
 
 test('Settings Sessions panel includes Delete All Empty, Merge, Target filter, and Split Mixed controls', () => {
-  const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const html = appMarkup;
   assert.ok(html.includes('id="settingsSessionsDeleteEmptyBtn"'));
   assert.ok(html.includes('id="settingsSessionsMergeBtn"'));
   assert.ok(html.includes('id="settingsSessionsMergePanel"'));
@@ -545,7 +546,7 @@ test('UI style guide, button cascade, and Sessions controls distinguish view fil
   assert.ok(xsIdx < subtleIdx, '.btn-xs must precede .btn-subtle');
   assert.ok(xsIdx < dangerIdx, '.btn-xs must precede .btn-danger');
 
-  const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const html = appMarkup;
   const start = html.indexOf('data-settings-panel="sessions"');
   const end = html.indexOf('data-settings-panel="events"');
   assert.ok(start > -1 && end > start);

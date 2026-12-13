@@ -1,3 +1,4 @@
+import { appMarkup } from "./appMarkup.js";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -183,7 +184,7 @@ test('importCubeastSessions merges idempotently into AppStore', () => {
 test('cubeastImport is registered as experimental beta feature and gated across index.html & cloudSyncController', () => {
   assert.ok(EXPERIMENTAL_FEATURE_IDS.includes('cubeastImport'));
 
-  const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const html = appMarkup;
   assert.ok(html.includes('id="settingsExp_cubeastImport"'));
   assert.ok(html.includes('data-experimental-feature="cubeastImport"'));
   assert.ok(html.includes('id="settingsCubeastImportSection" hidden'));

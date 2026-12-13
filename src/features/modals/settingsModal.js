@@ -24,6 +24,20 @@ import { renderSessionsManagerListHtml, createSettingsSessionsTab } from './sett
 
 export { renderSessionsManagerListHtml };
 
+// Move the original controls, preserving device listeners, current values
+// and focus targets. The rest of the modal is created only on first use.
+export function mountSettingsDialog(html) {
+  if (document.getElementById("settingsModal")) return;
+  const shell = document.createElement("template");
+  shell.innerHTML = html;
+  const live = document.getElementById("liveSettingsPanels");
+  for (const slot of shell.content.querySelectorAll("[data-live-panel]")) {
+    const panel = live.querySelector(`[data-settings-panel="${slot.dataset.livePanel}"]`);
+    slot.replaceWith(panel);
+  }
+  live.replaceWith(shell.content);
+}
+
 export function createSettingsModalController({
   appStore,
   modalManager,
@@ -103,8 +117,25 @@ export function createSettingsModalController({
   let activeTab = "general";
   let sessionsManagerDirty = true;
 
+  const category = modal?.querySelector?.("#settingsCategory");
+  const mobileNew = modal?.querySelector?.("#settingsMobileNew");
+  const tools = modal?.querySelector?.("#settingsMoreActions");
+  if (category) {
+    for (const button of settingsNavBtns) {
+      const option = document.createElement("option");
+      option.value = button.dataset.settingsTab;
+      option.textContent = button.querySelector(".settings-nav-label").textContent;
+      category.append(option);
+    }
+    category.onchange = () => setActiveTab(category.value);
+    mobileNew.onclick = () => modal.querySelector("#settingsNewSessionBtn").click();
+    tools.onclick = () => tools.setAttribute("aria-expanded", String(tools.getAttribute("aria-expanded") !== "true"));
+  }
+
   function setActiveTab(tabId = "general") {
     activeTab = tabId || "general";
+    if (category) category.value = activeTab;
+    if (mobileNew) mobileNew.hidden = activeTab !== "sessions";
     settingsNavBtns.forEach(btn => {
       const active = btn.dataset.settingsTab === activeTab;
       btn.classList.toggle("active", active);

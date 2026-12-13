@@ -1013,3 +1013,20 @@
     color: var(--muted);
   }
 }
+
+@layer features {
+    .settings-mobile-nav, #settingsMoreActions { display: none; }
+    @media (max-width: 700px) {
+        #settingsModal .settings-nav, #settingsNewSessionBtn,
+        #settingsMoreActions[aria-expanded="false"] + #sessionTools { display: none; }
+        .settings-mobile-nav {
+            display: flex;
+            gap: 6px;
+            padding: 8px 12px;
+            border-bottom: 1px solid var(--border);
+        }
+        #settingsCategory { flex: 1; min-width: 0; min-height: 44px; }
+        #settingsMoreActions { display: inline-flex; min-height: 44px; margin-bottom: 8px; }
+        #settingsMobileNew { min-height: 44px; }
+    }
+}
