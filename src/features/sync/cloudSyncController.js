@@ -287,8 +287,8 @@ export function createCloudSyncController({
     if (clientIdHint) {
       if (state.storedClientId) {
         clientIdHint.textContent = "Using custom Google OAuth Client ID saved in this browser.";
-      } else if (state.hasEnvClientId) {
-        clientIdHint.textContent = "Using pre-configured Client ID from build environment (VITE_GOOGLE_CLIENT_ID).";
+      } else if (state.clientId) {
+        clientIdHint.textContent = "Google sign-in is configured. Enter a client ID only to use your own Google Cloud project.";
       } else {
         clientIdHint.textContent = "No Google OAuth Client ID configured yet. Follow the 3 steps below to connect your own free Google Cloud project.";
       }
