@@ -142,63 +142,48 @@ export function createNavController({
       trackBar.hidden = true;
       return;
     }
-    trackBar.hidden = false;
-    const pData = PUZZLES[s.currentPuzzle];
-    if (!pData || !pData.tracks) {
-      trackBar.innerHTML = "";
-      return;
-    }
+    const timed = s.mode === "practice" && s.trainSubMode === "timed-drill";
+    const items = timed
+      ? getSolveTargetsForPuzzle(s.currentPuzzle).filter(item =>
+          item.id !== "full" && isTrackEnabled(s, s.currentPuzzle, item.id))
+      : visibleTracksFor(s);
+    const selected = timed ? s.solveTarget : s.currentTrackId;
+    const choose = timed ? setSolveTarget : setTrack;
+    const attr = timed ? "data-solve-target" : "data-track";
 
-    if (s.mode === "practice" && s.trainSubMode === "timed-drill") {
-      const items = getSolveTargetsForPuzzle(s.currentPuzzle).filter(item =>
-        item.id !== "full" && isTrackEnabled(s, s.currentPuzzle, item.id)
-      );
-      if (!items.length) {
-        trackBar.hidden = true;
-        return;
-      }
-      trackBar.classList.toggle("is-dense", items.length >= 6);
-      trackBar.innerHTML = items.map(item => {
-        const active = item.id === s.solveTarget;
-        const tipAttr = item.description ? `data-tooltip="${escapeHtml(item.description)}"` : "";
-        const betaSup = isBetaTrack(s.currentPuzzle, item.id)
-          ? '<sup class="beta-sup" aria-label="Experimental">β</sup>'
-          : "";
-        return `<button type="button" class="track-btn ${active ? "active" : ""}" data-solve-target="${item.id}" aria-pressed="${active}" ${tipAttr}>
-          <span class="track-btn-full">${escapeHtml(item.name)}${betaSup}</span>
-          <span class="track-btn-short">${escapeHtml(item.shortName || item.name)}${betaSup}</span>
-        </button>`;
-      }).join("");
-
-      trackBar.querySelectorAll(".track-btn").forEach(btn => {
-        btn.addEventListener("click", () => {
-          const tgt = btn.dataset.solveTarget;
-          if (tgt) setSolveTarget(tgt);
-        });
-      });
-      return;
-    }
-
-    const visibleTracks = visibleTracksFor(s);
-
-    trackBar.classList.toggle("is-dense", visibleTracks.length >= 6);
-    trackBar.innerHTML = visibleTracks.map(t => {
-      const active = t.id === s.currentTrackId;
-      const tipAttr = t.description ? `data-tooltip="${escapeHtml(t.description)}"` : "";
-      const betaSup = isBetaTrack(s.currentPuzzle, t.id)
+    trackBar.hidden = !items.length;
+    trackBar.classList.toggle("is-dense", items.length >= 6);
+    trackBar.innerHTML = items.map(item => {
+      const active = item.id === selected;
+      const tipAttr = item.description ? `data-tooltip="${escapeHtml(item.description)}"` : "";
+      const betaSup = isBetaTrack(s.currentPuzzle, item.id)
         ? '<sup class="beta-sup" aria-label="Experimental">β</sup>'
         : "";
-      return `<button type="button" class="track-btn ${active ? "active" : ""}" data-track="${t.id}" aria-pressed="${active}" ${tipAttr}>
-        <span class="track-btn-full">${escapeHtml(t.name)}${betaSup}</span>
-        <span class="track-btn-short">${escapeHtml(t.shortName || t.name)}${betaSup}</span>
+      return `<button type="button" class="track-btn ${active ? "active" : ""}" ${attr}="${escapeHtml(item.id)}" aria-pressed="${active}" ${tipAttr}>
+        <span class="track-btn-full">${escapeHtml(item.name)}${betaSup}</span>
+        <span class="track-btn-short">${escapeHtml(item.shortName || item.name)}${betaSup}</span>
       </button>`;
     }).join("");
 
     trackBar.querySelectorAll(".track-btn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        setTrack(btn.dataset.track);
-      });
+      btn.addEventListener("click", () => choose(btn.getAttribute(attr)));
     });
+
+    // The phone picker and desktop tabs share the same filtered tracks and action.
+    if (s.mode === "practice" && items.length) {
+      const picker = document.createElement("select");
+      picker.id = "trainTrackSelect";
+      picker.setAttribute("aria-label", timed ? "Timed drill" : "Training track");
+      for (const item of items) {
+        const option = document.createElement("option");
+        option.value = item.id;
+        option.textContent = (item.shortName || item.name) + (isBetaTrack(s.currentPuzzle, item.id) ? " β" : "");
+        option.selected = item.id === selected;
+        picker.appendChild(option);
+      }
+      picker.addEventListener("change", () => choose(picker.value));
+      trackBar.appendChild(picker);
+    }
   }
 
   function renderStage({ skipActiveViewRender = false } = {}) {

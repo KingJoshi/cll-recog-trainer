@@ -144,7 +144,7 @@
 
     .stage.mode-solve .track-bar,
     .stage.mode-solve .mode-seg,
-    .stage.mode-solve > .settings,
+    .stage.mode-solve > .track-controls,
     .stage.mode-solve .solve-scramble,
     .stage.mode-solve .layer-solutions-widget,
     .stage.mode-solve #crossSolutionsWidget,
@@ -239,7 +239,7 @@
 
     .stage.mode-solve .track-bar,
     .stage.mode-solve .mode-seg,
-    .stage.mode-solve > .settings,
+    .stage.mode-solve > .track-controls,
     .stage.mode-solve .solve-scramble,
     .stage.mode-solve .layer-solutions-widget,
     .stage.mode-solve #crossSolutionsWidget,
@@ -308,12 +308,10 @@
 
     .stage.mode-practice > .mode-seg,
     .stage.mode-practice > .train-submode-bar,
-    .stage.mode-practice > .track-bar,
-    .stage.mode-practice > .settings,
+    .stage.mode-practice > .track-controls,
     .stage.mode-simulate > .mode-seg,
     .stage.mode-simulate > .train-submode-bar,
-    .stage.mode-simulate > .track-bar,
-    .stage.mode-simulate > .settings,
+    .stage.mode-simulate > .track-controls,
     .stage.mode-simulate .layer-solutions-widget {
         grid-column: 1 / -1;
         width: 100%;
@@ -406,8 +404,7 @@
 
     body.is-desktop-multipane:not(.is-focus-mode) .stage.mode-solve > .mode-seg,
     body.is-desktop-multipane:not(.is-focus-mode) .stage.mode-solve > .train-submode-bar,
-    body.is-desktop-multipane:not(.is-focus-mode) .stage.mode-solve > .track-bar,
-    body.is-desktop-multipane:not(.is-focus-mode) .stage.mode-solve > .settings {
+    body.is-desktop-multipane:not(.is-focus-mode) .stage.mode-solve > .track-controls {
         grid-column: 1 / -1;
     }
 

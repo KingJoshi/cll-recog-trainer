@@ -82,6 +82,58 @@ test("the header remembers the event and the side panel stays clear of the cube"
   await expect(page.locator("#quickToggleSolutionsBtn")).toHaveText(/1st (Face|Layer) Solutions/);
 });
 
+test.describe("phone training", () => {
+  test.use({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });
+
+  test("the last OLL answer stays in view through verification", async ({ page }) => {
+    await boot(page);
+    await page.tap('.mode-btn[data-mode="practice"]');
+    await page.selectOption("#trainTrackSelect", "oll");
+    const key = page.locator('#recognitionKeypad [data-case="oll-57"]');
+    await key.scrollIntoViewIfNeeded();
+    await key.tap();
+    await expect(key).toHaveAttribute("aria-pressed", "true");
+    await expect(key).toBeInViewport({ ratio: 1 });
+    await expect(page.locator("#verifyRecognitionBtn")).toBeInViewport({ ratio: 1 });
+    await page.tap("#verifyRecognitionBtn");
+    await expect(key).toBeInViewport({ ratio: 1 });
+    await expect(page.locator("#recognitionFeedback")).toBeVisible();
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await page.tap("#nextRecognitionScrambleBtn");
+    await expect(page.locator('#recognitionKeypad [data-case="oll-01"]')).toBeInViewport({ ratio: 1 });
+  });
+
+  test("the track picker and active cases work across recognition and timed drills", async ({ page }) => {
+    await boot(page);
+    await page.selectOption("#puzzleSelect", "222");
+    await page.tap('.mode-btn[data-mode="practice"]');
+    const track = page.locator("#trainTrackSelect");
+    await expect(track).toBeVisible();
+    await track.selectOption("cll");
+    await expect(page.locator("#recognitionKeypad")).toBeVisible();
+    const cases = page.locator("#settingsToggle");
+    const pickerBox = await track.boundingBox();
+    expect(pickerBox.height).toBeGreaterThanOrEqual(44);
+    expect((await cases.boundingBox()).y).toBeCloseTo(pickerBox.y, 0);
+    await cases.tap();
+    await expect(page.locator("#casePicker")).toBeVisible();
+    await cases.tap();
+    await track.selectOption("eg1");
+    await expect(cases).toHaveAccessibleName(/EG-1/);
+    await page.tap('[data-train-submode="timed-drill"]');
+    await expect(track).toHaveValue("eg1");
+    await track.selectOption("layer");
+    await expect(cases).toBeHidden();
+    await expect(page.locator("#solveTimerPad")).toBeInViewport();
+    await track.selectOption("cll");
+    await expect(cases).toHaveAccessibleName(/CLL/);
+    await page.tap('[data-train-submode="simulate"]');
+    await expect(track).toBeHidden();
+    await page.tap('.mode-btn[data-mode="study"]');
+    await expect(page.locator('#trackBar [data-track="cll"]')).toBeVisible();
+  });
+});
+
 test.describe("mobile Solve controls", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   test("side panel explains its controls and dismisses after use", async ({ page }) => {

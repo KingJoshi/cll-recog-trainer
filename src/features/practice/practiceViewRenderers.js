@@ -141,7 +141,7 @@ export function renderKeypadForTrack(track, { currentPuzzle, guessGroup, guessCa
         <p class="guess-label">Which ${currentPuzzle === "444" ? "4x4" : "5x5"} Parity is it?</p>
         <div class="ortega-pill-row" style="flex-wrap: wrap; gap: 8px;">
           ${parityCases.map(c => `
-            <button type="button" class="btn-recog-key ${guessCase === c.id ? 'active' : ''}" data-case="${c.id}">${c.shortName || c.name}</button>
+            <button type="button" class="btn-recog-key ${guessCase === c.id ? 'active' : ''}" data-case="${c.id}" aria-pressed="${guessCase === c.id}">${c.shortName || c.name}</button>
           `).join('')}
         </div>
       `;
@@ -153,7 +153,7 @@ export function renderKeypadForTrack(track, { currentPuzzle, guessGroup, guessCa
         <p class="guess-label">Which PLL is it?</p>
         <div class="pll-keypad-grid">
           ${pllCases.map(c => `
-            <button type="button" class="btn-recog-key pll-key ${guessCase === c.id ? 'active' : ''}" data-case="${c.id}">${c.id}</button>
+            <button type="button" class="btn-recog-key pll-key ${guessCase === c.id ? 'active' : ''}" data-case="${c.id}" aria-pressed="${guessCase === c.id}">${c.id}</button>
           `).join('')}
         </div>
       `;
@@ -175,7 +175,7 @@ export function renderKeypadForTrack(track, { currentPuzzle, guessGroup, guessCa
                 <div class="ortega-pill-row">
                   ${groupCases.map(c => {
                     const label = (c.shortName || String(c.name || c.id).replace(/^(Ortega|LBL) (OLL|PBL|PLL):\s*/i, "").replace(/\s*\([^)]*\)$/, "") || c.id).replace(/^(OLL|PLL):\s*/i, "");
-                    return `<button type="button" class="btn-recog-key ${guessCase === c.id ? 'active' : ''}" data-case="${c.id}">${label}</button>`;
+                    return `<button type="button" class="btn-recog-key ${guessCase === c.id ? 'active' : ''}" data-case="${c.id}" aria-pressed="${guessCase === c.id}">${label}</button>`;
                   }).join('')}
                 </div>
               </div>
@@ -185,27 +185,14 @@ export function renderKeypadForTrack(track, { currentPuzzle, guessGroup, guessCa
       `;
   }
 
-  if (track.id === "oll") {
-    const allOlls = (track.cases || []).slice().sort((a, b) => (a.number || 0) - (b.number || 0));
+  if (track.id === "oll" || track.id === "f2l") {
+    const cases = [...(track.cases || [])].sort((a, b) => (a.number || 0) - (b.number || 0));
     return `
-        <p class="guess-label">Which OLL case is it?</p>
-        <div class="pll-keypad-grid">
-          ${allOlls.map(c => {
-            const lbl = c.drillLabel || String(c.number || c.id.replace(/^oll-/, "")).padStart(2, "0");
-            return `<button type="button" class="btn-recog-key pll-key ${guessCase === c.id ? 'active' : ''}" data-case="${c.id}">${lbl}</button>`;
-          }).join('')}
-        </div>
-      `;
-  }
-
-  if (track.id === "f2l") {
-    const allF2l = (track.cases || []).slice().sort((a, b) => (a.number || 0) - (b.number || 0));
-    return `
-        <p class="guess-label">Which F2L case is it?</p>
-        <div class="pll-keypad-grid">
-          ${allF2l.map(c => {
-            const lbl = String(c.number || c.id.replace(/^f2l-/, "")).padStart(2, "0");
-            return `<button type="button" class="btn-recog-key pll-key ${guessCase === c.id ? 'active' : ''}" data-case="${c.id}">${lbl}</button>`;
+        <p class="guess-label">Which ${track.id.toUpperCase()} case is it?<span class="keypad-range"> · 1–${cases.length}</span></p>
+        <div class="pll-keypad-grid numbered-cases">
+          ${cases.map(c => {
+            const label = c.drillLabel || String(c.number || c.id.split("-").pop()).padStart(2, "0");
+            return `<button type="button" class="btn-recog-key pll-key ${c.drillLabel ? 'named-case' : ''} ${guessCase === c.id ? 'active' : ''}" data-case="${c.id}" aria-pressed="${guessCase === c.id}">${escapeHtmlAttr(label)}</button>`;
           }).join('')}
         </div>
       `;
@@ -218,13 +205,13 @@ export function renderKeypadForTrack(track, { currentPuzzle, guessGroup, guessCa
       <p class="guess-label">Which case is it?</p>
       <div class="seg seg-group" role="group" aria-label="Guess the group">
         ${groups.map(g => `
-          <button type="button" class="group-btn ${guessGroup === g ? 'active' : ''}" data-group="${g}">${g}</button>
+          <button type="button" class="group-btn ${guessGroup === g ? 'active' : ''}" data-group="${g}" aria-pressed="${guessGroup === g}">${g}</button>
         `).join('')}
       </div>
       <div class="seg seg-case" role="group" aria-label="Guess the case number">
         ${numbers.map(n => {
           const disabled = validForSelectedGroup ? !validForSelectedGroup.has(n) : false;
-          return `<button type="button" class="case-btn ${guessCase === String(n) ? 'active' : ''}" data-case="${n}" ${disabled ? 'disabled aria-disabled="true"' : ''}>${n}</button>`;
+          return `<button type="button" class="case-btn ${guessCase === String(n) ? 'active' : ''}" data-case="${n}" aria-pressed="${guessCase === String(n)}" ${disabled ? 'disabled aria-disabled="true"' : ''}>${n}</button>`;
         }).join('')}
       </div>
     `;
@@ -240,58 +227,59 @@ export function renderCasualRecognitionDrill(view, track) {
     : null;
   const formatAuf = (auf) => (typeof view.formatAufLabel === 'function' ? view.formatAufLabel(auf) : (auf || 'No AUF'));
 
-  let feedbackHtml = '';
-  if (view.lastResult) {
-    const latencyBadge = view.lastResult.latencyMs != null
-      ? ` <span class="recog-feedback-latency">(${view.lastResult.latencyMs} ms)</span>`
-      : '';
-    if (view.lastResult.aufUsed) {
-      const expLabel = formatAuf(view.lastResult.expectedAuf);
-      const algHint = view.lastResult.algUsed
-        ? `<div class="recog-auf-alg-hint">Ref alg: <code>${escapeHtmlAttr(view.lastResult.algUsed)}</code>${view.lastResult.preAuf ? ` (pre-AUF <b>${escapeHtmlAttr(view.lastResult.preAuf)}</b>)` : ''}</div>`
-        : '';
-      if (view.lastResult.isCorrect) {
-        feedbackHtml = `🎉 <strong>Correct!</strong> ${escapeHtmlAttr(view.lastResult.name)} · Post-AUF: <strong>${expLabel}</strong>.${latencyBadge}${algHint}`;
-      } else if (view.lastResult.caseMatch && !view.lastResult.aufMatch) {
-        const guessedLabel = formatAuf(view.lastResult.guessedAuf);
-        feedbackHtml = `❌ <strong>Case right (${escapeHtmlAttr(view.lastResult.name)}), wrong AUF.</strong> Expected <strong>${expLabel}</strong> (you picked ${guessedLabel}).${latencyBadge}${algHint}`;
-      } else {
-        feedbackHtml = `❌ <strong>Incorrect.</strong> Case was <strong>${escapeHtmlAttr(view.lastResult.name)}</strong> · Post-AUF: <strong>${expLabel}</strong>.${latencyBadge}${algHint}`;
-      }
+  const result = view.lastResult;
+  const grouped = view.isGroupNumberTrack();
+  const { ready } = view.getCasualAnswer();
+  const formatDuration = ms => ms == null ? "—"
+    : `<span title="${ms} ms">${(ms / 1000).toFixed(2)} s</span>`;
+
+  let feedback = "";
+  if (result) {
+    const numbered = track.id === "oll" || track.id === "f2l";
+    const shortCode = id => id.replace(/^(EG[12]|oll|f2l)-/, "");
+    const answer = grouped || numbered ? shortCode(result.caseId) : result.name;
+    if (result.isCorrect) {
+      feedback = `Correct · ${escapeHtmlAttr(answer)}`;
+    } else if (result.caseMatch) {
+      feedback = `Correct case · Expected ${escapeHtmlAttr(formatAuf(result.expectedAuf))}`;
+    } else if (grouped || numbered) {
+      feedback = `You chose ${escapeHtmlAttr(shortCode(result.guess))} · Answer ${escapeHtmlAttr(answer)}`;
     } else {
-      feedbackHtml = view.lastResult.isCorrect
-        ? `🎉 <strong>Correct!</strong> That is ${escapeHtmlAttr(view.lastResult.name)}.${latencyBadge}`
-        : `❌ <strong>Incorrect.</strong> The case was <strong>${escapeHtmlAttr(view.lastResult.name)}</strong>.${latencyBadge}`;
+      feedback = `Answer · ${escapeHtmlAttr(answer)}`;
     }
   } else if (view.selectWarning) {
-    feedbackHtml = `⚠️ <strong>${escapeHtmlAttr(view.selectWarningMsg || 'Please select a case above')}</strong> before clicking Verify.`;
+    feedback = escapeHtmlAttr(view.selectWarningMsg);
   }
 
   return `
-      <div class="recognition-drill-card">
-        <div class="recognition-status-bar">
+      <div class="recognition-drill-card casual-recognition">
+        <div class="recognition-status-bar" role="group" aria-label="Current drill">
           <div class="recognition-score-item">
-            <span class="score-label">Streak:</span>
+            <span class="score-label">Correct</span>
+            <span class="score-value" id="practiceScoreVal">${view.score} / ${view.attempts}</span>
+          </div>
+          <div class="recognition-score-item">
+            <span class="score-label">Streak</span>
             <span class="score-value" id="practiceStreakVal">${view.streak}</span>
           </div>
           <div class="recognition-score-item">
-            <span class="score-label">Score:</span>
-            <span class="score-value" id="practiceScoreVal">${view.score}</span>
+            <span class="score-label">Last</span>
+            <span class="score-value" id="practiceLatencyVal">${formatDuration(view.lastLatencyMs)}</span>
           </div>
           <div class="recognition-score-item">
-            <span class="score-label">Latency:</span>
-            <span class="score-value" id="practiceLatencyVal">${view.lastLatencyMs != null ? `${view.lastLatencyMs} ms` : '—'}${avgLatencyMs != null ? ` <small class="recog-latency-avg">(avg ${avgLatencyMs} ms)</small>` : ''}</span>
+            <span class="score-label">Average</span>
+            <span class="score-value">${formatDuration(avgLatencyMs)}</span>
           </div>
           ${(is3x3Recog || supportsAufQuiz) ? `
-            <div class="recognition-mode-toggle-wrap" style="margin-left: auto;">
+            <div class="recognition-mode-toggle-wrap">
               ${supportsAufQuiz ? `
-                <button type="button" class="btn btn-xs btn-auf-quiz-toggle ${view.aufQuizMode ? 'active' : ''}" id="toggleAufQuizModeBtn" data-tooltip="Also predict the final post-alg U-layer AUF (No AUF, U, U', U2) for your preferred algorithm">
-                  🎯 AUF Quiz: <strong>${view.aufQuizMode ? 'ON' : 'OFF'}</strong>
+                <button type="button" class="btn btn-xs btn-auf-quiz-toggle ${view.aufQuizMode ? 'active' : ''}" id="toggleAufQuizModeBtn" aria-pressed="${view.aufQuizMode}" data-tooltip="Also predict the final post-alg U-layer AUF (No AUF, U, U', U2) for your preferred algorithm">
+                  AUF quiz
                 </button>
               ` : ''}
               ${is3x3Recog ? `
-                <button type="button" class="btn btn-xs btn-twosided-toggle ${view.twoSidedMode ? 'active' : ''}" id="toggleTwoSidedModeBtn" data-tooltip="Lock the 3D cube camera to Front + Right faces to train fast 2-sided recognition without cube rotations">
-                  👀 2-Sided Recog: <strong>${view.twoSidedMode ? 'ON' : 'OFF'}</strong>
+                <button type="button" class="btn btn-xs btn-twosided-toggle ${view.twoSidedMode ? 'active' : ''}" id="toggleTwoSidedModeBtn" aria-pressed="${view.twoSidedMode}" data-tooltip="Lock the 3D cube camera to Front + Right faces to train fast 2-sided recognition without cube rotations">
+                  2-sided
                 </button>
               ` : ''}
             </div>
@@ -300,7 +288,10 @@ export function renderCasualRecognitionDrill(view, track) {
 
         ${is3x3Recog && view.twoSidedMode ? renderTwoSidedBanner(view.currentTrackId) : ''}
 
-        <div class="recognition-keypad-box" id="recognitionKeypad">
+        <div id="recognitionFeedback" role="status" class="recognition-feedback ${result ? (result.isCorrect ? 'correct' : 'incorrect') : 'warning'}" ${feedback ? '' : 'hidden'}>
+          ${feedback}
+        </div>
+        <fieldset class="recognition-keypad-box" id="recognitionKeypad" aria-label="Case selection" ${view.answered ? 'disabled' : ''}>
           ${renderKeypadForTrack(track, view)}
           ${aufActive ? `
             <div class="recognition-auf-picker" role="group" aria-label="Expected Post-Alg AUF">
@@ -312,21 +303,27 @@ export function renderCasualRecognitionDrill(view, track) {
                   { val: "U'", label: "U'" },
                   { val: "U2", label: "U2" }
                 ].map(opt => `
-                  <button type="button" class="btn-recog-auf ${view.guessAuf === opt.val ? 'active' : ''}" data-auf="${escapeHtmlAttr(opt.val)}">${opt.label}</button>
+                  <button type="button" class="btn-recog-auf ${view.guessAuf === opt.val ? 'active' : ''}" data-auf="${escapeHtmlAttr(opt.val)}" aria-pressed="${view.guessAuf === opt.val}">${opt.label}</button>
                 `).join('')}
               </div>
             </div>
           ` : ''}
-        </div>
-
-        <div id="recognitionFeedback" class="recognition-feedback ${view.lastResult ? (view.lastResult.isCorrect ? 'correct' : 'incorrect') : (view.selectWarning ? 'warning' : '')}" ${view.lastResult || view.selectWarning ? '' : 'hidden'}>
-          ${feedbackHtml}
-        </div>
+        </fieldset>
 
         <div class="recognition-actions">
-          <button type="button" id="verifyRecognitionBtn" class="btn btn-primary" ${view.answered ? 'disabled' : ''}>Verify</button>
-          <button type="button" id="nextRecognitionScrambleBtn" class="btn btn-small">Next Scramble</button>
+          ${view.answered ? `
+            <button type="button" id="nextRecognitionScrambleBtn" class="btn btn-primary" aria-describedby="recognitionFeedback">Next case</button>
+          ` : `
+            <button type="button" id="verifyRecognitionBtn" class="btn btn-primary" ${ready ? '' : 'disabled'}>Verify</button>
+            <button type="button" id="nextRecognitionScrambleBtn" class="btn btn-secondary">Skip</button>
+          `}
         </div>
+        ${result?.aufUsed ? `
+          <div class="recog-auf-alg-hint">
+            Post-Alg AUF <strong>${escapeHtmlAttr(formatAuf(result.expectedAuf))}</strong>
+            ${result.algUsed ? ` · Reference <code>${escapeHtmlAttr(result.algUsed)}</code>` : ''}
+            ${result.preAuf ? ` (pre-AUF <b>${escapeHtmlAttr(result.preAuf)}</b>)` : ''}
+          </div>` : ''}
       </div>
     `;
 }
