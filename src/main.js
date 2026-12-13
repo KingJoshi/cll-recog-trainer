@@ -411,15 +411,18 @@ quickTogglesCtrl = createQuickTogglesController({
 const aboutModal = document.getElementById("aboutModal");
 
 document.getElementById("firstSessionSetup")?.addEventListener("click", () => onboardingWizard.open());
-const sessionActions = document.getElementById("sessionActions");
-document.addEventListener("click", event => {
-  if (sessionActions.open && !event.target.closest("#sessionActions summary")) sessionActions.open = false;
-});
-sessionActions.addEventListener("keydown", event => {
-  if (event.key !== "Escape") return;
-  sessionActions.open = false;
-  sessionActions.querySelector("summary").focus();
-});
+for (const menu of document.querySelectorAll("#sessionActions, #scrambleExtras")) {
+  const trigger = menu.querySelector("summary");
+  document.addEventListener("click", event => {
+    if (menu.open && !trigger.contains(event.target)) menu.open = false;
+  });
+  menu.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !menu.open) return;
+    menu.open = false;
+    trigger.focus();
+    event.stopPropagation();
+  });
+}
 document.getElementById("onboardingBtn")?.addEventListener("click", () => {
   navCtrl?.setMode?.("notation");
 });
@@ -631,7 +634,7 @@ appStore.subscribe((evt, detail) => {
       statsCtrl?.updateStatsTable?.();
     }
   } else if (evt === "customEvents") {
-    navCtrl?.renderPuzzleButtons?.();
+    navCtrl?.renderPuzzleSelect?.();
     navCtrl?.renderStage?.();
     settingsModal?.renderCustomEvents?.();
   } else if (evt === "visibleEvents") {
@@ -640,7 +643,7 @@ appStore.subscribe((evt, detail) => {
     if (isBuiltIn && Array.isArray(s.visibleEvents) && s.visibleEvents.length && !s.visibleEvents.includes(s.currentPuzzle)) {
       navCtrl?.setPuzzle?.(s.visibleEvents[0]);
     } else {
-      navCtrl?.renderPuzzleButtons?.();
+      navCtrl?.renderPuzzleSelect?.();
     }
     settingsModal?.renderToggles?.();
   } else if (evt === "storageError") {
@@ -669,7 +672,7 @@ appStore.subscribe((evt, detail) => {
       if (s.mode === "study") studyView?.render?.();
       else if (s.mode === "practice" && !isTimerViewMode(s) && !isSimulateViewMode(s)) practiceView?.render?.();
     }
-    navCtrl?.renderPuzzleButtons?.();
+    navCtrl?.renderPuzzleSelect?.();
     navCtrl?.renderTrackBar?.();
     navCtrl?.renderStage?.();
   }
@@ -746,7 +749,7 @@ function refreshAllViewsAfterHydrate({ initial = false } = {}) {
     if (studyView?.activeDisplay3d) applyColorsTo3DCube(studyView.activeDisplay3d);
   }
 
-  navCtrl?.renderPuzzleButtons?.();
+  navCtrl?.renderPuzzleSelect?.();
 
   if (s.mode !== "study") studyView?.deactivate?.();
   if (s.mode !== "practice" || isTimerViewMode(s) || isSimulateViewMode(s) || s.trainSubMode === "alg-drill") {

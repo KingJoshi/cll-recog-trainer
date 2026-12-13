@@ -85,13 +85,7 @@ export function createCubeStageController({
 
     applyThemeColorsToCss(appStore?.state?.themeColors, Boolean(dark));
 
-    const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme && !appStore?.state?.themeColors) {
-      metaTheme.setAttribute("content", dark ? "#0f172a" : "#007bff");
-    }
-
     if (themeToggleBtn) {
-      themeToggleBtn.innerHTML = dark ? "☀️" : "🌙";
       themeToggleBtn.setAttribute("aria-label", dark ? "Switch to Light Theme" : "Switch to Dark Theme");
       themeToggleBtn.setAttribute("data-tooltip", dark ? "Switch to Light Theme" : "Switch to Dark Theme");
       themeToggleBtn.removeAttribute("title");

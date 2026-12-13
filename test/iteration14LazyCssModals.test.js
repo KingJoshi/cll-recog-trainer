@@ -93,7 +93,7 @@ test("feature stylesheets are split out of index.css and dynamically loaded by m
   const mainSrc = fs.readFileSync(path.join(root, "src/main.js"), "utf8");
   const viteCfg = fs.readFileSync(path.join(root, "vite.config.js"), "utf8");
 
-  assert.match(indexCss, /@layer reset, tokens, base, layout, components, features, utilities;/);
+  assert.match(indexCss, /@layer reset, tokens, base, layout, components, features, workspace, utilities;/);
   assert.ok(indexCss.includes("@import './features/quickToggles.css';"));
 
   const splitSheets = [

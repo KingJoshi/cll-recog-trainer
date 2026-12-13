@@ -9,7 +9,7 @@
     <meta property="og:description" content="Zero-ad, offline PWA for speedcube WCA timing, algorithm sets, 3D case drills, smart cube splits, and private Google Drive sync.">
     <meta property="og:url" content="https://cubing.cc/">
     <meta property="og:image" content="https://cubing.cc/pwa-512x512.png">
-    <meta name="theme-color" content="#007bff">
+    <meta name="theme-color" content="#2859d9">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -28,57 +28,86 @@
 <body>
 
 <header class="app-header">
-  <div class="header-brand">
-    <h1 class="app-title" id="appTitle">Cubing.cc</h1>
-    <div class="puzzle-seg" id="puzzleSwitcher" role="group" aria-label="Select Puzzle">
-      <button type="button" class="puzzle-btn" data-puzzle="222" aria-pressed="false">2x2</button>
-      <button type="button" class="puzzle-btn active" data-puzzle="333" aria-pressed="true">3x3</button>
-      <button type="button" class="puzzle-btn" data-puzzle="333oh" aria-pressed="false">3x3 OH</button>
-      <button type="button" class="puzzle-btn" data-puzzle="444" aria-pressed="false">4x4</button>
-      <button type="button" class="puzzle-btn" data-puzzle="555" aria-pressed="false">5x5</button>
-      <button type="button" class="puzzle-btn puzzle-btn-extra" data-puzzle="pyram" aria-pressed="false" hidden>Pyra<sup class="beta-sup" aria-label="Experimental">β</sup></button>
-      <button type="button" class="puzzle-btn puzzle-btn-extra" data-puzzle="skewb" aria-pressed="false" hidden>Skewb<sup class="beta-sup" aria-label="Experimental">β</sup></button>
-      <button type="button" class="puzzle-btn puzzle-btn-extra" data-puzzle="minx" aria-pressed="false" hidden>Mega<sup class="beta-sup" aria-label="Experimental">β</sup></button>
-      <button type="button" class="puzzle-btn puzzle-btn-extra" data-puzzle="sq1" aria-pressed="false" hidden>Sq-1<sup class="beta-sup" aria-label="Experimental">β</sup></button>
-      <button type="button" class="puzzle-btn puzzle-btn-extra" data-puzzle="clock" aria-pressed="false" hidden>Clock<sup class="beta-sup" aria-label="Experimental">β</sup></button>
-      <button type="button" class="puzzle-btn puzzle-btn-extra" data-puzzle="333bf" aria-pressed="false" hidden>3BLD<sup class="beta-sup" aria-label="Experimental">β</sup></button>
-      <button type="button" class="puzzle-btn puzzle-btn-extra" data-puzzle="666" aria-pressed="false" hidden>6x6<sup class="beta-sup" aria-label="Experimental">β</sup></button>
-      <button type="button" class="puzzle-btn puzzle-btn-extra" data-puzzle="777" aria-pressed="false" hidden>7x7<sup class="beta-sup" aria-label="Experimental">β</sup></button>
-      <button type="button" class="puzzle-btn puzzle-btn-extra" data-puzzle="fto" aria-pressed="false" hidden>FTO<sup class="beta-sup" aria-label="Experimental">β</sup></button>
+  <div class="header-start">
+    <div class="header-brand">
+      <img class="brand-mark" src="/pwa-192x192.png" alt="" width="38" height="38">
+      <h1 class="app-title" id="appTitle">Cubing.cc</h1>
     </div>
-    <select id="puzzleSelect" class="puzzle-select" aria-label="Select Puzzle"></select>
+    <select id="puzzleSelect" class="puzzle-select" aria-label="Puzzle or event"></select>
+  </div>
+  <div class="seg mode-seg" role="group" aria-label="Mode">
+    <button type="button" class="mode-btn" data-mode="study" aria-pressed="false" data-tooltip="Browse algorithm cards, 2D/3D patterns, 2-sided recognition rules, and reference guides"><svg class="line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>Learn</button>
+    <button type="button" class="mode-btn" data-mode="practice" aria-pressed="false" data-tooltip="Drill case recognition speed, 15s inspection planning, alg execution, timed sub-step drills, or 3D move-by-move simulation"><svg class="line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M18 12a6 6 0 1 1-12 0 6 6 0 1 1 12 0M13 12a1 1 0 1 1-2 0 1 1 0 1 1 2 0"/></svg>Train</button>
+    <button type="button" class="mode-btn" data-mode="solve" aria-pressed="true" data-tooltip="Time full solves with Spacebar, Bluetooth smart cube, or GAN Timer"><svg class="line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14a8 8 0 1 1-16 0 8 8 0 1 1 16 0M9 2h6m-3 0v4m0 8 3-4m3-2 2-2"/></svg>Solve</button>
   </div>
   <div class="header-actions">
     <button type="button" id="bluetoothBtn" class="header-btn header-icon-btn bt-header-btn" aria-label="Devices: Connect Smart Cube, Timer, or Keyboard" data-tooltip="Devices: Connect Bluetooth Smart Cubes, GAN Smart Timer, or Keyboard Cube">
       <span class="bt-dot disconnected" id="bluetoothHeaderDot" aria-hidden="true"></span>
-      <span class="bt-icon" aria-hidden="true">ᛒ</span>
+      <span class="bt-icon" aria-hidden="true"><svg class="line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 6 13 12-6 4V2l6 5L5 18"/></svg></span>
     </button>
     <button type="button" id="cloudSyncBtn" class="header-btn header-icon-btn cloud-sync-header-btn" aria-label="Google Drive Cloud Sync" data-tooltip="Cloud Sync: Sign in with Google Drive to save and merge settings &amp; solve logs">
       <span class="sync-dot signed-out" id="cloudSyncHeaderDot" aria-hidden="true"></span>
       <img id="cloudSyncHeaderAvatar" class="sync-header-avatar" alt="" hidden referrerpolicy="no-referrer">
-      <span class="sync-icon" id="cloudSyncHeaderIcon" aria-hidden="true">☁️</span>
+      <span class="sync-icon" id="cloudSyncHeaderIcon" aria-hidden="true"><svg class="line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 19h10a5 5 0 1 0-.5-10A7 7 0 1 0 4 17q1 2 3 2Z"/></svg></span>
     </button>
-    <button type="button" id="onboardingBtn" class="header-btn header-icon-btn" aria-label="Help &amp; Notation Guide" data-tooltip="Help: Quick Setup Wizard, NxN Notation &amp; Visual Glossary">?</button>
-    <button type="button" id="themeToggleBtn" class="header-btn header-icon-btn" aria-label="Toggle Dark or Light theme" data-tooltip="Toggle Dark or Light theme">🌙</button>
-    <button type="button" id="settingsBtn" class="header-btn header-icon-btn" aria-label="Trainer Settings" data-tooltip="Configure trainer preferences, devices, events, colors, and sync">⚙️</button>
+    <button type="button" id="onboardingBtn" class="header-btn header-icon-btn" aria-label="Help &amp; Notation Guide" data-tooltip="Help: Quick Setup Wizard, NxN Notation &amp; Visual Glossary"><svg class="line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 4 3q-1 .4-1 2m0 3h.01"/></svg></button>
+    <button type="button" id="themeToggleBtn" class="header-btn header-icon-btn" aria-label="Toggle Dark or Light theme" data-tooltip="Toggle Dark or Light theme"><svg class="line-icon moon-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 14A9.3 9.3 0 0 1 10 3 9.3 9.3 0 1 0 21 14Z"/></svg><svg class="line-icon sun-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4"/></svg></button>
+    <button type="button" id="settingsBtn" class="header-btn header-icon-btn" aria-label="Trainer Settings" data-tooltip="Configure trainer preferences, devices, events, colors, and sync"><svg class="line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2h4l.7 2.6 2 .9 2.4-1.1 2 3.4-1.9 1.9v4.6l1.9 1.9-2 3.4-2.4-1.1-2 .9L14 22h-4l-.7-2.6-2-.9-2.4 1.1-2-3.4 1.9-1.9V9.7L2.9 7.8l2-3.4 2.4 1.1 2-.9ZM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0"/></svg></button>
   </div>
+  <aside id="quickTogglesDock" class="quick-toggles-dock" aria-label="Quick settings" data-tooltip-placement="left" hidden>
+    <button type="button" id="quickTogglesCollapseBtn" class="quick-dock-collapse-btn" aria-expanded="true" aria-controls="quickTogglesList" aria-label="Close quick settings" data-tooltip="Close quick settings">
+      <svg class="line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="open-panel-icon" d="M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/><path class="close-panel-icon" d="m9 6 6 6-6 6"/><path class="dismiss-panel-icon" d="m6 6 12 12M6 18 18 6"/></svg>
+    </button>
+    <div id="quickTogglesList" class="quick-toggles-list" role="group" aria-label="Quick display toggles">
+      <button type="button" id="quickToggleReflectionBtn" class="quick-toggle-btn" data-quick-toggle="reflection" aria-pressed="true" aria-label="Show or hide stickers from hidden faces" data-tooltip="Hide stickers from hidden faces">
+        <svg class="quick-toggle-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="6.5" y="6.5" width="7" height="7" rx="1.4"/>
+          <path d="M4 5.5v9" opacity="0.65"/>
+          <path d="M16 5.5v9" opacity="0.65"/>
+          <path d="M6.5 3.5h7" opacity="0.65"/>
+          <path d="M6.5 16.5h7" opacity="0.65"/>
+        </svg><span class="toggle-label">Hidden faces</span>
+      </button>
+      <button type="button" id="quickToggleCubeBtn" class="quick-toggle-btn" data-quick-toggle="cube" aria-pressed="true" aria-label="Show or hide 3D Cube" data-tooltip="3D Cube: Shown">
+        <svg class="quick-toggle-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="10,2.5 17,6.5 17,13.5 10,17.5 3,13.5 3,6.5"/>
+          <polyline points="3,6.5 10,10.5 17,6.5"/>
+          <line x1="10" y1="10.5" x2="10" y2="17.5"/>
+        </svg><span class="toggle-label">3D cube</span>
+      </button>
+      <button type="button" id="quickToggleInspectionBtn" class="quick-toggle-btn" data-quick-toggle="inspection" aria-pressed="true" aria-label="Turn on or off 15s inspection timer" data-tooltip="15s Inspection: On">
+        <svg class="quick-toggle-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M8 2.5h4"/>
+          <line x1="10" y1="2.5" x2="10" y2="5.2"/>
+          <circle cx="10" cy="11.5" r="6"/>
+          <polyline points="10,8.2 10,11.5 13,11.5"/>
+        </svg><span class="toggle-label">Inspection</span>
+      </button>
+      <button type="button" id="quickToggleSolutionsBtn" class="quick-toggle-btn" data-quick-toggle="solutions" aria-pressed="false" aria-label="Show or hide Cross Solutions" data-tooltip="Cross Solutions: Hidden">
+        <svg class="quick-toggle-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="14" height="14" rx="2"/>
+          <path d="M10 6v8M6 10h8"/>
+        </svg><span class="toggle-label">Solutions</span>
+      </button>
+      <button type="button" id="quickToggleStatsBtn" class="quick-toggle-btn" data-quick-toggle="stats" aria-pressed="false" aria-label="Show or hide Stats &amp; History" data-tooltip="Stats &amp; History: Hidden">
+        <svg class="quick-toggle-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="5" y1="16" x2="5" y2="11"/>
+          <line x1="10" y1="16" x2="10" y2="5"/>
+          <line x1="15" y1="16" x2="15" y2="8.5"/>
+        </svg><span class="toggle-label">Stats &amp; History</span>
+      </button>
+    </div>
+  </aside>
 </header>
 
 <main class="app">
-
   <!-- Stage: mode progression (Learn -> Train -> Solve), track/focus bar, Active Cases, cube, drills, timer -->
   <section class="stage">
-    <div class="seg mode-seg" role="group" aria-label="Mode">
-      <button type="button" class="mode-btn" data-mode="study" aria-pressed="false" data-tooltip="Browse algorithm cards, 2D/3D patterns, 2-sided recognition rules, and reference guides">📚 Learn</button>
-      <button type="button" class="mode-btn" data-mode="practice" aria-pressed="false" data-tooltip="Drill case recognition speed, 15s inspection planning, alg execution, timed sub-step drills, or 3D move-by-move simulation">🎯 Train</button>
-      <button type="button" class="mode-btn" data-mode="solve" aria-pressed="true" data-tooltip="Time full solves with Spacebar, Bluetooth smart cube, or GAN Timer">⏱️ Solve</button>
-    </div>
-
     <div id="trainSubmodeBar" class="track-bar train-submode-bar" role="group" aria-label="Training Submode" hidden>
-      <button type="button" class="track-btn active" data-train-submode="recog" aria-pressed="true" data-tooltip="Drill case identification &amp; 15s inspection planning without a physical solve">🎯 Recognition &amp; Inspection</button>
-      <button type="button" class="track-btn" data-train-submode="alg-drill" aria-pressed="false" data-tooltip="Execute algorithms repeatedly with live Smart Cube move tracking, mistake hints, and execution TPS">⚡ Alg Drill</button>
-      <button type="button" class="track-btn" data-train-submode="timed-drill" aria-pressed="false" data-tooltip="Time targeted sub-step solves (Timer Drill, 1st Face, 1st Layer, CLL, OLL, PLL, COLL, CMLL, WV, Parity)">⏱️ Timed Drills</button>
-      <button type="button" class="track-btn" data-train-submode="simulate" aria-pressed="false" data-tooltip="Step through scrambles and algorithms move-by-move on the 3D cube">🎬 Simulate</button>
+      <button type="button" class="track-btn active" data-train-submode="recog" aria-pressed="true" data-tooltip="Drill case identification &amp; 15s inspection planning without a physical solve"><span class="track-btn-full">Recognition &amp; Inspection</span><span class="track-btn-short">Recognise</span></button>
+      <button type="button" class="track-btn" data-train-submode="alg-drill" aria-pressed="false" data-tooltip="Execute algorithms repeatedly with live Smart Cube move tracking, mistake hints, and execution TPS">Alg Drill</button>
+      <button type="button" class="track-btn" data-train-submode="timed-drill" aria-pressed="false" data-tooltip="Time targeted sub-step solves (Timer Drill, 1st Face, 1st Layer, CLL, OLL, PLL, COLL, CMLL, WV, Parity)"><span class="track-btn-full">Timed Drills</span><span class="track-btn-short">Timed</span></button>
+      <button type="button" class="track-btn" data-train-submode="simulate" aria-pressed="false" data-tooltip="Step through scrambles and algorithms move-by-move on the 3D cube">Simulate</button>
     </div>
 
     <div id="trackBar" class="track-bar" role="group" aria-label="Algorithm Track or Timed Drill"></div>
@@ -125,10 +154,11 @@
 
     <div id="solveLeftPane" class="solve-left-pane">
     <div class="cube-card">
+      <div class="preview-title"><svg class="line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7Zm0 20V12m-9-5 9 5 9-5"/></svg>Cube preview</div>
       <div id="display-container"></div>
       <div class="cube-card-controls">
         <button type="button" id="resetOrientationBtn" class="reset-orientation-btn" data-tooltip="Reset the 3D camera back to the default front-top viewing angle" aria-label="Reset 3D angle">
-          <span class="reset-orient-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.8 7.5A4.9 4.9 0 1 0 11.4 11.4"/><polyline points="13.5,4.2 12.9,7.7 9.5,6.8"/></svg></span><span>Reset 3D Angle</span>
+          <span class="reset-orient-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.8 7.5A4.9 4.9 0 1 0 11.4 11.4"/><polyline points="13.5,4.2 12.9,7.7 9.5,6.8"/></svg></span><span>Reset view</span>
         </button>
       </div>
       <div class="free-moves-wrap">
@@ -231,6 +261,40 @@
           <span id="simStatusBadge" class="sim-badge">Ready</span>
         </div>
 
+        <!-- Playback Controls -->
+        <div class="sim-controls-card">
+          <div class="sim-btn-group">
+            <button type="button" id="simBtnStart" class="btn btn-ctrl" data-tooltip="Jump to start (Home)" aria-label="Jump to start">
+              <span class="ctrl-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16" fill="currentColor"><rect x="2" y="3.2" width="1.6" height="9.6" rx="0.5"/><polygon points="8.6,3.4 4.1,8 8.6,12.6"/><polygon points="13.8,3.4 9.3,8 13.8,12.6"/></svg></span>
+            </button>
+            <button type="button" id="simBtnPrev" class="btn btn-ctrl" data-tooltip="Step backward (Left arrow)" aria-label="Step backward">
+              <span class="ctrl-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16" fill="currentColor"><polygon points="9.8,3.2 4,8 9.8,12.8"/><rect x="10.8" y="3.2" width="1.8" height="9.6" rx="0.5"/></svg></span>
+            </button>
+            <button type="button" id="simBtnPlay" class="btn btn-primary btn-play" data-tooltip="Play / Pause (Space)">
+              <span id="simPlayIcon" class="ctrl-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16" fill="currentColor"><polygon points="4.5,2.8 13.2,8 4.5,13.2"/></svg></span>
+              <span id="simPlayText">Play</span>
+            </button>
+            <button type="button" id="simBtnNext" class="btn btn-ctrl" data-tooltip="Step forward (Right arrow)" aria-label="Step forward">
+              <span class="ctrl-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16" fill="currentColor"><rect x="3.4" y="3.2" width="1.8" height="9.6" rx="0.5"/><polygon points="6.4,3.2 12.2,8 6.4,12.8"/></svg></span>
+            </button>
+            <button type="button" id="simBtnEnd" class="btn btn-ctrl" data-tooltip="Jump to end (End)" aria-label="Jump to end">
+              <span class="ctrl-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16" fill="currentColor"><polygon points="2.2,3.4 6.7,8 2.2,12.6"/><polygon points="7.4,3.4 11.9,8 7.4,12.6"/><rect x="12.4" y="3.2" width="1.6" height="9.6" rx="0.5"/></svg></span>
+            </button>
+          </div>
+
+          <div class="sim-info-bar">
+            <span id="simStepCounter" class="sim-counter">Move 0 / 0</span>
+            <div class="sim-speed-group" role="group" aria-label="Playback speed">
+              <span class="sim-speed-label">Speed:</span>
+              <button type="button" class="sim-speed-btn" data-speed="0.25">0.25x</button>
+              <button type="button" class="sim-speed-btn" data-speed="0.5">0.5x</button>
+              <button type="button" class="sim-speed-btn active" data-speed="1">1x</button>
+              <button type="button" class="sim-speed-btn" data-speed="1.5">1.5x</button>
+              <button type="button" class="sim-speed-btn" data-speed="2">2x</button>
+            </div>
+          </div>
+        </div>
+
         <div class="sim-input-row">
           <div class="sim-input-wrap">
             <input type="text" id="simScrambleInput" class="sim-input" placeholder="Enter scramble (e.g. R U' R2 F R F' R U2 R' U2)" aria-label="Enter scramble or algorithm to simulate" spellcheck="false" autocomplete="off" />
@@ -269,40 +333,6 @@
 
         <div id="simErrorMsg" class="sim-error-msg" hidden></div>
 
-        <!-- Playback Controls -->
-        <div class="sim-controls-card">
-          <div class="sim-btn-group">
-            <button type="button" id="simBtnStart" class="btn btn-ctrl" data-tooltip="Jump to start (Home)" aria-label="Jump to start">
-              <span class="ctrl-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16" fill="currentColor"><rect x="2" y="3.2" width="1.6" height="9.6" rx="0.5"/><polygon points="8.6,3.4 4.1,8 8.6,12.6"/><polygon points="13.8,3.4 9.3,8 13.8,12.6"/></svg></span>
-            </button>
-            <button type="button" id="simBtnPrev" class="btn btn-ctrl" data-tooltip="Step backward (Left arrow)" aria-label="Step backward">
-              <span class="ctrl-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16" fill="currentColor"><polygon points="9.8,3.2 4,8 9.8,12.8"/><rect x="10.8" y="3.2" width="1.8" height="9.6" rx="0.5"/></svg></span>
-            </button>
-            <button type="button" id="simBtnPlay" class="btn btn-primary btn-play" data-tooltip="Play / Pause (Space)">
-              <span id="simPlayIcon" class="ctrl-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16" fill="currentColor"><polygon points="4.5,2.8 13.2,8 4.5,13.2"/></svg></span>
-              <span id="simPlayText">Play</span>
-            </button>
-            <button type="button" id="simBtnNext" class="btn btn-ctrl" data-tooltip="Step forward (Right arrow)" aria-label="Step forward">
-              <span class="ctrl-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16" fill="currentColor"><rect x="3.4" y="3.2" width="1.8" height="9.6" rx="0.5"/><polygon points="6.4,3.2 12.2,8 6.4,12.8"/></svg></span>
-            </button>
-            <button type="button" id="simBtnEnd" class="btn btn-ctrl" data-tooltip="Jump to end (End)" aria-label="Jump to end">
-              <span class="ctrl-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16" fill="currentColor"><polygon points="2.2,3.4 6.7,8 2.2,12.6"/><polygon points="7.4,3.4 11.9,8 7.4,12.6"/><rect x="12.4" y="3.2" width="1.6" height="9.6" rx="0.5"/></svg></span>
-            </button>
-          </div>
-
-          <div class="sim-info-bar">
-            <span id="simStepCounter" class="sim-counter">Move 0 / 0</span>
-            <div class="sim-speed-group" role="group" aria-label="Playback speed">
-              <span class="sim-speed-label">Speed:</span>
-              <button type="button" class="sim-speed-btn" data-speed="0.25">0.25x</button>
-              <button type="button" class="sim-speed-btn" data-speed="0.5">0.5x</button>
-              <button type="button" class="sim-speed-btn active" data-speed="1">1x</button>
-              <button type="button" class="sim-speed-btn" data-speed="1.5">1.5x</button>
-              <button type="button" class="sim-speed-btn" data-speed="2">2x</button>
-            </div>
-          </div>
-        </div>
-
         <!-- Move Timeline Scrubber -->
         <div class="sim-timeline-box">
           <div class="sim-timeline-head">
@@ -328,28 +358,23 @@
     <div id="solveScramble" class="solve-scramble" hidden>
       <div class="solve-header-row">
         <div class="solve-title-group">
-          <p class="solve-label">Solve Scramble</p>
+          <p class="solve-label"><svg class="line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h3c5 0 7 12 12 12h3m-3-3 3 3-3 3M3 18h3q2 0 4-3m4-6q2-3 4-3h3m-3-3 3 3-3 3"/></svg>Scramble</p>
           <span class="solve-orient" id="solveScrambleOrient" hidden></span>
         </div>
-        <div class="solve-session-control">
-          <label for="solveSessionSelect" class="session-label">Session:</label>
-          <select id="solveSessionSelect" class="session-select" aria-label="Active Solve Session"></select>
-          <span id="solveSessionTimingBadge" class="badge badge-subtle solve-session-timing-badge" title="Active session timing mode" hidden></span>
-          <button type="button" id="useManualTimerBtn" class="btn btn-xs" hidden>Use manual timer</button>
-          <details id="sessionActions" class="session-actions">
-            <summary class="btn btn-xs">Session ▾</summary>
+        <div class="solve-scramble-btns">
+          <button type="button" id="solveNewScrambleBtn" class="btn btn-xs" aria-label="New scramble"><svg class="line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6"/></svg><span>New scramble</span></button>
+          <details class="scramble-extras" id="scrambleExtras">
+            <summary class="btn btn-xs" aria-label="More scramble options"><svg class="line-icon more-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.1M12 12h.1M19 12h.1"/></svg></summary>
             <div class="session-actions-list">
-              <button type="button" id="newSessionBtn" class="btn btn-xs">New session</button>
-              <button type="button" id="renameSessionBtn" class="btn btn-xs">Edit session</button>
-              <button type="button" id="deleteSessionBtn" class="btn btn-xs btn-danger">Delete session</button>
+              <button type="button" id="solveCustomScrambleBtn" class="btn btn-xs" data-tooltip="Paste or type any scramble sequence to practice it">Custom</button>
+              <button type="button" id="solveLimitToggleBtn" class="btn btn-xs" aria-pressed="false" data-tooltip="Set a fixed session countdown (e.g. 15 or 30 mins) with 5m, 1m, and 5-1s reminders">Session limit</button>
             </div>
           </details>
-        </div>
-        <div class="solve-scramble-btns">
-          <button type="button" id="solveNewScrambleBtn" class="btn btn-xs">New Scramble</button>
-          <button type="button" id="solveCustomScrambleBtn" class="btn btn-xs" data-tooltip="Paste or type any scramble sequence to practice it">Custom</button>
-          <button type="button" id="solveLimitToggleBtn" class="btn btn-xs" aria-pressed="false" data-tooltip="Set a fixed session countdown (e.g. 15 or 30 mins) with 5m, 1m, and 5-1s reminders">⏱ Limit</button>
-          <button type="button" id="solveFocusToggleBtn" class="btn btn-xs" aria-pressed="false" data-tooltip="Toggle distraction-free Zen Mode (Shift+Z)">Zen</button>
+          <select id="solveLayout" aria-label="Solve layout" data-tooltip="Choose a solve layout. Shift+Z toggles Zen.">
+            <option value="balanced">Balanced</option>
+            <option value="performance">Stats</option>
+            <option value="zen">Zen</option>
+          </select>
         </div>
       </div>
       <div id="solveLimitConfigRow" class="solve-limit-config-row" hidden>
@@ -435,7 +460,23 @@
           <button type="button" id="smartCubeDiagCopyBtn" class="btn btn-xs smart-cube-action-btn" title="Copy Diagnostics Log JSON to clipboard">📋 Copy Log</button>
         </div>
       </div>
-      <button type="button" class="btn btn-small" id="firstSessionSetup" hidden>Quick Setup</button>
+      <div class="timer-tools">
+        <div class="solve-session-control">
+          <label for="solveSessionSelect" class="session-label">Session</label>
+          <select id="solveSessionSelect" class="session-select" aria-label="Active Solve Session"></select>
+          <span id="solveSessionTimingBadge" class="badge badge-subtle solve-session-timing-badge" title="Active session timing mode" hidden></span>
+          <button type="button" id="useManualTimerBtn" class="btn btn-xs" hidden>Use manual timer</button>
+          <details id="sessionActions" class="session-actions">
+            <summary class="btn btn-xs" aria-label="Session actions"><svg class="line-icon more-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.1M12 12h.1M19 12h.1"/></svg></summary>
+            <div class="session-actions-list">
+              <button type="button" id="newSessionBtn" class="btn btn-xs">New session</button>
+              <button type="button" id="renameSessionBtn" class="btn btn-xs">Edit session</button>
+              <button type="button" id="deleteSessionBtn" class="btn btn-xs btn-danger">Delete session</button>
+            </div>
+          </details>
+        </div>
+        <button type="button" class="btn btn-small" id="firstSessionSetup" hidden>Quick setup</button>
+      </div>
       <div id="solveLimitBanner" class="solve-limit-banner" role="status" aria-live="polite" hidden></div>
       <div id="solveTimerPad" class="solve-timer-pad">
         <div id="solveTime" class="solve-time">0.00</div>
@@ -444,7 +485,7 @@
           <button type="button" id="solvePenaltyOkBtn" class="btn btn-xs solve-penalty-btn" aria-pressed="true" title="No penalty (OK)">OK</button>
           <button type="button" id="solvePenaltyPlus2Btn" class="btn btn-xs solve-penalty-btn solve-penalty-plus2" aria-pressed="false" title="Toggle +2 penalty on last solve">+2</button>
           <button type="button" id="solvePenaltyDnfBtn" class="btn btn-xs solve-penalty-btn solve-penalty-dnf" aria-pressed="false" title="Toggle DNF on last solve">DNF</button>
-          <button type="button" id="solveDeleteLastBtn" class="btn btn-xs solve-penalty-btn solve-penalty-del" title="Delete last solve" aria-label="Delete last solve">&times;</button>
+          <button type="button" id="solveDeleteLastBtn" class="btn btn-xs solve-penalty-btn solve-penalty-del" title="Delete last solve" aria-label="Delete last solve"><svg class="line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg></button>
         </div>
         <div id="solveLiveStats" class="solve-live-stats" hidden>
           <span id="solveLiveMovesCount" class="badge">0 moves</span>
@@ -453,6 +494,7 @@
         <p class="solve-hint solve-hint-key">Hold <kbd>Space</kbd>, release to start. Any key stops.</p>
         <p class="solve-hint solve-hint-touch">Hold 0.2s to arm, release to start. Swipe to scroll.</p>
       </div>
+      <div id="sessionMetrics" class="session-metrics" hidden></div>
       <div id="solveStepBreakdown" class="solve-step-breakdown" hidden></div>
       <div id="solveInlineRecentStats" class="solve-inline-recent-stats" hidden></div>
       <div id="solvePostSummary" class="solve-post-summary" hidden>
@@ -569,56 +611,6 @@
   </section>
 
 </main>
-
-<aside id="quickTogglesDock" class="quick-toggles-dock" aria-label="Quick Display Toggles">
-  <button type="button" id="quickTogglesCollapseBtn" class="quick-dock-collapse-btn" aria-expanded="true" aria-controls="quickTogglesList" aria-label="Collapse quick toggles" data-tooltip="Collapse quick toggles panel">
-    <span class="quick-dock-chevron" aria-hidden="true">›</span>
-  </button>
-  <div id="quickTogglesList" class="quick-toggles-list" role="group" aria-label="Quick display toggles">
-    <button type="button" id="quickToggleReflectionBtn" class="quick-toggle-btn" data-quick-toggle="reflection" aria-pressed="true" aria-label="Show or hide reflection facelets" data-tooltip="Reflections: Shown">
-      <span class="quick-toggle-dot" aria-hidden="true"></span>
-      <svg class="quick-toggle-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <rect x="6.5" y="6.5" width="7" height="7" rx="1.4"/>
-        <path d="M4 5.5v9" opacity="0.65"/>
-        <path d="M16 5.5v9" opacity="0.65"/>
-        <path d="M6.5 3.5h7" opacity="0.65"/>
-        <path d="M6.5 16.5h7" opacity="0.65"/>
-      </svg>
-    </button>
-    <button type="button" id="quickToggleCubeBtn" class="quick-toggle-btn" data-quick-toggle="cube" aria-pressed="true" aria-label="Show or hide 3D Cube" data-tooltip="3D Cube: Shown">
-      <span class="quick-toggle-dot" aria-hidden="true"></span>
-      <svg class="quick-toggle-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <polygon points="10,2.5 17,6.5 17,13.5 10,17.5 3,13.5 3,6.5"/>
-        <polyline points="3,6.5 10,10.5 17,6.5"/>
-        <line x1="10" y1="10.5" x2="10" y2="17.5"/>
-      </svg>
-    </button>
-    <button type="button" id="quickToggleInspectionBtn" class="quick-toggle-btn" data-quick-toggle="inspection" aria-pressed="true" aria-label="Turn on or off 15s inspection timer" data-tooltip="15s Inspection: On">
-      <span class="quick-toggle-dot" aria-hidden="true"></span>
-      <svg class="quick-toggle-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M8 2.5h4"/>
-        <line x1="10" y1="2.5" x2="10" y2="5.2"/>
-        <circle cx="10" cy="11.5" r="6"/>
-        <polyline points="10,8.2 10,11.5 13,11.5"/>
-      </svg>
-    </button>
-    <button type="button" id="quickToggleSolutionsBtn" class="quick-toggle-btn" data-quick-toggle="solutions" aria-pressed="false" aria-label="Show or hide Cross Solutions" data-tooltip="Cross Solutions: Hidden">
-      <span class="quick-toggle-dot" aria-hidden="true"></span>
-      <svg class="quick-toggle-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <rect x="3" y="3" width="14" height="14" rx="2"/>
-        <path d="M10 6v8M6 10h8"/>
-      </svg>
-    </button>
-    <button type="button" id="quickToggleStatsBtn" class="quick-toggle-btn" data-quick-toggle="stats" aria-pressed="false" aria-label="Show or hide Stats &amp; History" data-tooltip="Stats &amp; History: Hidden">
-      <span class="quick-toggle-dot" aria-hidden="true"></span>
-      <svg class="quick-toggle-svg" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <line x1="5" y1="16" x2="5" y2="11"/>
-        <line x1="10" y1="16" x2="10" y2="5"/>
-        <line x1="15" y1="16" x2="15" y2="8.5"/>
-      </svg>
-    </button>
-  </div>
-</aside>
 
 <footer class="app-legal-footer" aria-label="Footer and Legal">
   <div id="pwaInstallBanner" class="pwa-install-pill" hidden>
@@ -746,7 +738,7 @@
       </div>
     </div>
     <div class="solve-modal-actions">
-      <button type="button" id="solveModalDeleteBtn" class="btn btn-small btn-danger">🗑️ Delete</button>
+      <button type="button" id="solveModalDeleteBtn" class="btn btn-small btn-danger">Delete</button>
       <button type="button" id="solveModalReplayBtn" class="btn btn-primary btn-small" hidden>
         <span class="ctrl-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16" fill="currentColor"><polygon points="4.5,2.8 13.2,8 4.5,13.2"/></svg></span><span>Replay Solve (3D)</span>
       </button>

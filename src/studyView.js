@@ -527,13 +527,13 @@ export class StudyView {
         ${!is222FaceOrLayer ? `
           <div class="study-subnav" role="group" aria-label="Study view">
             ${track.cases.length > 0 ? `
-              <button type="button" class="study-subnav-btn ${activeView === 'grid' ? 'active' : ''}" data-view="grid" data-tooltip="Browse all cases in a filterable visual card grid">📋 Case Grid (${baseCases.length})</button>
-              <button type="button" class="study-subnav-btn ${activeView === 'hybrid' ? 'active' : ''}" data-view="hybrid" data-tooltip="Compact case sidebar alongside an interactive 3D flashcard & alternative algs">🧩 Grid + 3D</button>
+              <button type="button" class="study-subnav-btn ${activeView === 'grid' ? 'active' : ''}" data-view="grid" data-tooltip="Browse all cases in a filterable visual card grid"><span class="track-btn-full">Case Grid (${baseCases.length})</span><span class="track-btn-short">Grid</span></button>
+              <button type="button" class="study-subnav-btn ${activeView === 'hybrid' ? 'active' : ''}" data-view="hybrid" data-tooltip="Compact case sidebar alongside an interactive 3D flashcard & alternative algs">Grid + 3D</button>
             ` : ''}
             ${this.supportsTwoSidedView(this.currentPuzzle, track) ? `
-              <button type="button" class="study-subnav-btn ${activeView === 'twosided' ? 'active' : ''}" data-view="twosided" data-tooltip="Inspect cases from a fixed Front + Right 3D angle without rotating">👀 2-Sided Recognition</button>
+              <button type="button" class="study-subnav-btn ${activeView === 'twosided' ? 'active' : ''}" data-view="twosided" data-tooltip="Inspect cases from a fixed Front + Right 3D angle without rotating"><span class="track-btn-full">2-Sided Recognition</span><span class="track-btn-short">2-Sided</span></button>
             ` : ''}
-            <button type="button" class="study-subnav-btn ${activeView === 'guide' ? 'active' : ''}" data-view="guide" data-tooltip="Method fundamentals, overview tables, and training tips for this track">📖 Reference Guide</button>
+            <button type="button" class="study-subnav-btn ${activeView === 'guide' ? 'active' : ''}" data-view="guide" data-tooltip="Method fundamentals, overview tables, and training tips for this track"><span class="track-btn-full">Reference Guide</span><span class="track-btn-short">Guide</span></button>
           </div>
         ` : ''}
       </div>
@@ -578,7 +578,7 @@ export class StudyView {
         ${availableGroups.map(g => {
           const count = cases.filter(c => c.group === g).length;
           const active = this.activeGroupFilters.has(g);
-          return `<button type="button" class="study-group-pill ui-filter-chip ${active ? 'active' : ''}" data-group="${g}" aria-pressed="${active}"><span class="ui-chip-check" aria-hidden="true"></span><span>${g} (${count})</span></button>`;
+          return `<button type="button" class="study-group-pill ui-filter-chip ${active ? 'active' : ''}" data-group="${g}" aria-pressed="${active}"><span class="ui-chip-check" aria-hidden="true"></span><span>${g.replace(/-Group$/, "")} (${count})</span></button>`;
         }).join('')}
         ${this.onStartAlgDrill && count && !track.studyOnly ? `
           <button type="button" id="studyDrillFiltered" class="btn btn-small">Practise these ${count}</button>` : ""}
@@ -789,6 +789,7 @@ export class StudyView {
               ${c.opposite ? `<span class="study-detail-opp" data-tooltip="Opposite / inverse CLL case: ${escapeHtml(c.opposite)}">(Opp ${escapeHtml(c.opposite)})</span>` : ''}
               ${distinctName ? `<h3 class="study-detail-name">${distinctName}</h3>` : ''}
               <span class="study-detail-group">${c.group}</span>
+              ${isPracticeableCase ? `<button type="button" id="studyPracticeThisBtn" class="btn btn-primary btn-small" data-case-id="${c.id}">Drill this case &rarr;</button>` : ''}
             </div>
             <div class="study-detail-nav-btns">
               ${mirrorPartnerId ? `<button type="button" id="studyFlipMirrorBtn" class="btn btn-xs btn-f2l-flip ${isFlippedMirror ? 'active' : ''}" data-mirror-partner-id="${escapeHtml(mirrorPartnerId)}" data-tooltip="Flip to mirrored counterpart (${escapeHtml(formatCaseDisplayId(mirrorPartnerId))})" aria-pressed="${isFlippedMirror}">⇄ Flip Mirror</button>` : ''}
@@ -875,11 +876,6 @@ export class StudyView {
                 </div>
               </div>
 
-              ${isPracticeableCase ? `<div class="study-detail-footer">
-                <button type="button" id="studyPracticeThisBtn" class="btn btn-primary btn-small" data-case-id="${c.id}">
-                  Drill this case &rarr;
-                </button>
-              </div>` : ''}
             </div>
           </div>
         </div>
@@ -1058,6 +1054,12 @@ export class StudyView {
         this.previewAlgId = null;
         this.render();
       });
+    }
+
+    const picker = this.container.querySelector('.study-hybrid-grid-pane');
+    const selected = picker?.querySelector?.('.selected');
+    if (selected && picker.scrollWidth > picker.clientWidth) {
+      picker.scrollLeft = selected.offsetLeft - (picker.clientWidth - selected.offsetWidth) / 2;
     }
 
     // Card click in hybrid view (stays in hybrid, updates right detail pane)

@@ -2,20 +2,20 @@
 
 export const DEFAULT_THEME_COLORS = {
   light: {
-    bg: "#eef1f5",
+    bg: "#f4f6fa",
     surface: "#ffffff",
-    text: "#1f2933",
-    muted: "#667085",
-    border: "#d5dbe3",
-    primary: "#007bff"
+    text: "#17243c",
+    muted: "#596981",
+    border: "#dfe5ef",
+    primary: "#2859d9"
   },
   dark: {
-    bg: "#0f172a",
-    surface: "#1e293b",
+    bg: "#0c1424",
+    surface: "#172338",
     text: "#f1f5f9",
     muted: "#94a3b8",
     border: "#334155",
-    primary: "#3b82f6"
+    primary: "#467de5"
   },
   bld: {
     buffer: "#7c3aed",
@@ -121,7 +121,7 @@ export function sanitizeThemeHex(val) {
 }
 
 function hexToRgbTuple(hex) {
-  const clean = sanitizeThemeHex(hex) || "#007bff";
+  const clean = sanitizeThemeHex(hex) || "#2859d9";
   const num = parseInt(clean.slice(1), 16);
   return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
 }

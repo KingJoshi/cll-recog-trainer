@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { puzzles } from 'cubing/puzzles';
 
+import { puzzleOptionsFor } from '../src/ui/navigationPlan.js';
 import { StudyView } from '../src/studyView.js';
 import { PracticeView } from '../src/practiceView.js';
 import { renderFirstFaceStudyHtml } from '../src/features/study/firstLayerExplorer.js';
@@ -93,9 +94,9 @@ test('index.html has 3-slot mode bar, icon-only header, 3-tab Devices modal, spl
   assert.ok(!headerActionsMatch[0].includes('id="bluetoothHeaderLabel"'));
   assert.ok(!headerActionsMatch[0].includes('id="cloudSyncHeaderLabel"'));
   assert.ok(!headerActionsMatch[0].includes('id="ganTimerBtn"'));
-  assert.match(headerActionsMatch[0], /id="onboardingBtn"[^>]*>\?<\/button>/);
-  assert.match(headerActionsMatch[0], /id="themeToggleBtn"[^>]*>🌙<\/button>/);
-  assert.match(headerActionsMatch[0], /id="settingsBtn"[^>]*>⚙️<\/button>/);
+  for (const id of ["onboardingBtn", "themeToggleBtn", "settingsBtn"]) {
+    assert.match(headerActionsMatch[0], new RegExp(`id="${id}"[^>]*aria-label="[^"]+"[^>]*><svg`));
+  }
 
   // Devices live inside Settings -> Devices tab with 3 subtabs + popup buttons for Diagnostics & Supported Smart Cubes
   assert.ok(!html.includes('id="bluetoothModal"'), 'Separate #bluetoothModal overlay removed in favor of Settings -> Devices');
@@ -159,8 +160,9 @@ test('index.html has 3-slot mode bar, icon-only header, 3-tab Devices modal, spl
   assert.ok(html.includes('id="settingsMetronomeSection" class="settings-section" hidden'));
   assert.ok(html.includes('id="settingsOhSection" class="settings-section" hidden'));
   assert.ok(html.includes('id="devicesTabKeyboard"') && html.includes('aria-controls="devicesPanelKeyboard" hidden'));
+  const events = puzzleOptionsFor({ showExtraWcaEvents: true, experimentalFeatures: { extraPuzzles: true } });
   for (const pid of ['pyram', 'skewb', 'minx', 'sq1', 'clock', '333bf', '666', '777', 'fto']) {
-    assert.match(html, new RegExp(`data-puzzle="${pid}"[^>]*>[^<]*<sup class="beta-sup"[^>]*>β</sup>`));
+    assert.match(events.find(event => event.id === pid).label, / β$/);
   }
 
   // Footer omits GitHub link

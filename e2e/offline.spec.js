@@ -55,7 +55,7 @@ test("first install and worker update both support cold offline routes and exact
       await expect(page.locator("#offlineReady")).toBeVisible();
       await page.keyboard.press("Escape");
       await page.click('[data-mode="study"]');
-      await page.click('[data-puzzle="222"]');
+      await page.selectOption("#puzzleSelect", "222");
       await expect(page.locator("#studyViewContainer")).not.toBeEmpty();
       await page.click('[data-mode="practice"]');
       await expect(page.locator("#practiceViewContainer")).not.toBeEmpty();
@@ -63,7 +63,7 @@ test("first install and worker update both support cold offline routes and exact
       await expect(page.locator("#algDrillContainer")).not.toBeEmpty();
       await page.click('[data-train-submode="recog"]');
       await page.click('[data-mode="solve"]');
-      await page.click('[data-puzzle="333"]');
+      await page.selectOption("#puzzleSelect", "333");
       await expect(page.locator("#solveScrambleText")).not.toHaveText(/Generating|^$/);
       await disableInspection(page);
       await start(page);

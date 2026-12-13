@@ -241,6 +241,13 @@ test('createSessionLogView omits redundant Session Summary, supports Last 5/12/1
   assert.ok(!container.innerHTML.includes('data-log-sort="f2l1"'));
   assert.ok(!container.innerHTML.includes('data-log-sort="pauseMs"'));
 
+  // Manual full solves have no phase values to compare.
+  sess.solves = [{ ms: 14810, puzzle: '333', target: 'full', scramble: "U2 F R2", at: Date.now() }];
+  view.render(container);
+  assert.ok(container.innerHTML.includes('standard-solve-log-table is-basic-log'));
+  assert.ok(container.innerHTML.includes('U2 F R2'));
+  assert.ok(!container.innerHTML.includes('data-log-sort="cross"'));
+
   // Basic mode on 2x2
   store.state.currentPuzzle = '222';
   sess.puzzle = '222';

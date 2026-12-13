@@ -1,5 +1,5 @@
 /* Modular Speedcube Trainer Stylesheet — Layered CSS Cascade */
-@layer reset, tokens, base, layout, components, features, utilities;
+@layer reset, tokens, base, layout, components, features, workspace, utilities;
 
 @import './tokens.css';
 @import './base.css';
@@ -20,4 +20,5 @@
 @import './features/stats.css';
 @import './features/bluetooth.css';
 @import './features/cloudSync.css';
+@import './features/timerLayout.css';
 @import './utilities.css';

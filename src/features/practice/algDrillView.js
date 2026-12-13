@@ -733,14 +733,58 @@ export class AlgDrillView {
 
     this.container.innerHTML = `
       <div class="alg-drill-card">
+        <div class="alg-drill-stage">
+          <div class="alg-drill-stage-header">
+            <div class="alg-drill-case-banner">
+              <div class="alg-drill-case-svg">${svgHtml}</div>
+              <div class="alg-drill-case-info">
+                <div class="alg-drill-case-title-row">
+                  <h3>${escapeHtml(caseLabel)}</h3>
+                  <span class="badge badge-pll-case">${this.targetRepsPerCase > 0 ? `Rep ${this.repOnCurrent + 1} / ${this.targetRepsPerCase}` : `Rep ${this.repOnCurrent + 1}`}</span>
+                  <span class="alg-drill-ble-badge ${connected ? "is-connected" : ""}">${connected ? "ᛒ Smart Cube Live" : "No Smart Cube"}</span>
+                </div>
+                <div class="alg-drill-phase-sub">
+                  ${this._autoResetBanner && this.phase !== "done"
+                    ? `✓ ${escapeHtml(this._autoResetBanner)}`
+                    : (this.phase === "setup"
+                      ? `Step 1/2 — Apply setup on cube: <strong>${escapeHtml(this.currentSetup)}</strong>`
+                      : (this.phase === "done"
+                        ? `✓ Done in <strong>${(this.lastRepResult.ms / 1000).toFixed(2)}s</strong> (${this.lastRepResult.tps} TPS)`
+                        : (connected
+                          ? "Execute the highlighted moves on your Smart Cube — timer starts automatically on Move 1"
+                          : "Use Space or the button to start and finish each rep.")))}
+                  ${weakNote ? `<span class="alg-drill-weak-note">· ${escapeHtml(weakNote)}</span>` : ""}
+                </div>
+              </div>
+            </div>
+            <div class="alg-drill-timer-box" aria-live="off">
+              <div id="algDrillTimerDisplay" class="alg-drill-timer ${timerCls}">${liveElapsedSec.toFixed(2)}s</div>
+              <span class="alg-drill-timer-sub">${escapeHtml(timerSub)}</span>
+            </div>
+          </div>
+
+          <div class="alg-drill-teleprompter">
+            ${this._renderTeleprompterTokens()}
+          </div>
+
+          <div class="alg-drill-action-row">
+            <button type="button" id="algDrillManualBtn" class="btn btn-primary btn-small">${manualRunning ? "Finish rep" : "Start rep"}</button>
+            <button type="button" id="algDrillResetRepBtn" class="btn btn-small">Retry</button>
+            <button type="button" id="algDrillNextCaseBtn" class="btn btn-small">Next case &rarr;</button>
+            ${!connected ? `<button type="button" id="algDrillConnectCubeBtn" class="btn btn-small">Connect smart cube</button>` : ""}
+          </div>
+
+          ${algsDrawerHtml}
+        </div>
+
         <div class="alg-drill-top-bar">
           <div class="alg-drill-pool-head">
             <strong>${this.temporaryPool ? "Temporary" : "Drill"} Pool (${this.poolIds.length} case${this.poolIds.length === 1 ? "" : "s"})</strong>
             <button type="button" id="toggleDrillPool" class="btn btn-small" aria-controls="algPoolChips" aria-expanded="${this.poolExpanded}">${this.poolExpanded ? "Hide cases" : "Show cases"}</button>
             ${this.temporaryPool ? '<button type="button" id="saveDrillPool" class="btn btn-small">Save as Active Cases</button>' : ""}
             <div class="alg-drill-pool-actions">
-              <button type="button" id="algDrillChooseCasesBtn" class="btn btn-small" title="Open Active Cases picker above to add or remove cases">⚙️ Choose Cases</button>
-              <button type="button" id="algDrillLoadWeakestBtn" class="btn btn-small btn-weakest">⚡ Load Weakest</button>
+              <button type="button" id="algDrillChooseCasesBtn" class="btn btn-small" title="Open Active Cases picker above to add or remove cases">Choose cases</button>
+              <button type="button" id="algDrillLoadWeakestBtn" class="btn btn-small btn-weakest">Load weakest</button>
             </div>
           </div>
           <div id="algPoolChips" class="alg-drill-pool-chips">${poolChipsHtml}</div>
@@ -761,51 +805,7 @@ export class AlgDrillView {
             <button type="button" class="drill-opt-btn ${this.execMode === "setup-alg" ? "active" : ""}" data-drill-flow="setup-alg">Setup + Alg</button>
           </div>
           ${renderBottomLayerPickerHtml(this.appStore?.state?.trainingBottomFaces || ["white"], { label: "Bottom:" })}
-          <button type="button" id="algDrillToggleShowBtn" class="drill-opt-btn ${this.showAlg ? "active" : ""}">${this.showAlg ? "👁 Alg Shown" : "🙈 Alg Hidden"}</button>
-        </div>
-
-        <div class="alg-drill-stage">
-          <div class="alg-drill-stage-header">
-            <div class="alg-drill-case-banner">
-              <div class="alg-drill-case-svg">${svgHtml}</div>
-              <div class="alg-drill-case-info">
-                <div class="alg-drill-case-title-row">
-                  <h3>${escapeHtml(caseLabel)}</h3>
-                  <span class="badge badge-pll-case">${this.targetRepsPerCase > 0 ? `Rep ${this.repOnCurrent + 1} / ${this.targetRepsPerCase}` : `Rep ${this.repOnCurrent + 1}`}</span>
-                  <span class="alg-drill-ble-badge ${connected ? "is-connected" : ""}">${connected ? "ᛒ Smart Cube Live" : "No Smart Cube"}</span>
-                </div>
-                <div class="alg-drill-phase-sub">
-                  ${this._autoResetBanner && this.phase !== "done"
-                    ? `✓ ${escapeHtml(this._autoResetBanner)}`
-                    : (this.phase === "setup"
-                      ? `Step 1/2 — Apply setup on cube: <strong>${escapeHtml(this.currentSetup)}</strong>`
-                      : (this.phase === "done"
-                        ? `✓ Done in <strong>${(this.lastRepResult.ms / 1000).toFixed(2)}s</strong> (${this.lastRepResult.tps} TPS)`
-                        : (connected
-                          ? "Execute the highlighted moves on your Smart Cube — timer starts automatically on Move 1"
-                          : "Press Space (or Start) before &amp; after executing the alg, or connect a Smart Cube")))}
-                  ${weakNote ? `<span class="alg-drill-weak-note">· ${escapeHtml(weakNote)}</span>` : ""}
-                </div>
-              </div>
-            </div>
-            <div class="alg-drill-timer-box" aria-live="off">
-              <div id="algDrillTimerDisplay" class="alg-drill-timer ${timerCls}">${liveElapsedSec.toFixed(2)}s</div>
-              <span class="alg-drill-timer-sub">${escapeHtml(timerSub)}</span>
-            </div>
-          </div>
-
-          <div class="alg-drill-teleprompter">
-            ${this._renderTeleprompterTokens()}
-          </div>
-
-          ${algsDrawerHtml}
-
-          <div class="alg-drill-action-row">
-            ${!connected ? `<button type="button" id="algDrillConnectCubeBtn" class="btn btn-small">ᛒ Connect Smart Cube</button>` : ""}
-            <button type="button" id="algDrillManualBtn" class="btn btn-primary btn-small">${manualRunning ? "⏹ Finish Rep (Space)" : "▶ Start / Complete (Space)"}</button>
-            <button type="button" id="algDrillResetRepBtn" class="btn btn-small">↺ Retry Rep</button>
-            <button type="button" id="algDrillNextCaseBtn" class="btn btn-small">⏭ Next Case</button>
-          </div>
+          <button type="button" id="algDrillToggleShowBtn" class="drill-opt-btn ${this.showAlg ? "active" : ""}">${this.showAlg ? "Hide algorithm" : "Show algorithm"}</button>
         </div>
 
         <div class="alg-drill-stats-row">
