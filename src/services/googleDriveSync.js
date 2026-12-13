@@ -24,8 +24,8 @@ import { HttpStatusError } from "./driveProtocol.js";
 export { DRIVE_SYNC_FILENAME, DRIVE_FILES_URL, DRIVE_UPLOAD_URL } from "./driveProtocol.js";
 import { createSyncShardCache } from './syncShardCache.js';
 
-const DEFAULT_GOOGLE_CLIENT_ID = "8818111221-05d3it0q1p1qug1r7msc2ir0q7u861tk.apps.googleusercontent.com";
-export const GOOGLE_SCOPES = "https://www.googleapis.com/auth/drive.appdata openid email profile";
+import { DEFAULT_GOOGLE_CLIENT_ID, GOOGLE_SCOPES } from "./googleClient.js";
+export { GOOGLE_SCOPES };
 export const GIS_SCRIPT_SRC = "https://accounts.google.com/gsi/client";
 export const GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo";
 export const GOOGLE_REVOKE_URL = "https://oauth2.googleapis.com/revoke";
