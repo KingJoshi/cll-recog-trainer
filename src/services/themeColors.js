@@ -1,5 +1,12 @@
 // Theme & 3BLD Color Palette Customization, Presets, Sanitization, and CSS Variable Sync
 
+// Older backups may encode booleans as strings. In particular, "false" is light.
+export function normalizeDarkMode(value, fallback = false) {
+  if (value === true || value === "true" || value === 1) return true;
+  if (value === false || value === "false" || value === 0) return false;
+  return fallback;
+}
+
 export const DEFAULT_THEME_COLORS = {
   light: {
     bg: "#f4f6fa",

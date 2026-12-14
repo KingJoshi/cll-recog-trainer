@@ -14,6 +14,7 @@ export const STORAGE_KEYS = {
   PBL_SETTINGS: "cllTrainerPblSettings",
   SESSIONS: "cllTrainerSessions",
   UI_COOKIE: "cll_ui_prefs",
+  DARK_MODE: "cll_dark_mode",
   EXPERIMENTAL_PREFS: "cll_experimental_prefs"
 };
 

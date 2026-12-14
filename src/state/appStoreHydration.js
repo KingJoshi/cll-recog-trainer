@@ -8,7 +8,7 @@ import {
   syncCustomEventsToRegistry
 } from '../data/algRegistry.js';
 import { DEFAULT_CUBE_COLORS, CUBE_COLORS, setCustomCubeColors, applyCubeColorsToCss } from '../caseVisualizer.js';
-import { sanitizeThemeColors, applyThemeColorsToCss } from '../services/themeColors.js';
+import { normalizeDarkMode, sanitizeThemeColors, applyThemeColorsToCss } from '../services/themeColors.js';
 import { sanitizeShortcutOverrides } from '../services/keyboardShortcuts.js';
 import { ALL_BOTTOM_FACES, sanitizeTrainingBottomFaces } from '../services/scrambleService.js';
 import { sanitizeTurnMetric, sanitizeDoubleTurnDelayMs } from '../services/solveStats.js';
@@ -291,7 +291,7 @@ export function applyHydratedSyncPayload(store, mergedPayload) {
     );
     s.allowAUF = savedSettings.allowAUF ?? true;
     s.showReflection = savedSettings.showReflection ?? true;
-    s.darkMode = savedSettings.darkMode ?? false;
+    s.darkMode = normalizeDarkMode(savedSettings.darkMode, s.darkMode);
     s.themeColors = sanitizeThemeColors(savedSettings.themeColors ?? s.themeColors);
     applyThemeColorsToCss(s.themeColors, Boolean(s.darkMode));
     s.advancedMode = savedSettings.advancedMode ?? s.advancedMode ?? false;

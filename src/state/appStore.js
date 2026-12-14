@@ -11,7 +11,7 @@ import {
   CUSTOM_EVENT_SCRAMBLE_TYPES
 } from '../data/algRegistry.js';
 import { DEFAULT_CUBE_COLORS, setCustomCubeColors, applyCubeColorsToCss } from '../caseVisualizer.js';
-import { DEFAULT_THEME_COLORS, sanitizeThemeColors, applyThemeColorsToCss } from '../services/themeColors.js';
+import { DEFAULT_THEME_COLORS, normalizeDarkMode, sanitizeThemeColors, applyThemeColorsToCss } from '../services/themeColors.js';
 import {
   sanitizeShortcutOverrides,
   getEffectiveShortcutsMap,
@@ -329,7 +329,9 @@ export class AppStore {
       ? visibleEvents.some(id => !DEFAULT_VISIBLE_EVENTS.includes(id))
       : Boolean(rawShowExtra);
 
-    const darkMode = Boolean(savedSettings.darkMode ?? false);
+    const darkMode = normalizeDarkMode(readStorageJSON(STORAGE_KEYS.DARK_MODE, null),
+      normalizeDarkMode(savedSettings.darkMode));
+    this._savedDarkMode = darkMode;
     const themeColors = sanitizeThemeColors(savedSettings.themeColors);
     applyThemeColorsToCss(themeColors, darkMode);
 
@@ -612,6 +614,16 @@ export class AppStore {
     }
   }
 
+  // A resumed tab can save settings or start a Drive sync before its storage
+  // event arrives. Only adopt the shared mode if this tab has no unsaved edit.
+  refreshStoredTheme() {
+    if (this.state.darkMode !== this._savedDarkMode) return;
+    const mode = readStorageJSON(STORAGE_KEYS.DARK_MODE, null);
+    if (typeof mode !== "boolean" || mode === this._savedDarkMode) return;
+    this._savedDarkMode = this.state.darkMode = mode;
+    this.notify("theme", { darkMode: mode, source: "cross-tab" });
+  }
+
   initCrossTabSync() {
     if (this._crossTabChannel || this._onCrossTabStorage) return;
     if (typeof BroadcastChannel === "function") {
@@ -624,11 +636,14 @@ export class AppStore {
           }
         };
         this._crossTabChannel = ch;
-        return;
       } catch {}
     }
     if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
       this._onCrossTabStorage = (e) => {
+        if (e?.key === STORAGE_KEYS.DARK_MODE) {
+          this.refreshStoredTheme();
+          return;
+        }
         if (e?.key !== "cll_cross_tab_ping" || !e.newValue) return;
         try {
           const msg = JSON.parse(e.newValue);
@@ -1435,6 +1450,13 @@ export class AppStore {
 
   saveSettings() {
     const s = this.state;
+    if (s.darkMode !== this._savedDarkMode) {
+      // Only a real theme change may replace this small, independent preference.
+      writeStorageJSON(STORAGE_KEYS.DARK_MODE, s.darkMode);
+      this._savedDarkMode = s.darkMode;
+    } else {
+      this.refreshStoredTheme();
+    }
     const payload = this.getSettingsPayload();
     const settingsSaved = writeStorageJSON(STORAGE_KEYS.SETTINGS, payload);
     setActiveSessionId(s.activeSessionId);

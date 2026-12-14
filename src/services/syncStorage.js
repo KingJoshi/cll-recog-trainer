@@ -272,6 +272,7 @@ function computeMaxUpdatedAt(timestamps, sessions) {
 }
 
 export function exportLocalSyncPayload(appStore) {
+  appStore?.refreshStoredTheme?.();
   const rawSettings = readStorageJSON(STORAGE_KEYS.SETTINGS, null);
   const hasLocalSettings = Boolean(rawSettings && typeof rawSettings === "object" && Object.keys(rawSettings).length > 0);
   const settings = appStore?.getSettingsPayload ? appStore.getSettingsPayload() : (rawSettings || {});
@@ -442,6 +443,10 @@ export function initSyncTracking(appStore, { onPreferredAlgChange } = {}) {
   };
 
   const unsubStore = appStore.subscribe((event, detail) => {
+    if (event === "theme" && detail?.source === "cross-tab") {
+      prevSettings.darkMode = detail.darkMode;
+      return;
+    }
     if (event === "hydrate") {
       refreshBaseline();
       return;
@@ -459,7 +464,12 @@ export function initSyncTracking(appStore, { onPreferredAlgChange } = {}) {
       for (const k of new Set([...Object.keys(prevSettings || {}), ...Object.keys(nextSettings || {})])) {
         if (k === "selected" || k === "selectedByTrack") continue;
         if (canonicalStringify(prevSettings?.[k]) !== canonicalStringify(nextSettings?.[k])) {
-          timestamps.settings[k] = now;
+          // A new choice must supersede the theme we just displayed, even
+          // when its timestamp came from a device with a faster clock.
+          const previous = timestamps.settings[k];
+          timestamps.settings[k] = k === "darkMode" && Number.isSafeInteger(previous)
+            ? Math.max(now, previous + 1)
+            : now;
           changed = true;
         }
       }
