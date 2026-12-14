@@ -132,7 +132,7 @@ test("Quick Setup is optional and session editing stays separate from solve dele
   await expect(page.locator("#sessionModal")).toBeHidden();
 });
 
-test("device, cloud transport and log modules wait for their features", async ({ page }) => {
+test("startup makes no separate Drive, Bluetooth or log script requests", async ({ page }) => {
   const loaded = () => page.evaluate(() => performance.getEntriesByType("resource")
     .map(entry => entry.name.split("/").at(-1)).filter(name => name.endsWith(".js")));
   await boot(page);

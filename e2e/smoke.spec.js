@@ -221,7 +221,7 @@ test.describe("mobile Solve controls", () => {
 test.describe("hosted Drive", () => {
   test.use({ serviceWorkers: "block" });
 
-  test("renews on reload, recovers from a revoked grant and signs out locally", async ({ page, baseURL, request: assets, browserName }) => {
+  test("renews on reload, recovers from a revoked grant and signs out locally", async ({ page, browserName }) => {
     // Use a trusted HTTPS origin but serve every byte from the local test build.
     const origin = "https://cubing.kiranjoshi.dev";
     const env = { APP_ORIGINS: origin, GOOGLE_CLIENT_SECRET: "fake" };
@@ -237,8 +237,9 @@ test.describe("hosted Drive", () => {
       const req = route.request();
       const path = new URL(req.url()).pathname;
       if (path !== "/api/google") {
-        const response = await assets.get(baseURL + path);
-        return route.fulfill({ response });
+        // Handle the route immediately. A reload can cancel the original
+        // request while a second HTTP request to the preview server is pending.
+        return route.fulfill({ path: path === "/" ? "dist/index.html" : "dist" + path });
       }
       ops.push(req.postDataJSON().op);
       const request = new Request(req.url(), { method: req.method(), headers: await req.allHeaders(), body: req.postData() });
@@ -281,24 +282,38 @@ test.describe("hosted Drive", () => {
       };
     });
     await page.goto(origin);
+    await expect(page.locator("#solveScrambleText")).not.toHaveText(/Generating|^$/);
+    await disableInspection(page);
+    await start(page);
+    await page.keyboard.press("Space");
+    await expect.poll(async () => (await storedSolves(page)).length).toBe(1);
+    const [solve] = await storedSolves(page);
     await page.click("#cloudSyncBtn");
     await expect(page.locator("#cloudSyncSpace")).toContainText("Dev uses separate Drive files");
     await expect(page.locator("#cloudSyncErrorText")).toContainText("cubing-dev");
     env.CUBING_SESSION_KEY = "ab".repeat(32);
     await page.getByRole("button", { name: "Retry Google setup" }).click();
     await expect(page.locator("#cloudSyncErrorBanner")).toBeHidden();
+    // An open tab can outlive its release. Simulate a deployment removing
+    // its hashed scripts before this tab has ever needed to upload a solve.
+    const removedScripts = origin + "/assets/*.js";
+    await page.route(removedScripts, route => route.fulfill({ status: 404, body: "" }));
     await page.getByRole("button", { name: "Sign in with Google", exact: true }).click();
     const sync = page.locator("#cloudSyncNowBtn");
     await expect(sync).toBeVisible();
     await expect(sync).toHaveText("Sync Now");
+    await expect(page.locator("#cloudSyncErrorBanner")).toBeHidden();
     await expect(page.locator("#cloudSyncLastSynced")).toBeVisible();
     await expect(sync).toBeDisabled();
     expect(ops).toEqual(["status", "status", "exchange", "verify"]);
     const uploads = () => page.evaluate(() => window.driveUploads);
+    expect(await uploads()).toContainEqual([expect.stringMatching(/^dev-cubing-sync-session-/), "Bearer initial"]);
     expect(await uploads()).toContainEqual(["dev-cubing-sync-manifest.json", "Bearer initial"]);
     expect((await uploads()).every(([name]) => name.startsWith("dev-"))).toBeTruthy();
+    await page.unroute(removedScripts);
     await page.reload();
     await expect.poll(uploads).toContainEqual(["dev-cubing-sync-manifest.json", "Bearer renewed"]);
+    expect(await storedSolves(page)).toMatchObject([{ uid: solve.uid, ms: solve.ms }]);
     expect(ops).toEqual(["status", "status", "exchange", "verify", "renew"]);
     revoked = true;
     await page.reload();
