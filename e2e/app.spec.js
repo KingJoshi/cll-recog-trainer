@@ -402,6 +402,15 @@ test.describe("Cubing.cc production E2E verification", () => {
     // Switch to 2x2 and record a Spacebar solve so the session log has a 2x2 solve with scramble
     await page.selectOption("#puzzleSelect", "222");
     await expect(page.locator("#puzzleSelect")).toHaveValue("222");
+    // A random scramble may have no solution within the five-move preview limit.
+    // This one supports both optimal and no-F bar solutions on white.
+    await expect(page.locator("#solveScrambleText")).not.toHaveText(/Generating|^$/);
+    const scramble = "R U R' F'";
+    await page.click("#scrambleExtras summary");
+    await page.click("#solveCustomScrambleBtn");
+    await page.fill("#solveCustomInput", scramble);
+    await page.click("#solveCustomApplyBtn");
+    await expect(page.locator("#solveScrambleText")).toHaveText(scramble);
 
     const inspBtn = page.locator("#quickToggleInspectionBtn");
     if ((await inspBtn.getAttribute("aria-pressed")) === "true") {

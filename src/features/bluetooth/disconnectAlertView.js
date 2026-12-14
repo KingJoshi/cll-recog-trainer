@@ -3,6 +3,7 @@
 import { ganTimer } from '../../ganTimer.js';
 import { smartCube } from '../../smartCube.js';
 import { showToast } from '../../ui/toastService.js';
+import { sessionInput } from "../../services/solveIdentity.js";
 import { isTimerViewMode } from '../../state/appStore.js';
 
 export function createDisconnectAlertView({
@@ -30,9 +31,16 @@ export function createDisconnectAlertView({
   let ganTimerDisconnectAlert = false;
   let smartCubeDisconnectAlert = null; // null or { deviceName }
 
+  function activeAlerts() {
+    const inputs = isTimerViewMode(appStore.state) && sessionInput(appStore.getActiveSession?.());
+    return {
+      hasTimerAlert: ganTimerDisconnectAlert && !ganTimer.isConnected() && (!inputs || inputs.timer === "hardware"),
+      hasCubeAlert: !!smartCubeDisconnectAlert && !smartCube.getStatus().connected && inputs?.cube !== "plain"
+    };
+  }
+
   function renderAlerts() {
-    const hasTimerAlert = Boolean(ganTimerDisconnectAlert && !ganTimer.isConnected());
-    const hasCubeAlert = Boolean(smartCubeDisconnectAlert && !smartCube.getStatus().connected);
+    const { hasTimerAlert, hasCubeAlert } = activeAlerts();
     const anyAlert = hasTimerAlert || hasCubeAlert;
 
     ganTimerBtn?.classList.toggle("is-disconnected-alert", hasTimerAlert);
@@ -80,8 +88,7 @@ export function createDisconnectAlertView({
   }
 
   async function handleReconnect() {
-    const hasTimerAlert = Boolean(ganTimerDisconnectAlert && !ganTimer.isConnected());
-    const hasCubeAlert = Boolean(smartCubeDisconnectAlert && !smartCube.getStatus().connected);
+    const { hasTimerAlert, hasCubeAlert } = activeAlerts();
 
     if (hasTimerAlert) {
       try {
@@ -125,9 +132,9 @@ export function createDisconnectAlertView({
   btDisconnectFloatingDismissBtn?.addEventListener("click", (e) => { e.stopPropagation(); dismissAlerts(); });
 
   return {
-    getTimerAlert: () => ganTimerDisconnectAlert,
+    getTimerAlert: () => activeAlerts().hasTimerAlert,
     setTimerAlert: (v) => { ganTimerDisconnectAlert = Boolean(v); },
-    getCubeAlert: () => smartCubeDisconnectAlert,
+    getCubeAlert: () => activeAlerts().hasCubeAlert ? smartCubeDisconnectAlert : null,
     setCubeAlert: (v) => { smartCubeDisconnectAlert = v; },
     renderAlerts,
     dismissAlerts

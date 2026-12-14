@@ -1,6 +1,7 @@
 // GAN Smart Timer (Bluetooth) UI & state controller
 
 import { ganTimer, shouldIgnorePrematureTimerStop } from '../../ganTimer.js';
+import { usesSmartCube } from "../solve/sessionDevices.js";
 import { smartCube } from '../../smartCube.js';
 import { playDisconnectAlertSound } from '../../services/audioService.js';
 import { showToast } from '../../ui/toastService.js';
@@ -85,7 +86,7 @@ export function createGanTimerController({
     if (reason !== "manual") {
       const alertView = getDisconnectAlertView();
       alertView?.setTimerAlert?.(true);
-      playDisconnectAlertSound();
+      if (alertView?.getTimerAlert?.()) playDisconnectAlertSound();
       alertView?.renderAlerts?.();
       updateGanTimerUI();
     }
@@ -97,7 +98,7 @@ export function createGanTimerController({
     if (!isTimerViewMode(appStore.state)) return;
     const timerCtrl = getTimerCtrl();
     const scCtrl = getSmartCubeCtrl();
-    if (!timerCtrl) return;
+    if (!timerCtrl?.acceptsHardwareTimer("GAN Smart Timer")) return;
 
     switch (state) {
       case "HANDS_ON":
@@ -109,7 +110,7 @@ export function createGanTimerController({
         if (timerCtrl.getSolveState() !== "running") timerCtrl.clearGanTimerHandsOverlay();
         break;
       case "RUNNING":
-        timerCtrl.startTimerDrivenSolve(ts);
+        timerCtrl.startTimerDrivenSolve(ts, { timerSource: "GAN Smart Timer" });
         break;
       case "STOPPED":
         if (timerCtrl.getSolveState() === "running" && timerCtrl.isTimerDriven()) {
@@ -117,7 +118,7 @@ export function createGanTimerController({
             ? recordedMs
             : ((ts != null ? ts : performance.now()) - timerCtrl.getSolveStartTs());
           if (shouldIgnorePrematureTimerStop({
-            smartCubeConnected: smartCube.getStatus().connected,
+            smartCubeConnected: usesSmartCube(appStore.getActiveSession?.()),
             smartCubeStage: scCtrl?.getSmartCubeStage?.() || "idle",
             cubeSolved: Boolean(timerCtrl.getCubeSolvedTs()) || smartCube.isCubeSolved(),
             moveCount: timerCtrl.getTrackedMoveCount(),

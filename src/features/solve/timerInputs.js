@@ -1,5 +1,6 @@
 // Translate keyboard and pointer gestures into timer transitions. Hardware
 // starts and stops are delivered separately by the device controllers.
+import { usesSmartCube } from "./sessionDevices.js";
 import { smartCube } from "../../smartCube.js";
 import { isTimerViewMode } from "../../state/appStore.js";
 import { showToast } from "../../ui/toastService.js";
@@ -10,7 +11,7 @@ export const TOUCH_CANCEL_SLIDE_PX = 50;
 
 export function createTimerInputs({
   appStore, solveTimerPad, solveOverlay, solveOverlayCancelBtn,
-  getSmartCubeUi, getState, setInputType, armedBy, hardwareRunning,
+  getSmartCubeUi, getState, setInputType, armedBy, automaticStop,
   shouldHideOverlay, hideSolveOverlay, isInPostSolveCooldown,
   armSolve, startSolveInspection, startManualArmedSolve, stopSolve, cancelSolve
 }) {
@@ -41,7 +42,9 @@ export function createTimerInputs({
       if (["Shift", "Control", "Alt", "Meta", "CapsLock"].includes(e.key)) {
         return false;
       }
-      if (hardwareRunning()) {
+      const isVirtualCube = Boolean(usesSmartCube(appStore.getActiveSession?.()) && smartCube.isVirtual);
+      if (isVirtualCube && e.key !== "Escape" && e.code !== "Space") return false;
+      if (automaticStop()) {
         e.preventDefault();
         if (e.key === "Escape") cancelSolve();
         return true;
@@ -50,15 +53,6 @@ export function createTimerInputs({
         e.preventDefault();
         cancelSolve();
         return true;
-      }
-      const isVirtualCube = Boolean(smartCube.getStatus().connected && smartCube.isVirtual);
-      if (isVirtualCube) {
-        if (e.code === "Space") {
-          e.preventDefault();
-          stopSolve(false);
-          return true;
-        }
-        return false;
       }
       e.preventDefault();
       stopSolve(false);
@@ -75,7 +69,7 @@ export function createTimerInputs({
       setInputType("keyboard");
       if (getState() === "idle") {
         if (isInPostSolveCooldown()) return true;
-        if (smartCube.getStatus().connected && getSmartCubeUi()?.getSmartCubeStage?.() === "needs_reset") {
+        if (usesSmartCube(appStore.getActiveSession?.()) && getSmartCubeUi()?.getSmartCubeStage?.() === "needs_reset") {
           showToast("Solve & reset your smart cube first (or click ↺ Cube Solved / Reset).", "warning", 3000);
           return true;
         }
@@ -122,7 +116,7 @@ export function createTimerInputs({
       e.target.closest(".smart-cube-solve-indicator")
     ) return;
     if (!isTimerViewMode(appStore.state) || getState() !== "idle" || isInPostSolveCooldown()) return;
-    if (smartCube.getStatus().connected && getSmartCubeUi()?.getSmartCubeStage?.() === "needs_reset") {
+    if (usesSmartCube(appStore.getActiveSession?.()) && getSmartCubeUi()?.getSmartCubeStage?.() === "needs_reset") {
       showToast("Solve & reset your smart cube first (or click ↺ Cube Solved / Reset).", "warning", 3000);
       return;
     }
@@ -169,7 +163,7 @@ export function createTimerInputs({
     setInputType(e.pointerType === "mouse" ? "mouse" : "touch");
     if (!isTimerViewMode(appStore.state)) return;
     if (getState() === "running") {
-      if (hardwareRunning()) return;
+      if (automaticStop()) return;
       stopSolve(true);
       return;
     }

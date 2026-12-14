@@ -700,7 +700,7 @@ export class AppStore {
     return true;
   }
 
-  selectOrCreateSessionForTarget(targetId, timingMode = null) {
+  selectOrCreateSessionForTarget(targetId, timingMode = null, inputMode = null) {
     const s = this.state;
     const puzzle = s.currentPuzzle || "222";
     const target = targetId || "full";
@@ -711,7 +711,7 @@ export class AppStore {
       s.activeSessionId,
       puzzle,
       target,
-      { puzzleShortName, targetLabel, timingMode }
+      { puzzleShortName, targetLabel, timingMode, inputMode }
     );
     if (result.action === "created") {
       s.sessions.push(result.session);

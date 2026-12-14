@@ -3,7 +3,7 @@
 import { Alg } from 'cubing/alg';
 import { initCfopAnalyzer, ensureSolveCfop, computeCfopAverages, isCfopAnalyzerReady } from '../../cfopAnalyzer.js';
 import { initTwoByTwoAnalyzer, ensureSolveTwoByTwo, computeTwoByTwoAverages, isTwoByTwoAnalyzerReady } from '../../twoByTwoAnalyzer.js';
-import { medianPhase, trimMeanPhase, ganTimer } from '../../ganTimer.js';
+import { medianPhase, trimMeanPhase } from '../../ganTimer.js';
 import { stackmatTimer } from '../../stackmatTimer.js';
 import { smartCube } from '../../smartCube.js';
 import { getSolveTargetLabel } from '../../data/algRegistry.js';
@@ -14,7 +14,7 @@ import { showToast } from '../../ui/toastService.js';
 import { resolveTimerDrillPreset } from '../../ui/navController.js';
 import { describeTrainingBottomOrientation, stripSolveCubeRotations } from '../../services/scrambleService.js';
 import { renderLastSolveCfopInline, renderSolvePhaseInline } from './cfopBreakdownRenderer.js';
-import { getEffectiveSessionTimingMode } from '../../state/sessionStore.js';
+import { getSessionDevices, usesSmartCube } from './sessionDevices.js';
 import { isInstantTimedDrillMode } from './timerController.js';
 
 export function renderSolveStatsBar(container, solvesList, { sessionName = "", compact = false, stepBreakdownHtml = "", onSelectSolve = null } = {}) {
@@ -166,6 +166,7 @@ export function createSolvePanelView({
   solverWidgets,
   solveReplayViewer,
   getSmartCubeUi = () => null,
+  getDisconnectAlertView = () => null,
   getNavCtrl = () => null,
   getTimerCtrl = () => null,
   getSessionModal = () => null,
@@ -275,8 +276,7 @@ export function createSolvePanelView({
     const scUi = getSmartCubeUi();
     scUi?.clearScrambleCorrectionDelay?.();
 
-    const st = smartCube.getStatus();
-    if (st.connected) {
+    if (usesSmartCube(appStore.getActiveSession?.())) {
       scUi?.setSmartCubeStage?.("scrambling");
       smartCube.setScramble("", s.currentPuzzle);
       scUi?.resetScrambleTracker?.(s.currentSolveScramble, false);
@@ -293,6 +293,7 @@ export function createSolvePanelView({
 
   function renderSolvePanel() {
     getSessionModal()?.populateSessionSelect?.();
+    getDisconnectAlertView()?.renderAlerts?.();
     const s = appStore.state;
     const solves = appStore.getSolves();
     const lastSolve = s.lastSolve;
@@ -303,13 +304,13 @@ export function createSolvePanelView({
     }
 
     const currentScr = s.currentSolveScramble || s.scramble || s.scrambleMoves;
-    const st = smartCube.getStatus();
+    const connected = usesSmartCube(appStore.getActiveSession?.());
     const scUi = getSmartCubeUi();
-    if (st.connected && scUi?.getSmartCubeStage?.() === "needs_reset") {
+    if (connected && scUi?.getSmartCubeStage?.() === "needs_reset") {
       if (solveScrambleText) {
         solveScrambleText.innerHTML = `<span class="scramble-reset-badge">⚠️ Solve &amp; reset your cube for the next scramble</span>`;
       }
-    } else if (st.connected && scUi?.getSmartCubeStage?.() === "scrambling" && !scUi?.isScrambleComplete?.()) {
+    } else if (connected && scUi?.getSmartCubeStage?.() === "scrambling" && !scUi?.isScrambleComplete?.()) {
       scUi?.renderSmartScrambleAssistant?.();
     } else if (solveScrambleText) {
       solveScrambleText.textContent = currentScr;
@@ -339,9 +340,9 @@ export function createSolvePanelView({
       }
     }
 
-    const timerConnected = ganTimer.isConnected() || stackmatTimer.isConnected();
-    const connected = smartCube.getStatus().connected;
-    const cubeSession = getEffectiveSessionTimingMode(appStore.getActiveSession?.(), connected) === "cube";
+    const { timer, missing, selected } = getSessionDevices(appStore.getActiveSession?.());
+    const timerConnected = timer === "hardware" && !missing;
+    const cubeSession = timer === "auto";
     const instantSmartDrill = connected && cubeSession && !timerConnected && isInstantTimedDrillMode(s) && !s.solveInspection;
 
     const metricOpts = {
@@ -459,7 +460,11 @@ export function createSolvePanelView({
               ? "Tap to start inspection"
               : "Hold and release to start";
       }
-      if (cubeSession && !instantSmartDrill) {
+      if (selected && missing) {
+        for (const hint of [keyHint, touchHint]) {
+          if (hint) hint.textContent = missing;
+        }
+      } else if (cubeSession && !instantSmartDrill) {
         for (const hint of [keyHint, touchHint]) {
           if (hint) hint.textContent = connected
             ? "Turn the smart cube to start"
