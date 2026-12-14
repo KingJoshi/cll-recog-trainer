@@ -1,3 +1,4 @@
+import { sessionInput } from "../services/solveIdentity.js";
 import { PUZZLES } from "../data/algRegistry.js";
 import { isTimerViewMode, isSimulateViewMode } from "../state/appStore.js";
 import { eventToKeyCombo, findActionForCombo, formatKeyCombo } from "../services/keyboardShortcuts.js";
@@ -13,8 +14,9 @@ export function createShortcutActions({
     const s = appStore.state;
     const overrides = s.keyboardShortcuts || {};
     const scStatus = smartCube.getStatus();
-    const isVirtualActive = Boolean(scStatus.connected && smartCube.isVirtual);
     const timerActive = isTimerViewMode(s);
+    const isVirtualActive = Boolean(scStatus.connected && smartCube.isVirtual &&
+      (!timerActive || sessionInput(appStore.getActiveSession?.())?.cube !== "plain"));
     const solveRunning = timerActive && timerCtrl?.getSolveState?.() === "running";
 
     if (isVirtualActive) {

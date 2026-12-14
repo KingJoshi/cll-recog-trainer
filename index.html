@@ -467,7 +467,7 @@
           <label for="solveSessionSelect" class="session-label">Session</label>
           <select id="solveSessionSelect" class="session-select" aria-label="Active Solve Session"></select>
           <span id="solveSessionTimingBadge" class="badge badge-subtle solve-session-timing-badge" title="Active session timing mode" hidden></span>
-          <button type="button" id="useManualTimerBtn" class="btn btn-xs" hidden>Use manual timer</button>
+          <button type="button" id="useManualTimerBtn" class="btn btn-xs" hidden>Use plain cube</button>
           <details id="sessionActions" class="session-actions">
             <summary class="btn btn-xs" aria-label="Session actions"><svg class="line-icon more-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.1M12 12h.1M19 12h.1"/></svg></summary>
             <div class="session-actions-list">
@@ -810,13 +810,7 @@
           <option value="timer-drill">⏱️ Timer &amp; Handling Drill (4-Move Reverse)</option>
         </select>
       </div>
-      <div class="solve-modal-field" id="sessionTimingModeField">
-        <label for="sessionTimingModeSelect" class="solve-modal-label">Timing Mode</label>
-        <select id="sessionTimingModeSelect" class="sim-select">
-          <option value="timer">⏱ With Timer (Spacebar / Smart Timer · Pick-up &amp; Put-down)</option>
-          <option value="cube">🧊 No Timer (Smart Cube Auto-Start · Pure Cube Time)</option>
-        </select>
-      </div>
+      <div class="session-inputs" id="sessionInputs"></div>
       <div class="solve-modal-field">
         <span class="solve-modal-label">Session Options</span>
         <div class="session-modal-toggles">

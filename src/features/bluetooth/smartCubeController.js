@@ -9,7 +9,7 @@ import { escapeHtml } from '../../services/htmlUtils.js';
 import { playScrambleCompleteChime, playDisconnectAlertSound } from '../../services/audioService.js';
 import { showToast } from '../../ui/toastService.js';
 import { isTimerViewMode, isExperimentalEnabled } from '../../state/appStore.js';
-import { getEffectiveSessionTimingMode } from '../../state/sessionStore.js';
+import { getSessionDevices, usesSmartCube } from '../solve/sessionDevices.js';
 import { isInstantTimedDrillMode } from '../solve/timerController.js';
 
 const SCRAMBLE_CORRECTION_DELAY_MS = 180;
@@ -80,6 +80,7 @@ export function createSmartCubeController({
   freeMovesCtrl,
   solveReplayViewer,
   getTimerCtrl = () => null,
+  getSolvePanel = () => null,
   getGanTimerCtrl = () => null,
   getStackmatTimerCtrl = () => null,
   getDisconnectAlertView = () => null,
@@ -144,6 +145,8 @@ export function createSmartCubeController({
   const solveScrambleText = typeof document !== "undefined" ? document.getElementById("solveScrambleText") : null;
   const cubeCard = typeof document !== "undefined" ? document.querySelector(".cube-card") : null;
 
+  const cubeActive = () => usesSmartCube(appStore.getActiveSession?.());
+  const devices = () => getSessionDevices(appStore.getActiveSession?.());
   const scrambleTracker = new ScrambleTracker();
   let lastTrackedSourceScramble = "";
   let smartCubeStage = "scrambling"; // "scrambling" | "inspecting" | "ready" | "solving" | "needs_reset"
@@ -228,8 +231,8 @@ export function createSmartCubeController({
     const solveFirstMoveTs = timerCtrl?.getFirstMoveTs?.() || 0;
     const solveCubeSolvedTs = timerCtrl?.getCubeSolvedTs?.() || 0;
 
-    smartCubeSolveIndicator.hidden = !st.connected || !isTimerViewMode(s);
-    if (!st.connected) return;
+    smartCubeSolveIndicator.hidden = !cubeActive() || !isTimerViewMode(s);
+    if (smartCubeSolveIndicator.hidden) return;
 
     const isNeedsReset = smartCubeStage === "needs_reset";
     smartCubeSolveIndicator.classList.toggle("is-needs-reset", isNeedsReset);
@@ -246,8 +249,10 @@ export function createSmartCubeController({
     const safeCorrections = escapeHtml(trackerStatus.corrections.join(" "));
     const safeNextReq = escapeHtml(trackerStatus.nextRequired || "");
 
-    const extConnected = ganTimer.isConnected() || stackmatTimer.isConnected();
+    const { timer, missing } = devices();
     const extLabel = stackmatTimer.isConnected() ? "Stackmat G5" : "GAN timer";
+    const startHint = missing || (timer === "auto" ? "Turn the cube to start"
+      : timer === "hardware" ? "Start the " + extLabel : "Hold Space or touch to start");
 
     if (isNeedsReset) {
       const reasonLabel = needsResetReason === "+2" ? "+2 (1 move away)" : "DNF (Cube not solved)";
@@ -266,13 +271,9 @@ export function createSmartCubeController({
         smartCubeSolveText.innerHTML = `ᛒ <strong>${devName}</strong> · Scrambling (${trackerStatus.currentIndex}/${trackerStatus.totalMoves})${nextTxt}`;
       }
     } else if (smartCubeStage === "inspecting" || solveState === "inspecting") {
-      smartCubeSolveText.innerHTML = extConnected
-        ? `ᛒ <strong>${devName}</strong> · ✓ Scrambled · <strong>Inspecting (15s)</strong> · Start the ${extLabel}`
-        : `ᛒ <strong>${devName}</strong> · ✓ Scrambled · <strong>Inspecting (15s)</strong> · Turn cube or hold Space to start`;
+      smartCubeSolveText.innerHTML = `ᛒ <strong>${devName}</strong> · <strong>Inspecting (15s)</strong> · ${startHint}`;
     } else if (smartCubeStage === "ready") {
-      smartCubeSolveText.innerHTML = extConnected
-        ? `ᛒ <strong>${devName}</strong> · ✓ Scramble Verified · <strong>READY</strong> · Start the ${extLabel}`
-        : `ᛒ <strong>${devName}</strong> · ✓ Scramble Verified · <strong>READY</strong> · Turn cube or hold Space to start`;
+      smartCubeSolveText.innerHTML = `ᛒ <strong>${devName}</strong> · <strong>Ready</strong> · ${startHint}`;
     } else if (smartCubeStage === "solving" || solveState === "running") {
       const safeSource = escapeHtml(solveTimerSource || "Timer");
       const isHardwareTimer = solveTimerSource === "GAN Smart Timer" || solveTimerSource === "Stackmat G5";
@@ -291,7 +292,7 @@ export function createSmartCubeController({
   }
 
   function renderSmartScrambleAssistant() {
-    if (!smartCube.getStatus().connected) return;
+    if (!cubeActive()) return;
     if (solveScrambleText) solveScrambleText.innerHTML = getScrambleTrackerHtml();
     updateSmartCubeIndicator();
   }
@@ -315,6 +316,7 @@ export function createSmartCubeController({
   }
 
   function onSmartScrambleCompleted() {
+    if (!cubeActive()) return;
     const s = appStore.state;
     clearScrambleCorrectionDelay();
     const timerCtrl = getTimerCtrl();
@@ -325,12 +327,11 @@ export function createSmartCubeController({
     playScrambleCompleteChime();
     renderSmartScrambleAssistant();
 
-    const extConnected = ganTimer.isConnected() || stackmatTimer.isConnected();
-    if (s.solveInspection) {
+    const { timer, missing } = devices();
+    if (s.solveInspection && !missing) {
       smartCubeStage = "inspecting";
       timerCtrl?.startSolveInspection?.({ bypassCooldown: true });
-    } else if (isInstantTimedDrillMode(s) && !extConnected &&
-        getEffectiveSessionTimingMode(appStore.getActiveSession?.()) === "cube") {
+    } else if (isInstantTimedDrillMode(s) && timer === "auto") {
       smartCubeStage = "solving";
       timerCtrl?.startSolveImmediatelyFromScramble?.();
       updateSmartCubeIndicator();
@@ -493,10 +494,9 @@ export function createSmartCubeController({
     if (btLiveStreamWrap) btLiveStreamWrap.hidden = !st.connected;
     if (btVirtualKeypad) btVirtualKeypad.hidden = !st.connected || !st.isVirtual;
 
-    if (smartCubeSolveIndicator) smartCubeSolveIndicator.hidden = !st.connected || !isTimerViewMode(s);
     updateSmartCubeIndicator();
 
-    if (st.connected && isTimerViewMode(s) && smartCubeStage === "scrambling" && !scrambleTracker.isComplete()) {
+    if (cubeActive() && isTimerViewMode(s) && smartCubeStage === "scrambling" && !scrambleTracker.isComplete()) {
       const targetScramble = resolveTrackerScramble(s.currentSolveScramble);
       const is2x2Now = s.currentPuzzle === "222";
       if (
@@ -777,11 +777,15 @@ export function createSmartCubeController({
     if (btStatusDesc && e.detail?.message) btStatusDesc.textContent = e.detail.message;
   });
   smartCube.addEventListener("savedcubeschange", renderSavedCubesList);
-  smartCube.addEventListener("statuschange", updateBluetoothUI);
+  smartCube.addEventListener("statuschange", () => {
+    updateBluetoothUI();
+    if (isTimerViewMode(appStore.state)) getSolvePanel()?.renderSolvePanel?.();
+  });
   smartCube.addEventListener("connected", () => {
     const alertView = getDisconnectAlertView();
     alertView?.setCubeAlert?.(null);
     alertView?.renderAlerts?.();
+    if (!cubeActive()) return;
     resetScrambleTracker(appStore.state.currentSolveScramble);
     renderSmartScrambleAssistant();
   });
@@ -797,7 +801,7 @@ export function createSmartCubeController({
     if (reason !== "manual") {
       const alertView = getDisconnectAlertView();
       alertView?.setCubeAlert?.({ deviceName: deviceName || "Smart Cube" });
-      playDisconnectAlertSound();
+      if (alertView?.getCubeAlert?.()) playDisconnectAlertSound();
       alertView?.renderAlerts?.();
       updateBluetoothUI();
     }
@@ -817,7 +821,7 @@ export function createSmartCubeController({
     latestGyroQuat = quat;
     const s = appStore.state;
     const timerCtrl = getTimerCtrl();
-    if (isTimerViewMode(s) && timerCtrl?.getSolveState?.() === "running") {
+    if (isTimerViewMode(s) && cubeActive() && timerCtrl?.getSolveState?.() === "running") {
       const res = gyroTracker.update(quat);
       if (res.changed && res.rotations.length > 0) {
         for (const rot of res.rotations) {
@@ -858,6 +862,7 @@ export function createSmartCubeController({
       return;
     }
     if (isTimerViewMode(s) && timerCtrl) {
+      if (!cubeActive()) return;
       const isRotation = /^[xyz]/i.test(move);
       const solveState = timerCtrl.getSolveState();
 
@@ -905,7 +910,7 @@ export function createSmartCubeController({
         smartCubeStage = s.solveInspection ? "inspecting" : "ready";
       }
 
-      if ((ganTimer.isConnected() || stackmatTimer.isConnected()) && solveState !== "running" &&
+      if (solveState !== "running" && (ganTimer.isConnected() || stackmatTimer.isConnected()) && devices().timer === "hardware" &&
           (solveState === "inspecting" || smartCubeStage === "inspecting" || smartCubeStage === "ready")) {
         if (isRotation) return;
         timerCtrl.recordPreTurn(move);
@@ -916,13 +921,13 @@ export function createSmartCubeController({
       if (solveState !== "running" && solveState !== "armed" &&
           (solveState === "inspecting" || smartCubeStage === "inspecting" || (smartCubeStage === "ready" && solveState === "idle"))) {
         if (isRotation) return;
-        const sessionTiming = getEffectiveSessionTimingMode(appStore.getActiveSession?.());
+        const sessionTiming = devices().timing;
         if (sessionTiming === "timer") {
           const nowTs = Date.now();
           if (nowTs - lastTimerRequiredToastAt >= 2800) {
             lastTimerRequiredToastAt = nowTs;
             showToast(
-              "This session requires a timer — press Spacebar (or start your Smart Timer) before solving, or switch to a No Timer session.",
+              "Start with the space bar or touch the screen before solving.",
               "warning",
               3400
             );

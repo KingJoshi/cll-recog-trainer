@@ -15,6 +15,55 @@ test("solve and open settings after reload", async ({ page }) => {
   await expect(page.locator("#settingsModal")).toBeVisible();
 });
 
+test("session setup separates cube and timer, saves a keyboard solve and keeps it after reload", async ({ page }) => {
+  await boot(page);
+  await disableInspection(page);
+  await page.click("#sessionActions summary");
+  await page.click("#newSessionBtn");
+  await page.fill("#sessionNameInput", "Desk cube");
+  const choice = name => page.locator("#sessionInputs").getByRole("radio", { name });
+  await expect(choice("Plain cube")).toBeChecked();
+  await expect(choice("Space bar")).toBeChecked();
+  await expect(choice("No timer")).toBeDisabled();
+  await choice("Smart cube").check();
+  await choice("No timer").check();
+  await choice("Plain cube").check();
+  await expect(choice("No timer")).toBeDisabled();
+  await expect(choice("Space bar")).toBeChecked();
+  await page.click("#sessionModalSaveBtn");
+  await expect(page.locator("#sessionModal")).toBeHidden();
+  await page.reload();
+  await expect(page.locator("#solveSessionSelect option:checked")).toHaveText("Desk cube (0)");
+  await expect(page.locator("#solveSessionTimingBadge")).toHaveText("Plain cube · Space bar");
+  await start(page);
+  await page.keyboard.press("Space");
+  await expect.poll(async () => (await storedSolves(page)).length).toBe(1);
+  expect((await storedSolves(page))[0]).toMatchObject({ timingMode: "timer", inputSource: "Spacebar", moves: null });
+  await page.reload();
+  await expect(page.locator("#solveSessionSelect option:checked")).toHaveText("Desk cube (1)");
+  await expect(page.locator("#solveSessionTimingBadge")).toHaveText("Plain cube · Space bar");
+  await page.click("#settingsBtn");
+  await page.click('[data-settings-tab="sessions"]');
+  await page.click(".settings-session-item.active [data-session-edit-id]");
+  const settings = name => page.locator("#settingsSessionInputs").getByRole("radio", { name });
+  await expect(settings("Space bar")).toBeChecked();
+  await settings("Smart cube").check();
+  await expect(settings("No timer")).toBeDisabled();
+  await settings("Smart timer").check();
+  await page.click("#settingsSessionSaveBtn");
+  await expect(page.locator("#settingsSessionEditor")).toBeHidden();
+  await page.click("#settingsDoneBtn");
+  await expect(page.locator("#solveSessionTimingBadge")).toHaveText("Smart cube · Smart timer");
+  await expect(page.locator("#useManualTimerBtn")).toBeVisible();
+  // Closing Settings returns keyboard focus to the trigger.
+  await page.locator("#settingsBtn").blur();
+  await page.keyboard.press("Space");
+  await expect(page.locator("#solveOverlay")).toBeHidden();
+  await page.click("#useManualTimerBtn");
+  await expect(page.locator("#solveSessionTimingBadge")).toHaveText("Plain cube · Space bar");
+  await expect(page.locator("#solveSessionSelect option:checked")).not.toContainText("Desk cube");
+});
+
 test("light stays selected on a dark device after another tab saves settings and the page reloads", async ({ page, context }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await boot(page);

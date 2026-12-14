@@ -214,6 +214,9 @@
     .solve-session-control { flex: 1; min-width: 0; gap: 4px; }
     .session-select { max-width: 50vw; min-width: 0; flex: 1 1 76px; }
     .solve-session-timing-badge { padding: 4px; font-size: .7rem; }
+    .solve-session-control:has(#useManualTimerBtn:not([hidden])) .solve-session-timing-badge { display: none; }
+    #useManualTimerBtn { min-height: var(--tap); padding-inline: 5px; order: 1; }
+    .timer-tools:has(#useManualTimerBtn:not([hidden])) { flex-wrap: wrap; }
     .session-actions-list { right: -5px; }
     .mode-solve .cube-card { gap: 0; padding: 2px; }
     .mode-solve .preview-title { display: none; }
