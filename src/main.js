@@ -4,6 +4,7 @@ import './styles/index.css';
 import { PUZZLES, onPreferredAlgChange } from './data/algRegistry.js';
 import { createLazyViewProxy as lazyProxy } from './ui/lazyViewProxy.js';
 import { mountOfflineStatus, showFeatureError } from './features/pwa/offlineStatus.js';
+import { mountAppUpdates } from './features/pwa/appUpdates.js';
 import { CUBE_COLORS, clearSvgCache, applyColorsTo3DCube } from './caseVisualizer.js';
 import { smartCube } from './smartCube.js';
 import { appStore, isTimerViewMode, isSimulateViewMode, ALL_BUILTIN_EVENT_IDS, isPuzzleEnabled, isTrackEnabled, isExperimentalEnabled, getFallbackTrackForPuzzle } from './state/appStore.js';
@@ -59,6 +60,8 @@ let settingsModal;
 let shortcutsModal;
 let cloudSyncCtrl;
 let onboardingWizard;
+let loadingSessions = true;
+let storageFailed = false;
 
 function createLazyViewProxy(options) {
   return lazyProxy({ ...options, onLoadError: showFeatureError });
@@ -567,7 +570,8 @@ algDrillView = createLazyViewProxy({
       isCubeConnected: () => Boolean(smartCube.getStatus().connected)
     });
   },
-  passiveMethods: ["deactivate", "refreshOrientation", "syncPoolFromSelection"]
+  passiveMethods: ["deactivate", "refreshOrientation", "syncPoolFromSelection"],
+  syncFallbacks: { execStartedAt: null }
 });
 
 appStore.subscribe((evt, detail) => {
@@ -649,6 +653,7 @@ appStore.subscribe((evt, detail) => {
   } else if (evt === "theme" && detail?.source === "cross-tab") {
     cubeStage.applyTheme();
   } else if (evt === "storageError") {
+    storageFailed = true;
     showToast("Browser storage is full or blocked — settings may not be saved. Export a backup and free space (Settings → Sync).", "error", 6000);
   } else if (evt === "hydrate" && detail?.source === "cross-tab") {
     refreshAllViewsAfterHydrate();
@@ -871,7 +876,23 @@ if (onboardingWizard.shouldAutoOpen()) {
   onboardingWizard.open();
 }
 
-mountOfflineStatus(() => timerCtrl.getSolveState() === "idle");
+function isTraining() {
+  return timerCtrl.getSolveState() !== "idle" || !document.getElementById("solveOverlay").hidden ||
+    practiceView.sprintRunning || algDrillView.execStartedAt != null ||
+    (isSimulateViewMode(appStore.state) && document.getElementById("simStatusBadge").classList.contains("playing"));
+}
+
+function updateBlocker() {
+  if (storageFailed) return "Save failed. Export a backup before reloading.";
+  if (loadingSessions) return "Loading sessions…";
+  if (cloudSyncCtrl.isBusy()) return "Waiting for sync or import to finish…";
+  return "";
+}
+
+mountOfflineStatus(() => !isTraining() && !updateBlocker());
+if (import.meta.env.PROD) {
+  mountAppUpdates({ isTraining, getBlocker: updateBlocker, getModal: () => modalManager.getTopModal()?.el });
+}
 
 const pwaInstallCtrl = createPwaInstallController({
   onToast: (msg, type, ms) => showToast(msg, type, ms)
@@ -892,7 +913,10 @@ window.addEventListener("pagehide", () => appStore.savePendingAppends());
       settingsModal?.refreshStorageStatus?.();
     }
   } catch (err) {
+    storageFailed = true;
     console.warn("IndexedDB hydration failed:", err);
+  } finally {
+    loadingSessions = false;
   }
 
   if (googleDriveSync.isSignedIn() && googleDriveSync.getEffectiveClientId()) {

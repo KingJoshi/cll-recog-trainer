@@ -4,6 +4,42 @@
 }
 
 @layer components {
+  .app-update {
+    position: fixed;
+    z-index: var(--z-overlay);
+    bottom: max(14px, env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: calc(100% - 24px);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 10px 18px;
+    padding: 10px 12px 10px 16px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 6px 26px rgb(20 39 74 / 18%);
+    font-size: .92rem;
+    font-weight: 600;
+  }
+
+  .app-update-actions {
+    display: flex;
+    gap: 8px;
+  }
+
+  .app-update-actions .btn { min-height: 44px; }
+  @media (max-width: 440px) {
+    .app-update { padding: 8px; gap: 8px; font-size: .86rem; }
+    .app-update-actions .btn { padding-inline: 9px; }
+  }
+  .modal-open .app-update,
+  body:has(#solveOverlay:not([hidden])) .app-update { display: none; }
+
   .toast-container,
   .app-toast-container {
     position: fixed;

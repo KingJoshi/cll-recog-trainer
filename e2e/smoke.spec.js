@@ -221,7 +221,7 @@ test.describe("mobile Solve controls", () => {
 test.describe("hosted Drive", () => {
   test.use({ serviceWorkers: "block" });
 
-  test("renews on reload, recovers from a revoked grant and signs out locally", async ({ page, baseURL, request: assets, browserName }) => {
+  test("renews on reload, recovers from a revoked grant and signs out locally", async ({ page, browserName }) => {
     // Use a trusted HTTPS origin but serve every byte from the local test build.
     const origin = "https://cubing.kiranjoshi.dev";
     const env = { APP_ORIGINS: origin, GOOGLE_CLIENT_SECRET: "fake" };
@@ -237,8 +237,9 @@ test.describe("hosted Drive", () => {
       const req = route.request();
       const path = new URL(req.url()).pathname;
       if (path !== "/api/google") {
-        const response = await assets.get(baseURL + path);
-        return route.fulfill({ response });
+        // Handle the route immediately. A reload can cancel the original
+        // request while a second HTTP request to the preview server is pending.
+        return route.fulfill({ path: path === "/" ? "dist/index.html" : "dist" + path });
       }
       ops.push(req.postDataJSON().op);
       const request = new Request(req.url(), { method: req.method(), headers: await req.allHeaders(), body: req.postData() });

@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test as base, expect } from "@playwright/test";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
@@ -6,20 +6,27 @@ import { disableInspection, start, storedSolves } from "./helpers.js";
 
 const types = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".png": "image/png" };
 
-// Browser offline emulation can leave the service worker online. Close the
-// origin completely, with no HTTP cache available to mask a missing asset.
-test("first install and worker update both support cold offline routes and exact times", async ({ page }) => {
-  test.setTimeout(60000);
+// Give every release different HTML and a matching Workbox cache revision.
+// A controller change alone doesn't prove the user got the new page.
+async function serveReleases() {
   const root = resolve("dist");
   let version = 1;
+  let download;
   const server = createServer(async (req, res) => {
     try {
       const path = new URL(req.url, "http://localhost").pathname;
+      if (path === "/index.html" && download) await download;
       const file = resolve(root, path === "/" ? "index.html" : path.slice(1));
       if (!file.startsWith(root + sep)) throw new Error("invalid path");
-      const data = await readFile(file);
+      let data = await readFile(file);
+      if (path === "/" || path === "/index.html") {
+        data = data.toString().replace("<html ", `<html data-release="${version}" `);
+      }
+      if (path === "/sw.js") {
+        data = data.toString().replace('"index.html",revision:"', `"index.html",revision:"v${version}-`);
+      }
       res.writeHead(200, { "Content-Type": types[extname(file)] || "application/octet-stream", "Cache-Control": "no-store" });
-      res.end(path === "/sw.js" ? data + "\n// update " + version : data);
+      res.end(data);
     } catch {
       res.writeHead(404).end();
     }
@@ -29,55 +36,233 @@ test("first install and worker update both support cold offline routes and exact
     server.close(done);
     server.closeAllConnections();
   });
-  const errors = [];
-  page.on("pageerror", error => errors.push(error.message));
-  try {
-    await listen(0);
-    const port = server.address().port;
-    await page.goto("http://127.0.0.1:" + port);
-    await expect(page.locator("#offlineReady")).toContainText("Ready offline");
-    for (version = 1; version <= 2; version++) {
-      if (version === 2) {
-        await listen(port);
-        await page.evaluate(async () => {
-          const registration = await navigator.serviceWorker.ready;
-          const changed = new Promise(done => navigator.serviceWorker.addEventListener("controllerchange", () => done(), { once: true }));
-          await registration.update();
-          await changed;
-        });
-      }
-      await stop();
-      await page.reload();
+  await listen(0);
+  const port = server.address().port;
+  return {
+    url: "http://127.0.0.1:" + port,
+    publish: async ({ delay } = {}) => {
+      download = delay;
+      version++;
+      if (!server.listening) await listen(port);
+    },
+    stop: () => server.listening && stop()
+  };
+}
+
+const test = base.extend({
+  releases: async ({ page }, use) => {
+    const releases = await serveReleases();
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    try {
+      await page.goto(releases.url);
+      await expect(page.locator("#offlineReady")).toContainText("Ready offline");
       await expect(page.locator("#solveScrambleText")).not.toHaveText(/Generating|^$/);
-      await expect(page.locator("#display-container scramble-display")).toBeVisible();
-      await page.click("#settingsBtn");
-      await page.click('[data-settings-tab="sync"]');
-      await expect(page.locator("#offlineReady")).toBeVisible();
-      await page.keyboard.press("Escape");
-      await page.click('[data-mode="study"]');
-      await page.selectOption("#puzzleSelect", "222");
-      await expect(page.locator("#studyViewContainer")).not.toBeEmpty();
-      await page.click('[data-mode="practice"]');
-      await expect(page.locator("#practiceViewContainer")).not.toBeEmpty();
-      await page.click('[data-train-submode="alg-drill"]');
-      await expect(page.locator("#algDrillContainer")).not.toBeEmpty();
-      await page.click('[data-train-submode="recog"]');
-      await page.click('[data-mode="solve"]');
-      await page.selectOption("#puzzleSelect", "333");
-      await expect(page.locator("#solveScrambleText")).not.toHaveText(/Generating|^$/);
-      await disableInspection(page);
-      await start(page);
-      await page.keyboard.press("Space");
-      await expect.poll(async () => (await storedSolves(page)).length).toBe(version);
-      const result = (await storedSolves(page)).at(-1);
-      await page.reload();
-      await expect(page.locator("#solveSessionSelect option:checked")).toContainText("(" + version + ")");
-      expect((await storedSolves(page)).at(-1)).toMatchObject({ ms: result.ms, uid: result.uid });
+      await expect(page.locator("#appUpdateBanner")).toBeHidden();
+      await use(releases);
+      expect(errors).toEqual([]);
+    } finally {
+      await releases.stop();
     }
-    expect(errors).toEqual([]);
-  } finally {
-    if (server.listening) await stop();
   }
+});
+
+const online = page => page.evaluate(() => window.dispatchEvent(new Event("online")));
+const expectRelease = (page, version) => expect(page.locator("html")).toHaveAttribute("data-release", String(version));
+
+// Browser offline emulation can leave the service worker online. Close the
+// origin completely, with no HTTP cache available to mask a missing asset.
+test("first install and worker update both support cold offline routes and exact times", async ({ page, releases }) => {
+  test.setTimeout(60000);
+  for (let version = 1; version <= 2; version++) {
+    if (version === 2) {
+      await releases.publish();
+      await online(page);
+      await page.click("#applyAppUpdate");
+      await expectRelease(page, 2);
+      await expect(page.locator("#offlineReady")).toContainText("Ready offline");
+      await expect(page.locator("#solveScrambleText")).not.toHaveText(/Generating|^$/);
+    }
+    await releases.stop();
+    await page.reload();
+    await expectRelease(page, version);
+    await expect(page.locator("#solveScrambleText")).not.toHaveText(/Generating|^$/);
+    await expect(page.locator("#display-container scramble-display")).toBeVisible();
+    await page.click("#settingsBtn");
+    await page.click('[data-settings-tab="sync"]');
+    await expect(page.locator("#offlineReady")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.click('[data-mode="study"]');
+    await page.selectOption("#puzzleSelect", "222");
+    await expect(page.locator("#studyViewContainer")).not.toBeEmpty();
+    await page.click('[data-mode="practice"]');
+    await expect(page.locator("#practiceViewContainer")).not.toBeEmpty();
+    await page.click('[data-train-submode="alg-drill"]');
+    await expect(page.locator("#algDrillContainer")).not.toBeEmpty();
+    await page.click('[data-train-submode="recog"]');
+    await page.click('[data-mode="solve"]');
+    await page.selectOption("#puzzleSelect", "333");
+    await expect(page.locator("#solveScrambleText")).not.toHaveText(/Generating|^$/);
+    await disableInspection(page);
+    await start(page);
+    await page.keyboard.press("Space");
+    await expect.poll(async () => (await storedSolves(page)).length).toBe(version);
+    const result = (await storedSolves(page)).at(-1);
+    await page.reload();
+    await expect(page.locator("#solveSessionSelect option:checked")).toContainText("(" + version + ")");
+    await expect(page.locator("#solveScrambleText")).not.toHaveText(/Generating|^$/);
+    expect((await storedSolves(page)).at(-1)).toMatchObject({ ms: result.ms, uid: result.uid });
+  }
+});
+
+test("a fresh visit or refresh automatically picks up a release once", async ({ page, releases }) => {
+  await releases.publish();
+  await page.reload();
+  await expectRelease(page, 2);
+  await expect(page.getByText("Cubing.cc updated", { exact: true })).toBeVisible();
+  await expect(page.locator("#appUpdateBanner")).toBeHidden();
+  await expect(page.locator("#solveScrambleText")).not.toHaveText(/Generating|^$/);
+
+  await releases.publish();
+  await page.goto(releases.url);
+  await expectRelease(page, 3);
+  await expect(page.locator("#solveScrambleText")).not.toHaveText(/Generating|^$/);
+  await expect(page.locator("#offlineReady")).toContainText("Ready offline");
+  await expect(page.locator("#appUpdateBanner")).toBeHidden();
+});
+
+test("an older installation can refresh into the updater and later releases wait for consent", async ({ page, releases }) => {
+  await page.evaluate(async () => {
+    const name = (await caches.keys()).find(key => key.startsWith("workbox-precache"));
+    const cache = await caches.open(name);
+    await cache.put("/registerSW.js?__WB_REVISION__=old", new Response("legacy registration"));
+  });
+  await releases.publish();
+  await online(page);
+  await expect(page.locator("#applyAppUpdate")).toHaveText("Reload now");
+  await expectRelease(page, 1);
+  await page.reload();
+  await expectRelease(page, 2);
+  await expect(page.locator("#appUpdateStatus")).toContainText("up to date");
+  expect(await page.evaluate(async () => !!await caches.match("/registerSW.js", { ignoreSearch: true }))).toBe(false);
+  await releases.publish();
+  await online(page);
+  await expect(page.locator("#applyAppUpdate")).toBeVisible();
+  await expect(page.locator("#applyAppUpdate")).toHaveText("Update now");
+  await expectRelease(page, 2);
+});
+
+test("using the app during a slow startup check cancels automatic restart until refresh", async ({ page, releases }) => {
+  const download = Promise.withResolvers();
+  try {
+    await releases.publish({ delay: download.promise });
+    await page.reload();
+    await expect(page.locator("#appUpdateStatus")).toContainText("Downloading");
+    await page.click("#themeToggleBtn");
+  } finally {
+    download.resolve();
+  }
+  await expect(page.locator("#applyAppUpdate")).toBeVisible();
+  await expectRelease(page, 1);
+  await page.click("#deferAppUpdate");
+  await page.reload();
+  await expectRelease(page, 2);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+});
+
+test("a solve starting during activation cancels the requested reload", async ({ page, releases }) => {
+  await disableInspection(page);
+  await releases.publish();
+  await online(page);
+  await expect(page.locator("#applyAppUpdate")).toBeVisible();
+  // Hold the activation message so the race is repeatable even on fast devices.
+  await page.evaluate(() => {
+    const send = ServiceWorker.prototype.postMessage;
+    ServiceWorker.prototype.postMessage = function (data, ...args) {
+      if (data?.type !== "SKIP_WAITING") return send.call(this, data, ...args);
+      window.activateUpdate = () => send.call(this, data, ...args);
+    };
+  });
+  await page.click("#applyAppUpdate");
+  await page.waitForFunction(() => !!window.activateUpdate);
+  await start(page);
+  await page.evaluate(() => window.activateUpdate());
+  await expect(page.locator("#applyAppUpdate")).toHaveText("Reload now");
+  await expectRelease(page, 1);
+  await expect(page.locator("#solveOverlay")).toBeVisible();
+  await page.keyboard.press("Space");
+  await expect(page.locator("#applyAppUpdate")).toBeVisible();
+  await page.click("#applyAppUpdate");
+  await expectRelease(page, 2);
+  await expect(page.locator("#solveSessionSelect option:checked")).toContainText("(1)");
+});
+
+test("a manual check in Settings waits for an in-progress import before updating", async ({ page, releases }) => {
+  await page.click("#settingsBtn");
+  await page.click('[data-settings-tab="sync"]');
+  await releases.publish();
+  await page.click("#checkAppUpdate");
+  await expect(page.locator("#checkAppUpdate")).toHaveText("Update now");
+  await expect(page.locator("#appUpdateBanner")).toBeHidden();
+  await page.evaluate(() => {
+    File.prototype.text = () => new Promise(resolve => {
+      window.finishReading = () => resolve("{}");
+    });
+  });
+  await page.setInputFiles("#cloudSyncImportInput", { name: "test.json", mimeType: "application/json", buffer: Buffer.from("{}") });
+  await expect(page.locator("#checkAppUpdate")).toBeDisabled();
+  await expect(page.locator("#appUpdateStatus")).toContainText("import");
+  await page.evaluate(() => window.finishReading());
+  await expect(page.locator("#checkAppUpdate")).toBeEnabled();
+  await page.click("#checkAppUpdate");
+  await expectRelease(page, 2);
+});
+
+test("another tab can update without interrupting a solve or losing its time", async ({ page, releases }) => {
+  const peer = await page.context().newPage();
+  await peer.goto(releases.url);
+  await expect(peer.locator("#appUpdateStatus")).toContainText("up to date");
+  await disableInspection(page);
+  await start(page);
+  await releases.publish();
+  await online(peer);
+  await expect(peer.locator("#appUpdateMessage")).toHaveText("Update available");
+  await peer.click("#applyAppUpdate");
+  await expectRelease(peer, 2);
+  await expectRelease(page, 1);
+  await expect(page.locator("#solveOverlay")).toBeVisible();
+  await expect(page.locator("#appUpdateBanner")).toBeHidden();
+  await page.keyboard.press("Space");
+  await expect.poll(async () => (await storedSolves(page)).length).toBe(1);
+  const solve = (await storedSolves(page))[0];
+  await expect(page.locator("#applyAppUpdate")).toHaveText("Reload now");
+  await page.click("#applyAppUpdate");
+  await expectRelease(page, 2);
+  await expect(page.locator("#solveSessionSelect option:checked")).toContainText("(1)");
+  expect((await storedSolves(page))[0]).toMatchObject({ uid: solve.uid, ms: solve.ms });
+});
+
+test("mobile drills defer the prompt and Later keeps the update in Settings", async ({ page, releases }, info) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.selectOption("#puzzleSelect", "222");
+  await page.click('[data-mode="practice"]');
+  await page.click('[data-train-submode="alg-drill"]');
+  await page.click("#algDrillManualBtn");
+  await expect(page.locator("#algDrillManualBtn")).toHaveText("Finish rep");
+  await releases.publish();
+  await online(page);
+  await expect(page.locator("#appUpdateStatus")).toContainText("Finish training");
+  await expect(page.locator("#appUpdateBanner")).toBeHidden();
+  await page.click("#algDrillManualBtn");
+  await expect(page.locator("#applyAppUpdate")).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath("update-prompt.png") });
+  await page.click("#deferAppUpdate");
+  await expect(page.locator("#appUpdateBanner")).toBeHidden();
+  await page.click("#settingsBtn");
+  await page.selectOption("#settingsCategory", "sync");
+  await expect(page.locator("#checkAppUpdate")).toHaveText("Update now");
+  await page.click("#checkAppUpdate");
+  await expectRelease(page, 2);
 });
 
 test("a missing lazy chunk explains how to recover", async ({ browser }) => {

@@ -1226,6 +1226,10 @@
               <span id="settingsPwaStatus" class="settings-sync-status"></span>
               <button type="button" id="settingsPwaInstallBtn" class="btn btn-small btn-primary" hidden>📲 Install Cubing.cc</button>
             </div>
+            <div id="appUpdatePanel" class="settings-sync-row" hidden>
+              <span id="appUpdateStatus" class="settings-sync-status" role="status"></span>
+              <button type="button" id="checkAppUpdate" class="btn btn-small btn-outline">Check for updates</button>
+            </div>
           </div>
         </div>
 </div>
@@ -1523,6 +1527,13 @@
 </div>
 
 <script type="module" src="/src/main.js"></script>
+<aside id="appUpdateBanner" class="app-update" aria-label="App update" hidden>
+  <span role="status" id="appUpdateMessage">Update available</span>
+  <div class="app-update-actions">
+    <button type="button" id="deferAppUpdate" class="btn btn-small">Later</button>
+    <button type="button" id="applyAppUpdate" class="btn btn-small btn-primary">Update now</button>
+  </div>
+</aside>
 <aside id="featureLoadError" class="feature-load-error" role="alert" hidden>
   <span>Couldn’t open this feature. Check your connection and reload after your solve.</span>
   <button type="button" class="btn" id="retryFeatureLoad">Reload</button>

@@ -22,10 +22,15 @@ export function mountOfflineStatus(isIdle) {
   const unavailable = () => { status.textContent = "Offline files unavailable. Reconnect and reload to try again."; };
   if (!sw || !entry || !window.caches || !import.meta.env.PROD) return unavailable();
 
-  let timeout = setTimeout(unavailable, 30000);
-  async function verify() {
+  const timeout = setTimeout(unavailable, 30000);
+  async function verify(worker) {
     try {
-      if (!sw.controller || sw.controller.state !== "activated") return;
+      if (!worker || worker.state === "redundant") return;
+      // A reload can start after controllerchange but before activation finishes.
+      if (worker.state !== "activated") {
+        worker.addEventListener("statechange", () => verify(worker), { once: true });
+        return;
+      }
       const cached = await window.caches.match(entry, { ignoreSearch: true });
       if (!cached) return unavailable();
       clearTimeout(timeout);
@@ -34,9 +39,7 @@ export function mountOfflineStatus(isIdle) {
       unavailable();
     }
   }
-  sw.ready.then(verify, unavailable);
-  sw.addEventListener("controllerchange", () => {
-    if (sw.controller?.state === "activated") void verify();
-    else sw.controller?.addEventListener("statechange", verify);
-  });
+  // A hard refresh can bypass the controller even when the cached app is ready.
+  sw.ready.then(reg => verify(sw.controller || reg.active), unavailable);
+  sw.addEventListener("controllerchange", () => verify(sw.controller));
 }
