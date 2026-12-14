@@ -10,7 +10,8 @@ import {
   sanitizeThemeColors,
   applyThemeColorsToCss
 } from '../src/services/themeColors.js';
-import { AppStore } from '../src/state/appStore.js';
+import { initSyncTracking, exportLocalSyncPayload, applyMergedSyncPayload } from '../src/services/syncStorage.js';
+import { AppStore, STORAGE_KEYS } from '../src/state/appStore.js';
 import { mergeSyncPayloads } from '../src/services/syncMerge.js';
 
 test('sanitizeThemeHex normalizes 3-char and 6-char hex codes and rejects invalid inputs', () => {
@@ -198,4 +199,81 @@ test('Settings UI exposes Theme & Colors tab with 4 color widgets and CSS variab
   assert.ok(studyCss.includes('var(--bld-target)'));
   assert.ok(practiceCss.includes('var(--bld-pair)'));
   assert.ok(practiceCss.includes('var(--bld-parity)'));
+});
+
+function themeStorage(t) {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const data = new Map();
+  const storage = {
+    getItem: key => data.get(key) ?? null,
+    setItem: (key, value) => data.set(key, String(value)),
+    removeItem: key => data.delete(key)
+  };
+  Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+    else delete globalThis.localStorage;
+  });
+  return storage;
+}
+
+test("a stale tab cannot restore dark mode through a settings save or a Drive upload", t => {
+  const storage = themeStorage(t);
+  storage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify({ darkMode: true }));
+  const active = new AppStore();
+  const stale = new AppStore();
+  t.after(initSyncTracking(active));
+  t.after(initSyncTracking(stale));
+  active.state.darkMode = false;
+  active.saveSettings();
+  const changedAt = exportLocalSyncPayload(active).timestamps.settings.darkMode;
+
+  // A suspended tab can resume before the browser delivers the storage event.
+  assert.equal(exportLocalSyncPayload(stale).settings.darkMode, false);
+  stale.state.showTooltips = !stale.state.showTooltips;
+  stale.saveSettings();
+  const saved = JSON.parse(storage.getItem(STORAGE_KEYS.SETTINGS));
+  assert.equal(saved.darkMode, false);
+  assert.equal(saved.showTooltips, stale.state.showTooltips);
+  assert.equal(exportLocalSyncPayload(stale).timestamps.settings.darkMode, changedAt);
+  assert.equal(new AppStore().state.darkMode, false);
+});
+
+test("explicit light survives reload and a Drive sync when the other device’s clock runs ahead", t => {
+  themeStorage(t);
+  const store = new AppStore();
+  t.after(initSyncTracking(store));
+  const ahead = Date.now() + 60_000;
+  const remote = {
+    ...exportLocalSyncPayload(store), hasLocalSettings: true,
+    settings: { ...store.getSettingsPayload(), darkMode: true },
+    timestamps: { settings: { darkMode: ahead } }
+  };
+  applyMergedSyncPayload(store, remote);
+  assert.equal(store.state.darkMode, true);
+  store.state.darkMode = false;
+  store.saveSettings();
+  const reloaded = new AppStore();
+  assert.equal(reloaded.state.darkMode, false);
+  const local = exportLocalSyncPayload(reloaded);
+  const { merged } = mergeSyncPayloads(local, remote);
+  assert.equal(merged.settings.darkMode, false);
+  assert.ok(merged.timestamps.settings.darkMode > ahead);
+  applyMergedSyncPayload(reloaded, merged);
+  assert.equal(new AppStore().state.darkMode, false);
+
+  // A later, deliberate theme change on a second device still syncs.
+  remote.timestamps.settings.darkMode = ahead + 1000;
+  applyMergedSyncPayload(reloaded, mergeSyncPayloads(exportLocalSyncPayload(reloaded), remote).merged);
+  assert.equal(new AppStore().state.darkMode, true);
+});
+
+test("the default and an explicit false remain light even with legacy string settings", t => {
+  const storage = themeStorage(t);
+  assert.equal(new AppStore().state.darkMode, false);
+  storage.setItem(STORAGE_KEYS.SETTINGS, '{"darkMode":"false"}');
+  const store = new AppStore();
+  assert.equal(store.state.darkMode, false);
+  store.hydrateFromSync({ settings: { darkMode: "false" }, sessions: store.state.sessions });
+  assert.equal(store.state.darkMode, false);
 });

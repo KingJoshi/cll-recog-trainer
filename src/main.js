@@ -646,6 +646,8 @@ appStore.subscribe((evt, detail) => {
       navCtrl?.renderPuzzleSelect?.();
     }
     settingsModal?.renderToggles?.();
+  } else if (evt === "theme" && detail?.source === "cross-tab") {
+    cubeStage.applyTheme();
   } else if (evt === "storageError") {
     showToast("Browser storage is full or blocked — settings may not be saved. Export a backup and free space (Settings → Sync).", "error", 6000);
   } else if (evt === "hydrate" && detail?.source === "cross-tab") {
