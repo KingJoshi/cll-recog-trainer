@@ -234,6 +234,41 @@
     color: var(--muted);
 }
 
+.settings-about-brand,
+.settings-about-updates {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.settings-about-updates {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+}
+
+#appUpdateStatus {
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: var(--text);
+}
+
+#appUpdateStatus.is-current::before {
+    content: "✓";
+    color: var(--success);
+    margin-right: 6px;
+    font-weight: 800;
+}
+
+#appLastChecked { margin-top: 4px; }
+#checkAppUpdate { min-height: var(--tap); }
+
+@media (max-width: 700px) {
+    #checkAppUpdate { width: 100%; }
+}
+
 .settings-color-widget-head {
     display: flex;
     flex-wrap: wrap;
