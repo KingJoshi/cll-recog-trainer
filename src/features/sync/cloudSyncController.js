@@ -100,6 +100,7 @@ export function createCloudSyncController({
 
   let dismissedError = false;
   let busy = false;
+  let imports = 0;
   let preparing = false;
   let prepareFailed = false;
   const spaceNote = modal?.querySelector("#cloudSyncSpace");
@@ -552,11 +553,20 @@ export function createCloudSyncController({
   signOutBtn?.addEventListener("click", () => void handleSignOut());
   exportBtn?.addEventListener("click", handleExportBackup);
   importBtn?.addEventListener("click", () => importInput?.click?.());
-  importInput?.addEventListener("change", async (e) => {
-    const file = e.target.files?.[0];
-    if (file) await handleImportFile(file);
-    if (importInput) importInput.value = "";
-  });
+  function bindImport(input, handleFile) {
+    input?.addEventListener("change", async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      imports++;
+      try {
+        await handleFile(file);
+      } finally {
+        imports--;
+        input.value = "";
+      }
+    });
+  }
+  bindImport(importInput, handleImportFile);
   const triggerCsTimerPicker = () => {
     if (!isExperimentalEnabled(appStore?.state, "cstimerImport")) return;
     importCsTimerInput?.click?.();
@@ -564,11 +574,7 @@ export function createCloudSyncController({
   importCsTimerBtn?.addEventListener("click", triggerCsTimerPicker);
   settingsImportCsTimerBtn?.addEventListener("click", triggerCsTimerPicker);
   statsImportCsTimerBtn?.addEventListener("click", triggerCsTimerPicker);
-  importCsTimerInput?.addEventListener("change", async (e) => {
-    const file = e.target.files?.[0];
-    if (file) await handleImportCsTimerFile(file);
-    if (importCsTimerInput) importCsTimerInput.value = "";
-  });
+  bindImport(importCsTimerInput, handleImportCsTimerFile);
   const triggerCubeastPicker = () => {
     if (!isExperimentalEnabled(appStore?.state, "cubeastImport")) return;
     importCubeastInput?.click?.();
@@ -576,11 +582,7 @@ export function createCloudSyncController({
   importCubeastBtn?.addEventListener("click", triggerCubeastPicker);
   settingsImportCubeastBtn?.addEventListener("click", triggerCubeastPicker);
   statsImportCubeastBtn?.addEventListener("click", triggerCubeastPicker);
-  importCubeastInput?.addEventListener("change", async (e) => {
-    const file = e.target.files?.[0];
-    if (file) await handleImportCubeastFile(file);
-    if (importCubeastInput) importCubeastInput.value = "";
-  });
+  bindImport(importCubeastInput, handleImportCubeastFile);
 
   autoToggle?.addEventListener("change", (e) => {
     googleDriveSync.setAutoSync(Boolean(e.target.checked));
@@ -619,6 +621,7 @@ export function createCloudSyncController({
   return {
     open,
     close,
+    isBusy: () => busy || preparing || imports > 0 || googleDriveSync.syncing,
     render,
     syncBetaVisibility
   };

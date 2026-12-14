@@ -83,7 +83,9 @@ export default defineConfig({
       }
     },
     VitePWA({
-      registerType: 'autoUpdate',
+      // The app owns registration and asks Workbox to activate only at a safe point.
+      injectRegister: false,
+      registerType: 'prompt',
       manifest: {
         name: 'Cubing.cc',
         short_name: 'Cubing.cc',
@@ -107,6 +109,9 @@ export default defineConfig({
         ]
       },
       workbox: {
+        clientsClaim: true,
+        skipWaiting: false,
+        importScripts: ['/sw-migrate.js'],
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
         // A cold route must work with the origin completely unreachable.
         // Workbox installs the entire build atomically. Imports remain lazy.
