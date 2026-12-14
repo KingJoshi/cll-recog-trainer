@@ -20,6 +20,10 @@ import {
 import { readStorageRaw, writeStorageRaw, removeStorageKey } from "../state/storage.js";
 import { DriveSession } from "./driveSession.js";
 import { HttpStatusError } from "./driveProtocol.js";
+// An open tab must still be able to sync after a deployment retires its
+// hashed scripts. Load both Drive file formats with the app, before sign-in.
+import { DriveTransport } from "./driveTransport.js";
+import { DRIVE_MANIFEST_FILENAME, findDriveFileByName, performShardedDriveSync } from "./driveShardStore.js";
 export { DRIVE_SYNC_FILENAME, DRIVE_FILES_URL, DRIVE_UPLOAD_URL } from "./driveProtocol.js";
 import { createSyncShardCache } from './syncShardCache.js';
 
@@ -138,6 +142,7 @@ export class GoogleDriveSyncService {
   } = {}) {
     this.appStore = appStore;
     this.fetchImpl = fetchImpl;
+    this.transport = new DriveTransport(fetchImpl);
     this.loadGis = loadGis;
     this.session = new DriveSession({ fetchImpl, origin, clientId: getEnvGoogleClientId() || DEFAULT_GOOGLE_CLIENT_ID });
     this.canApplyChanges = canApplyChanges;
@@ -734,10 +739,9 @@ export class GoogleDriveSyncService {
       if (this.useShardedSync && meta.fileId && meta.manifestModifiedTime) {
         let token = this._hasValidToken() ? this.token : null;
         if (!token && this.canRenew()) token = await this._renew(epoch);
-        const { findDriveFileByName, DRIVE_MANIFEST_FILENAME } = await import("./driveShardStore.js");
-        const transport = await this._getDriveTransport();
         if (this.meta !== meta || this._syncEpoch !== epoch) return;
         if (token) {
+          const { transport } = this;
           const file = await findDriveFileByName(transport.driveFetch.bind(transport), token.accessToken, DRIVE_MANIFEST_FILENAME);
           if (file?.id === meta.fileId && file.modifiedTime === meta.manifestModifiedTime) return;
         }
@@ -751,16 +755,8 @@ export class GoogleDriveSyncService {
     }
   }
 
-  async _getDriveTransport() {
-    if (!this.transport) {
-      const { DriveTransport } = await import("./driveTransport.js");
-      this.transport = new DriveTransport(this.fetchImpl);
-    }
-    return this.transport;
-  }
-
-  async _updateDriveFile(...args) {
-    return (await this._getDriveTransport()).updateDriveFile(...args);
+  _updateDriveFile(...args) {
+    return this.transport.updateDriveFile(...args);
   }
 
   async _performDriveSync(accessToken, reason = "manual", epoch = this._syncEpoch) {
@@ -769,12 +765,10 @@ export class GoogleDriveSyncService {
       if (!this.canApplyChanges()) throw new SyncDeferred();
       applyMergedSyncPayload(store, payload);
     };
-    const transport = this.transport || await this._getDriveTransport();
+    const { transport } = this;
     if (isStaleSession()) return { aborted: true };
     if (this.useShardedSync) {
       const accountKey = this.meta?.sub || this.meta?.email || "";
-      const { performShardedDriveSync } = await import("./driveShardStore.js");
-      if (isStaleSession()) return { aborted: true };
       const shardedRes = await performShardedDriveSync({
         driveFetch: (url, tok, opts) => {
           if (isStaleSession()) throw new Error("Signed out");
