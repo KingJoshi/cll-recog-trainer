@@ -11,6 +11,7 @@ import {
 import {
   inferSolvePuzzleAndTarget,
   normalizeSessionTimingMode,
+  sessionInput,
   inferSolveTimingMode,
   getTimingModeLabel
 } from '../services/solveIdentity.js';
@@ -93,6 +94,7 @@ function normalizeSession(s) {
   if (timingMode) {
     out.timingMode = timingMode;
   }
+  if (!sessionInput(out)) delete out.inputMode;
   if (typeof s.lastUsedAt === "number" && Number.isFinite(s.lastUsedAt) && s.lastUsedAt > 0) {
     out.lastUsedAt = s.lastUsedAt;
   }
@@ -253,6 +255,7 @@ export function mergeSessionLists(primarySessions = [], secondarySessions = []) 
       existing.puzzle = norm.puzzle || existing.puzzle;
       existing.target = norm.target || existing.target;
       if (norm.timingMode) existing.timingMode = norm.timingMode;
+      if (norm.inputMode) existing.inputMode = norm.inputMode;
       existing.size = norm.size || existing.size;
       existing.showCube = norm.showCube;
       existing.inspection = norm.inspection;
@@ -267,6 +270,7 @@ export function mergeSessionLists(primarySessions = [], secondarySessions = []) 
         if (norm.timingMode) existing.timingMode = norm.timingMode;
       }
     }
+    if (!sessionInput(existing)) delete existing.inputMode;
     const maxLastUsed = Math.max(Number(existing.lastUsedAt || 0), Number(norm.lastUsedAt || 0));
     if (maxLastUsed > 0) existing.lastUsedAt = maxLastUsed;
     let mergedSolves = mergeSolveLists(existing.solves || [], norm.solves || []);
@@ -343,6 +347,7 @@ function sessionPersistSignature(sess) {
     sess?.puzzle || "",
     sess?.target || "",
     sess?.timingMode || "",
+    sess?.inputMode || "",
     sess?.size || "",
     sess?.showCube !== false ? 1 : 0,
     sess?.inspection !== false ? 1 : 0,
@@ -953,7 +958,7 @@ export function resolveSessionForTarget(
   activeSessionId = "",
   puzzleId = "222",
   targetId = "full",
-  { puzzleShortName = "", targetLabel = "", timingMode = null } = {}
+  { puzzleShortName = "", targetLabel = "", timingMode = null, inputMode = null } = {}
 ) {
   const puzzle = puzzleId || "222";
   const target = targetId || "full";
@@ -961,6 +966,7 @@ export function resolveSessionForTarget(
   const current = list.find(s => s && s.id === activeSessionId) || null;
 
   const compatible = s => s && (s.puzzle || "222") === puzzle && (s.target || "full") === target
+    && (!inputMode || sessionInput(s)?.id === inputMode)
     && (!timingMode || getEffectiveSessionTimingMode(s) === timingMode);
   if (compatible(current)) return { action: "unchanged", session: current };
 
@@ -969,7 +975,7 @@ export function resolveSessionForTarget(
     return { action: "switched", session: rankBestMatchingSession(matching) };
   }
 
-  if (!timingMode && current && (current.puzzle || "222") === puzzle && (!current.solves || current.solves.length === 0)) {
+  if (!timingMode && !inputMode && current && (current.puzzle || "222") === puzzle && (!current.solves || current.solves.length === 0)) {
     current.puzzle = puzzle;
     current.target = target;
     current.updatedAt = Date.now();
@@ -983,6 +989,7 @@ export function resolveSessionForTarget(
     name: makeUniqueSessionName(list, baseName),
     target,
     ...(timingMode ? { timingMode } : {}),
+    ...(inputMode ? { inputMode } : {}),
     size: current?.size || "medium",
     showCube: current?.showCube ?? true,
     inspection: current?.inspection ?? true,
@@ -1226,6 +1233,7 @@ export function splitSessionByTarget(
   sess.puzzle = finalKeepPuzzle;
   sess.target = finalKeepTarget;
   if (finalKeepTiming) sess.timingMode = finalKeepTiming;
+  if (!sessionInput(sess)) delete sess.inputMode;
   sess.solves = plan.keepSolves.map(sv => stampSolvePuzzleTarget(sv, finalKeepPuzzle, finalKeepTarget, now, finalKeepTiming));
   sess.splitAt = Math.max(Number(sess.splitAt || 0), now);
   sess.updatedAt = now;

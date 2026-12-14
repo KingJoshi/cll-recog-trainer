@@ -1,12 +1,12 @@
 // Settings Modal Sessions Manager & Merge Tab Controller
 
-import { smartCube } from '../../smartCube.js';
+import { createSessionInputs } from './sessionInputs.js';
+import { sessionInput } from '../../services/solveIdentity.js';
 import { PUZZLES, getSolveTargetsForPuzzle, getSolveTargetLabel } from '../../data/algRegistry.js';
 import { isTrackEnabled, isPuzzleEnabled } from '../../state/appStore.js';
 import {
   collectDeletableEmptySessions,
   getDropdownSessionsForPuzzle,
-  getDefaultTimingForTarget,
   getEffectiveSessionTimingMode,
   getSessionLastSolveAt,
   getTimingModeLabel,
@@ -14,7 +14,8 @@ import {
   normalizeSessionTimingMode,
   planSessionSplitByTarget,
   planRestructureSessionsByTarget,
-  sortSessionsByLastSolve
+  sortSessionsByLastSolve,
+  waitForSessionWrites
 } from '../../state/sessionStore.js';
 import { recordTombstone } from '../../services/syncStorage.js';
 import { escapeHtml, formatSolveDate } from '../../services/htmlUtils.js';
@@ -47,9 +48,9 @@ export function renderSessionsManagerListHtml({
     const puzzleName = PUZZLES[pid]?.shortName || pid;
     const targetName = getSolveTargetLabel(pid, sess.target || "full");
     const effTiming = getEffectiveSessionTimingMode(sess);
-    const timingLabel = effTiming === "mixed"
+    const timingLabel = sessionInput(sess)?.label || (effTiming === "mixed"
       ? "Mixed Timing"
-      : (effTiming === "cube" ? "🧊 No Timer" : "⏱ Timer");
+      : (effTiming === "cube" ? "🧊 No Timer" : "⏱ Timer"));
     const solveCount = Array.isArray(sess.solves) ? sess.solves.length : 0;
     const isActive = sess.id === activeSessionId;
     const isVisible = !sess.hiddenFromDropdown;
@@ -121,7 +122,7 @@ export function createSettingsSessionsTab({
   const settingsSessionNameInput = typeof document !== "undefined" ? document.getElementById("settingsSessionNameInput") : null;
   const settingsSessionPuzzleSelect = typeof document !== "undefined" ? document.getElementById("settingsSessionPuzzleSelect") : null;
   const settingsSessionTargetSelect = typeof document !== "undefined" ? document.getElementById("settingsSessionTargetSelect") : null;
-  const settingsSessionTimingSelect = typeof document !== "undefined" ? document.getElementById("settingsSessionTimingSelect") : null;
+  const inputs = createSessionInputs("settingsSessionInputs");
   const settingsSessionVisibleCb = typeof document !== "undefined" ? document.getElementById("settingsSessionVisibleCb") : null;
   const settingsSessionShowCubeCb = typeof document !== "undefined" ? document.getElementById("settingsSessionShowCubeCb") : null;
   const settingsSessionInspectionCb = typeof document !== "undefined" ? document.getElementById("settingsSessionInspectionCb") : null;
@@ -150,7 +151,6 @@ export function createSettingsSessionsTab({
   let sessionFilterValue = "";
   let targetFilterValue = "all";
   let timingFilterValue = "all";
-  let editorTimingTouched = false;
   const mergeSelectedSourceIds = new Set();
 
 
@@ -466,14 +466,7 @@ export function createSettingsSessionsTab({
       : (targetFilterValue && targetFilterValue !== "all" ? targetFilterValue : "full");
     populateSessionEditorTargets(chosenPid, defaultTarget);
     if (settingsSessionTargetSelect) settingsSessionTargetSelect.disabled = hasSolves;
-    editorTimingTouched = false;
-    if (settingsSessionTimingSelect) {
-      const defaultTiming = isEdit
-        ? (getEffectiveSessionTimingMode(sess) === "cube" ? "cube" : "timer")
-        : (timingFilterValue && timingFilterValue !== "all" ? timingFilterValue : getDefaultTimingForTarget(defaultTarget, smartCube.getStatus().connected));
-      settingsSessionTimingSelect.value = defaultTiming;
-      settingsSessionTimingSelect.disabled = hasSolves;
-    }
+    inputs.open(sess, defaultTarget, timingFilterValue);
     if (settingsSessionVisibleCb) settingsSessionVisibleCb.checked = isEdit ? !sess.hiddenFromDropdown : true;
     if (settingsSessionShowCubeCb) settingsSessionShowCubeCb.checked = isEdit ? (sess.showCube ?? defaultShowCube) : defaultShowCube;
     if (settingsSessionInspectionCb) settingsSessionInspectionCb.checked = isEdit ? (sess.inspection ?? defaultInspection) : defaultInspection;
@@ -482,7 +475,7 @@ export function createSettingsSessionsTab({
         ? "Per-session overrides are active — 3D Cube and Inspection apply to this session."
         : "Saved on this session. Enable Per-Session Overrides in Solve & Timer to apply per-session 3D Cube / Inspection.";
       settingsSessionEditorScopeHint.textContent = hasSolves
-        ? `${baseHint} Puzzle, target & timing mode are locked because this session already has solves (use Split / Fix Meta instead).`
+        ? `${baseHint} Puzzle, target and timed or cube-only category are locked after the first solve.`
         : baseHint;
     }
     settingsSessionEditor.hidden = false;
@@ -624,25 +617,18 @@ export function createSettingsSessionsTab({
 
   settingsSessionPuzzleSelect?.addEventListener("change", () => {
     populateSessionEditorTargets(settingsSessionPuzzleSelect.value || "222", "full");
-    if (!editingSessionId && settingsSessionTimingSelect && !editorTimingTouched) {
-      settingsSessionTimingSelect.value = getDefaultTimingForTarget("full", smartCube.getStatus().connected);
-    }
+    if (!editingSessionId) inputs.changeTarget("full");
   });
 
   settingsSessionTargetSelect?.addEventListener("change", () => {
-    if (!editingSessionId && settingsSessionTimingSelect && !editorTimingTouched) {
-      settingsSessionTimingSelect.value = getDefaultTimingForTarget(settingsSessionTargetSelect.value || "full", smartCube.getStatus().connected);
-    }
-  });
-
-  settingsSessionTimingSelect?.addEventListener("change", () => {
-    editorTimingTouched = true;
+    if (!editingSessionId) inputs.changeTarget(settingsSessionTargetSelect.value || "full");
   });
 
   settingsNewSessionBtn?.addEventListener("click", () => openSessionEditor(null));
   settingsSessionCancelBtn?.addEventListener("click", closeSessionEditor);
 
-  const saveSettingsSessionEditor = () => {
+  const saveSettingsSessionEditor = async () => {
+    if (settingsSessionSaveBtn.disabled) return;
     const s = appStore.state;
     const name = settingsSessionNameInput?.value.trim() || "";
     if (!name) {
@@ -652,12 +638,13 @@ export function createSettingsSessionsTab({
     }
     const pid = settingsSessionPuzzleSelect?.value || s.currentPuzzle || "222";
     const target = settingsSessionTargetSelect?.value || "full";
-    const timingMode = normalizeSessionTimingMode(settingsSessionTimingSelect?.value) || getDefaultTimingForTarget(target, smartCube.getStatus().connected);
+    const { timingMode, inputMode } = inputs.read();
     const visible = settingsSessionVisibleCb ? Boolean(settingsSessionVisibleCb.checked) : true;
     const showCube = settingsSessionShowCubeCb ? Boolean(settingsSessionShowCubeCb.checked) : true;
     const inspection = settingsSessionInspectionCb ? Boolean(settingsSessionInspectionCb.checked) : true;
     const now = Date.now();
 
+    const editing = Boolean(editingSessionId);
     if (editingSessionId) {
       const targetSess = s.sessions.find(x => x.id === editingSessionId);
       if (!targetSess) return;
@@ -667,7 +654,8 @@ export function createSettingsSessionsTab({
       const hasSolves = Array.isArray(targetSess.solves) && targetSess.solves.length > 0;
       const nextPid = hasSolves ? prevPuzzle : pid;
       const nextTarget = hasSolves ? prevTarget : target;
-      const nextTiming = hasSolves ? prevTiming : timingMode;
+      const nextTiming = hasSolves && !inputMode ? prevTiming : timingMode;
+      if (inputMode) targetSess.inputMode = inputMode;
       targetSess.name = name;
       targetSess.puzzle = nextPid;
       targetSess.target = nextTarget;
@@ -692,9 +680,7 @@ export function createSettingsSessionsTab({
       } else if (nextPid !== prevPuzzle) {
         switchedPuzzle = true;
       }
-      closeSessionEditor();
       syncAfterSessionChange({ switchedPuzzle });
-      showToast(`Saved session "${name}".`, "success", 2000);
     } else {
       const newId = `session-${now}`;
       s.sessions.push({
@@ -703,6 +689,7 @@ export function createSettingsSessionsTab({
         name,
         target,
         timingMode,
+        inputMode,
         inspection,
         showCube,
         hiddenFromDropdown: !visible,
@@ -711,7 +698,7 @@ export function createSettingsSessionsTab({
         solves: []
       });
       const switchedPuzzle = pid !== s.currentPuzzle;
-      closeSessionEditor();
+      editingSessionId = newId;
       if (switchedPuzzle) {
         getNavCtrl()?.setPuzzle?.(pid);
       }
@@ -720,7 +707,14 @@ export function createSettingsSessionsTab({
       s.lastSolve = null;
       getNavCtrl()?.syncModeForTarget?.(s.solveTarget, { sessionName: name });
       syncAfterSessionChange({ switchedPuzzle });
-      showToast(`Created session "${name}".`, "success", 2000);
+    }
+    const savedId = editingSessionId;
+    settingsSessionSaveBtn.disabled = true;
+    const saved = await waitForSessionWrites();
+    settingsSessionSaveBtn.disabled = false;
+    if (saved && editingSessionId === savedId) {
+      closeSessionEditor();
+      showToast(`${editing ? "Saved" : "Created"} session "${name}".`, "success", 2000);
     }
   };
 

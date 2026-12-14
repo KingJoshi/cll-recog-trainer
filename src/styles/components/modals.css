@@ -161,6 +161,67 @@
     border-bottom-right-radius: var(--radius);
 }
 
+.session-inputs { display: grid; gap: 10px; }
+.session-inputs fieldset { margin: 0; padding: 0; min-width: 0; border: 0; }
+.session-inputs legend { padding: 0; margin-bottom: 5px; }
+.session-inputs .hint, #sessionOptionsScopeHint {
+    margin: 0;
+    font-size: .8rem;
+    color: var(--muted);
+    line-height: 1.4;
+}
+.session-choices {
+    display: flex;
+    background: var(--surface-2);
+    padding: 3px;
+    gap: 3px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+}
+.session-choices label {
+    flex: 1;
+    position: relative;
+    display: flex;
+    min-width: 0;
+}
+.session-choices input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+.session-choices span {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    min-height: 40px;
+    padding: 0 3px;
+    text-align: center;
+    color: var(--muted);
+    font-size: .85rem;
+    font-weight: 600;
+    border-radius: 6px;
+}
+.session-choices input:checked + span { background: var(--primary); color: #fff; }
+.session-choices input:disabled { cursor: not-allowed; }
+.session-choices input:disabled + span { opacity: .5; }
+.session-choices input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: 1px; }
+#settingsSessionInputs { margin-top: 10px; }
+#sessionModal :is(.sim-select,.sim-input) {
+    width: 100%;
+    min-width: 0;
+    min-height: 40px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    padding: 6px 10px;
+    font: inherit;
+}
+
 .session-modal-toggles {
     display: flex;
     flex-direction: column;

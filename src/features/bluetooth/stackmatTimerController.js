@@ -2,6 +2,7 @@
 
 import { stackmatTimer } from '../../stackmatTimer.js';
 import { shouldIgnorePrematureTimerStop } from '../../ganTimer.js';
+import { usesSmartCube } from "../solve/sessionDevices.js";
 import { smartCube } from '../../smartCube.js';
 import { showToast } from '../../ui/toastService.js';
 import { isTimerViewMode, isExperimentalEnabled } from '../../state/appStore.js';
@@ -134,8 +135,10 @@ export function createStackmatTimerController({
 
   stackmatTimer.addEventListener("disconnected", (e) => {
     const reason = e.detail?.reason || "unexpected";
-    getTimerCtrl()?.onGanTimerDisconnectedMidSolve?.("Stackmat G5");
-    if (reason !== "manual") {
+    const timerCtrl = getTimerCtrl();
+    const active = timerCtrl?.acceptsHardwareTimer("Stackmat G5");
+    timerCtrl?.onGanTimerDisconnectedMidSolve?.("Stackmat G5");
+    if (reason !== "manual" && active) {
       showToast("Stackmat G5 audio input disconnected.", "warning", 3500);
     }
     updateStackmatUI();
@@ -148,7 +151,7 @@ export function createStackmatTimerController({
     if (!isTimerViewMode(appStore.state)) return;
     const timerCtrl = getTimerCtrl();
     const scCtrl = getSmartCubeCtrl();
-    if (!timerCtrl) return;
+    if (!timerCtrl?.acceptsHardwareTimer("Stackmat G5")) return;
 
     switch (state) {
       case "HANDS_ON":
@@ -168,7 +171,7 @@ export function createStackmatTimerController({
             ? recordedMs
             : ((ts != null ? ts : performance.now()) - timerCtrl.getSolveStartTs());
           if (shouldIgnorePrematureTimerStop({
-            smartCubeConnected: smartCube.getStatus().connected,
+            smartCubeConnected: usesSmartCube(appStore.getActiveSession?.()),
             smartCubeStage: scCtrl?.getSmartCubeStage?.() || "idle",
             cubeSolved: Boolean(timerCtrl.getCubeSolvedTs()) || smartCube.isCubeSolved(),
             moveCount: timerCtrl.getTrackedMoveCount(),

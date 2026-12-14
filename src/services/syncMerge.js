@@ -1,5 +1,5 @@
 import {
-  inferSolvePuzzleAndTarget, inferSolveTimingMode, normalizeSessionTimingMode,
+  inferSolvePuzzleAndTarget, inferSolveTimingMode, normalizeSessionTimingMode, sessionInput,
   getCanonicalSolveKey, getSolveFingerprint, getTimingModeLabel
 } from "./solveIdentity.js";
 
@@ -666,6 +666,8 @@ function mergeSessions(localSessions = [], remoteSessions = [], mergedTombstones
       solves: mergedSolves
     };
     if (resolvedTiming) outSess.timingMode = resolvedTiming;
+    const input = sessionInput(metaWinner) || sessionInput(metaOther);
+    if (input && input.timingMode === resolvedTiming) outSess.inputMode = input.id;
     if (effectiveSplitAt > 0) outSess.splitAt = effectiveSplitAt;
     if (maxUpdated > 0) outSess.updatedAt = maxUpdated;
     if (maxLastUsed > 0) outSess.lastUsedAt = maxLastUsed;

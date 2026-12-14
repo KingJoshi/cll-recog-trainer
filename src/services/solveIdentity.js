@@ -58,6 +58,24 @@ export function inferSolvePuzzleAndTarget(sv, fallbackPuzzle = "222", fallbackTa
   };
 }
 
+// The physical setup is a preference. Only timed vs cube-only affects
+// historical solve grouping, splitting and compatibility with older clients.
+const SESSION_INPUTS = [
+  ["plain", "space", "Plain cube · Space bar"],
+  ["plain", "hardware", "Plain cube · Smart timer"],
+  ["smart", "space", "Smart cube · Space bar"],
+  ["smart", "hardware", "Smart cube · Smart timer"],
+  ["smart", "auto", "Smart cube · No timer"]
+].map(([cube, timer, label]) => ({
+  id: cube + "-" + timer, cube, timer, label, timingMode: timer === "auto" ? "cube" : "timer"
+}));
+
+export function sessionInput(session) {
+  if (!session?.inputMode) return null;
+  const input = SESSION_INPUTS.find(item => item.id === session.inputMode);
+  return input && input.timingMode === session.timingMode ? input : null;
+}
+
 export function normalizeSessionTimingMode(val) {
   const s = typeof val === "string" ? val.trim().toLowerCase() : "";
   if (s === "timer" || s === "cube") return s;
