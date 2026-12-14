@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { AppStore } from "../src/state/appStore.js";
 import { clearPreferredAlgsCache, onPreferredAlgChange, setPreferredAlg } from "../src/data/algRegistry.js";
-import { initSyncTracking } from "../src/services/syncStorage.js";
+import { initSyncTracking, loadSyncMeta } from "../src/services/syncStorage.js";
 import { GoogleDriveSyncService } from "../src/services/googleDriveSync.js";
 import {
   LEGACY_DRIVE_SYNC_FILENAME,
@@ -256,6 +256,7 @@ test("Sharded Drive sync uploads gzipped shards and performs partial dirty-only 
 
     const manifestFile = drive.findByName(DRIVE_MANIFEST_FILENAME);
     assert.ok(manifestFile, "Expected primary manifest on Drive");
+    assert.equal(loadSyncMeta().manifestModifiedTime, manifestFile.modifiedTime);
     const manifestEnv = JSON.parse(new TextDecoder().decode(manifestFile.content));
     const manifest = manifestEnv.data;
 
@@ -278,6 +279,7 @@ test("Sharded Drive sync uploads gzipped shards and performs partial dirty-only 
     const solveOnlySync = await svc.syncNow({ reason: "manual", interactive: false });
     assert.equal(solveOnlySync.ok, true);
     assert.equal(solveOnlySync.remoteChanged, true);
+    assert.equal(loadSyncMeta().manifestModifiedTime, drive.findByName(DRIVE_MANIFEST_FILENAME).modifiedTime);
 
     const uploadedNames2 = drive.uploads.map(u => u.name);
     assert.equal(uploadedNames2.some(n => n.startsWith("cubing-sync-settings")), false, "Settings must not re-upload on solve change");

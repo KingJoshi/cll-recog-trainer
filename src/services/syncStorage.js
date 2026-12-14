@@ -4,12 +4,11 @@ import {
   readStorageJSON,
   writeStorageJSON,
   removeStorageKey,
-  readSessionStorageJSON,
-  writeSessionStorageJSON,
   hasSessionStorage,
   hasLocalStorage,
   writeStorageRaw
 } from '../state/storage.js';
+import { DRIVE_PREFIX } from "./driveProtocol.js";
 import { STORAGE_KEYS } from '../state/appStore.js';
 import { getAllPreferredAlgs, replaceAllPreferredAlgs } from '../data/algRegistry.js';
 import { SYNC_SCHEMA_VERSION, TOMBSTONE_MAX_AGE_MS, canonicalStringify, mergeSyncPayloads } from './syncMerge.js';
@@ -169,6 +168,7 @@ export function recordTombstone(kind, key, tsMs = Date.now()) {
 export function loadSyncBaseSnapshot(accountSub = "") {
   const stored = readStorageJSON(SYNC_BASE_SNAPSHOT_KEY, null);
   if (!stored || typeof stored !== "object") return null;
+  if ((stored.driveSpace || "") !== DRIVE_PREFIX) return null;
   if (accountSub && stored.accountSub && stored.accountSub !== accountSub) return null;
   return stored.snapshot || null;
 }
@@ -177,6 +177,7 @@ export function saveSyncBaseSnapshot(snapshot, accountSub = "") {
   if (!snapshot || typeof snapshot !== "object") return;
   // Store only compact recognition stats for 3-way delta merging so localStorage quota is never exceeded
   writeStorageJSON(SYNC_BASE_SNAPSHOT_KEY, {
+    driveSpace: DRIVE_PREFIX,
     accountSub: accountSub || "",
     savedAt: Date.now(),
     snapshot: {
@@ -198,43 +199,29 @@ export function loadSyncMeta() {
       autoSync: true
     };
   }
+  const sameSpace = (raw.driveSpace || "") === DRIVE_PREFIX;
   return {
+    deviceProof: sameSpace && typeof raw.deviceProof === "string" ? raw.deviceProof : "",
     email: raw.email || "",
     name: raw.name || "",
     picture: raw.picture || "",
     sub: raw.sub || "",
-    fileId: raw.fileId || "",
-    lastSyncedAt: Number(raw.lastSyncedAt || 0),
+    fileId: sameSpace ? raw.fileId || "" : "",
+    manifestModifiedTime: sameSpace ? raw.manifestModifiedTime || "" : "",
+    lastSyncedAt: sameSpace ? Number(raw.lastSyncedAt || 0) : 0,
     autoSync: raw.autoSync !== false
   };
 }
 
 export function saveSyncMeta(meta) {
-  writeStorageJSON(SYNC_META_KEY, meta);
+  return writeStorageJSON(SYNC_META_KEY, { ...meta, driveSpace: DRIVE_PREFIX });
 }
 
 export function clearSyncMeta() {
   removeStorageKey(SYNC_META_KEY);
 }
 
-export function loadSessionToken() {
-  const sessTok = readSessionStorageJSON(SYNC_TOKEN_SESSION_KEY, null);
-  const localTok = readStorageJSON(SYNC_TOKEN_SESSION_KEY, null);
-  if (sessTok && localTok) {
-    return Number(localTok.expiresAt || 0) > Number(sessTok.expiresAt || 0) ? localTok : sessTok;
-  }
-  return sessTok || localTok;
-}
-
-export function saveSessionToken(tokenObj) {
-  if (!tokenObj) {
-    clearSessionToken();
-    return;
-  }
-  writeSessionStorageJSON(SYNC_TOKEN_SESSION_KEY, tokenObj);
-  writeStorageJSON(SYNC_TOKEN_SESSION_KEY, tokenObj);
-}
-
+// One-way migration from the original browser token flow.
 export function clearSessionToken() {
   if (hasSessionStorage()) {
     try {

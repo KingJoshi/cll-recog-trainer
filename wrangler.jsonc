@@ -3,27 +3,42 @@
   "name": "cubing",
   "compatibility_date": "2026-12-13",
   "assets": {
-    "directory": "./dist"
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/api/google"
+    ]
   },
   "previews": {},
   "observability": {
-    "enabled": true,
+    "enabled": false,
     "traces": {
-      "enabled": true
+      "enabled": false
     }
   },
   "env": {
     "dev": {
       "name": "cubing-dev",
       "assets": {
-        "directory": "./dist"
+        "directory": "./dist",
+        "binding": "ASSETS",
+        "run_worker_first": [
+          "/api/google"
+        ]
       },
       "observability": {
-        "enabled": true,
+        "enabled": false,
         "traces": {
-          "enabled": true
+          "enabled": false
         }
+      },
+      "vars": {
+        "APP_ORIGINS": "https://cubing.kiranjoshi.dev"
       }
     }
+  },
+  "main": "worker/google.mjs",
+  "vars": {
+    "APP_ORIGINS": "https://www.cubing.cc https://cubing.kiranjoshi.com"
   }
 }

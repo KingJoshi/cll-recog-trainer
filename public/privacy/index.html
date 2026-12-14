@@ -209,17 +209,17 @@
         <img class="doc-logo" src="/pwa-192x192.png" alt="Cubing.cc logo" width="48" height="48">
         <div>
           <h1>Privacy Policy</h1>
-          <p class="subtitle">Cubing.cc &middot; Last updated: November 24, 2026</p>
+          <p class="subtitle">Cubing.cc &middot; Last updated: December 14, 2026</p>
         </div>
       </header>
 
       <div class="summary-callout">
-        <strong>Plain-language summary:</strong> Cubing.cc is a free, non-commercial speedcubing training web app. We do <strong>not</strong> sell or rent your data, show ads, use third-party analytics or tracking cookies, or operate a backend server that collects or stores your personal information.
+        <strong>In brief</strong> &middot; We do <strong>not</strong> sell or rent your data. Training data stays on your device by default. Optional sync saves it in your own Google Drive. A Cloudflare Worker handles Google sign-in and session renewal on supported sites.
       </div>
 
       <h2>1. Who We Are &amp; No Data Selling or Tracking</h2>
       <p>
-        <a href="https://cubing.cc">Cubing.cc</a> is a free client-side speedcubing training tool for practicing recognition, algorithms, solves, and smart cube replays.
+        <a href="https://cubing.cc">Cubing.cc</a> is a free, non-commercial speedcubing trainer for practicing recognition, algorithms, solves and smart cube replays.
       </p>
       <ul>
         <li>We do not sell, rent, lease, or trade any user data.</li>
@@ -229,7 +229,7 @@
 
       <h2>2. Data Stored Locally on Your Device</h2>
       <p>
-        By default, all training data remains strictly inside your own web browser using standard browser storage (<code>localStorage</code>, <code>sessionStorage</code>, and first-party preference cookies strictly necessary for local persistence):
+        By default, all training data remains strictly inside your own web browser using standard browser storage (IndexedDB, <code>localStorage</code>, <code>sessionStorage</code>, and first-party preference cookies strictly necessary for local persistence):
       </p>
       <ul>
         <li>Solve times, penalties (<code>+2</code>, <code>DNF</code>), timestamps, scrambles, and optional solve notes/tags.</li>
@@ -246,14 +246,20 @@
       </p>
       <ul>
         <li>
-          <strong><code>openid</code>, <code>email</code>, <code>profile</code>:</strong> Used solely to display your Google account name, email address, and profile avatar inside the Cloud Sync dialog so you know which account is connected.
+          <strong><code>openid</code>, <code>email</code>, <code>profile</code>:</strong> Used to verify the linked account on sign-in and renewal, and display your name, email and profile picture. Your browser stores this account information and the last successful sync time locally.
         </li>
         <li>
-          <strong><code>https://www.googleapis.com/auth/drive.appdata</code>:</strong> Grants access strictly to the hidden, application-specific <strong>App Data folder</strong> (<code>appDataFolder</code>) in your own Google Drive to read and write a single sync file named <code>speedcube-trainer-sync.json</code>. Cubing.cc cannot view, list, read, modify, or delete any other files in your Google Drive.
+          <strong><code>https://www.googleapis.com/auth/drive.appdata</code>:</strong> Enables Cubing.cc to read and update private app data in your Google Drive. Settings, statistics, sessions and recent changes are stored in separate files with a manifest and recovery copies. To restore older backups, the app can also read <code>speedcube-trainer-sync.json</code>. This permission does not give access to your ordinary Drive files.
         </li>
       </ul>
       <p>
-        Communication happens directly between your browser and Google's APIs over HTTPS. Your OAuth access token is kept only in your browser session storage (with temporary in-browser fallback state for syncing open tabs on the same origin) and is never sent to any developer-controlled server.
+        Your browser exchanges training data directly with Google Drive over HTTPS. On supported sites, a Cloudflare Worker receives the sign-in code, exchanges it with Google and checks the account and permissions. It handles tokens and Google profile information in memory. We do not keep a server-side database of accounts, tokens or training data.
+      </p>
+      <p>
+        The Worker encrypts the refresh token in a secure, first-party HttpOnly cookie. It expires after 180 days without renewal, or sooner if you clear it. Renewal also requires a random value stored in this browser for the linked account. Google may end access earlier. The browser keeps short-lived access tokens in memory. Sites using browser-only sign-in may ask you to reconnect after reloading.
+      </p>
+      <p>
+        With automatic sync on, the app checks for changes after edits, on startup, when you return or reconnect, and about every two minutes while visible. Closing the app stops these checks. With automatic sync off, opening Cloud Sync can check when the Drive manifest last changed. You choose when to sync your training data. Dev uses separate files under the same Google project. Removing the app’s Google access or deleting its hidden data can affect both sites.
       </p>
 
       <h2>4. Google API Services User Data Policy (Limited Use)</h2>
@@ -265,21 +271,21 @@
 
       <h2>5. Bluetooth Smart Cubes &amp; Timers (Web Bluetooth)</h2>
       <p>
-        If you connect a Bluetooth smart cube or timer via your browser's Web Bluetooth API, device communication happens strictly between your browser and your local hardware over Bluetooth Low Energy. Hardware move streams and solve splits are processed locally in your browser (and only included in your optional Google Drive sync file or JSON/CSV exports if saved in your local solve history).
+        If you connect a Bluetooth smart cube or timer via your browser's Web Bluetooth API, device communication happens strictly between your browser and your local hardware over Bluetooth Low Energy. Hardware move streams and solve splits are processed locally in your browser (and only included in your optional Google Drive sync or JSON/CSV exports if saved in your local solve history).
       </p>
 
       <h2>6. Data Retention, Deletion &amp; Revoking Access</h2>
       <p>You stay in full control of your data at all times:</p>
       <ul>
         <li><strong>Local browser data:</strong> Clear your browser's site data for <code>cubing.cc</code> at any time, or delete individual solves and sessions inside the app.</li>
-        <li><strong>Sign out:</strong> Click <strong>Sign Out</strong> in the Cloud Sync modal to revoke the active browser OAuth session token while keeping your local data on your device.</li>
+        <li><strong>Sign out:</strong> Choose <strong>Sign Out</strong> in Cloud Sync to remove the local connection and keep your training data. If offline, the app removes the local value needed for renewal immediately and retries cookie removal when online. Other devices stay connected.</li>
         <li><strong>Revoke Google access:</strong> Remove Cubing.cc's permissions anytime from your Google Account at <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">myaccount.google.com/permissions</a>.</li>
         <li><strong>Delete Google Drive app data:</strong> In Google Drive, open <strong>Settings &rarr; Manage apps</strong>, locate <strong>Cubing.cc</strong>, and choose <strong>Options &rarr; Delete hidden app data</strong>.</li>
       </ul>
 
       <h2>7. Children's Privacy</h2>
       <p>
-        Cubing.cc does not knowingly collect personal information from anyone on any developer-operated server. Parents and guardians can inspect all locally stored data directly in browser developer tools or disable optional Google Sign-In simply by not signing in.
+        Children can use the trainer locally without a Google account. Parents and guardians can review data on the device, keep Google sign-in disabled by leaving the app signed out, and clear site data in the browser.
       </p>
 
       <h2>8. Changes to This Privacy Policy</h2>

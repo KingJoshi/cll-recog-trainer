@@ -29,7 +29,7 @@ export class DriveTransport {
       ...(options.headers || {}),
       Authorization: `Bearer ${accessToken}`
     };
-    const res = await this.fetchImpl(url, { ...options, headers });
+    const res = await this.fetchImpl(url, { ...options, headers, cache: "no-store", credentials: "omit", redirect: "error" });
     if (!res.ok) {
       let detail = "";
       try {
@@ -47,7 +47,7 @@ export class DriveTransport {
     const res = await this.driveFetch(url, accessToken, { method: "GET" });
     const json = await res.json();
     const files = Array.isArray(json?.files) ? json.files : [];
-    return files[0] || null;
+    return files.find(file => file.name === DRIVE_SYNC_FILENAME) || null;
   }
 
   async downloadDriveFile(fileId, accessToken) {
