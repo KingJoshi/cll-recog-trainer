@@ -41,8 +41,8 @@ See [Worker setup and Dev testing](docs/drive-sync.md) for Google and Cloudflare
 To use your own Google Cloud project, for example on a self-hosted domain, follow these steps.
 
 1. In [Google Cloud Console](https://console.cloud.google.com/), enable the **Google Drive API** and create an **OAuth 2.0 Client ID** (*Web application*) with your app URL (e.g. `http://localhost:5173`) in **Authorized JavaScript origins**.
-2. Either set `VITE_GOOGLE_CLIENT_ID=<your-client-id>` in `.env` (see `.env.example`) before building, or paste your Client ID directly inside the **☁️ Cloud Sync** dialog in the app header.
-3. Sign in with Google. A saved ID takes priority until you select **Clear**. Local development and custom clients use browser-only sign-in. You may need to reconnect after reload or when access expires.
+2. Set `VITE_GOOGLE_CLIENT_ID=<your-client-id>` in `.env` (see `.env.example`) before building. The app ignores client IDs saved by older versions in the browser.
+3. Open **Cloud Sync** and sign in with Google. Local development and domains without Worker support use browser-only sign-in. You may need to reconnect after a reload or when access expires.
 
 ## Getting Started
 
