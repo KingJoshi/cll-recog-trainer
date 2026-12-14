@@ -240,7 +240,7 @@ test("popup_closed and popup_timeout return needs_reauth cleanly without getting
   }
 });
 
-test("cross-tab storage events ignore legacy tokens, sign out peer tabs, and setCustomClientId bumps _syncEpoch", () => {
+test("cross-tab storage events ignore legacy tokens and invalidate pending sync on peer sign-out", () => {
   const restore = installMockEnv();
   try {
     const clock = 500_000;
@@ -264,13 +264,12 @@ test("cross-tab storage events ignore legacy tokens, sign out peer tabs, and set
     assert.equal(svc.pendingChanges, true);
 
     // Peer tab signs out -> SYNC_META_KEY cleared -> transitions cleanly to signed_out
+    const beforeEpoch = svc._syncEpoch;
     globalThis.localStorage.removeItem(SYNC_META_KEY);
     globalThis.window.dispatchEvent({ type: "storage", key: SYNC_META_KEY });
     assert.equal(svc.getState().status, "signed_out");
     assert.equal(svc.isSignedIn(), false);
     assert.equal(svc.pendingChanges, false);
-    const beforeEpoch = svc._syncEpoch;
-    svc.setCustomClientId("client-999");
     assert.equal(svc._syncEpoch, beforeEpoch + 1);
     svc.destroy();
   } finally {

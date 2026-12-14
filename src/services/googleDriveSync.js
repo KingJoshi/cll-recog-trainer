@@ -10,8 +10,6 @@ import {
   saveSyncMeta,
   clearSyncMeta,
   clearSessionToken,
-  loadStoredClientId,
-  saveStoredClientId,
   loadSyncBaseSnapshot,
   saveSyncBaseSnapshot,
   exportLocalSyncPayload,
@@ -321,25 +319,7 @@ export class GoogleDriveSyncService {
     if (typeof this.customGetClientId === "function") {
       return String(this.customGetClientId() || "").trim();
     }
-    return loadStoredClientId() || getEnvGoogleClientId() || DEFAULT_GOOGLE_CLIENT_ID;
-  }
-
-  setCustomClientId(clientId) {
-    const next = clientId.trim() || getEnvGoogleClientId() || DEFAULT_GOOGLE_CLIENT_ID;
-    if (next === this.getEffectiveClientId()) {
-      saveStoredClientId(clientId);
-      this.emit();
-      return;
-    }
-    if (this.isSignedIn()) void this.signOut();
-    else this._syncEpoch++;
-    saveStoredClientId(clientId);
-    this.oauth = null;
-    this.tokenClient = null;
-    this.tokenClientId = "";
-    this._gisPreloadPromise = null;
-    this._mutationSeq = 0;
-    this.emit();
+    return this.session.clientId;
   }
 
   _isGisReady(clientId = this.getEffectiveClientId()) {
@@ -397,14 +377,11 @@ export class GoogleDriveSyncService {
   }
 
   getState() {
-    const storedClientId = loadStoredClientId();
-    const envClientId = getEnvGoogleClientId();
     return {
       status: this.status,
       signedIn: this.isSignedIn(),
       hasToken: this._hasValidToken(),
       renewable: this.canRenew(),
-      hosted: this.session.supports(this.getEffectiveClientId()),
       tokenExpiresAt: Number(this.token?.expiresAt || 0),
       account: this.meta?.email
         ? {
@@ -419,9 +396,6 @@ export class GoogleDriveSyncService {
       autoSync: this.meta?.autoSync !== false,
       pendingChanges: this.pendingChanges,
       upToDate: this.status === "synced" && !this.pendingChanges,
-      clientId: this.getEffectiveClientId(),
-      storedClientId,
-      hasEnvClientId: Boolean(envClientId),
       lastSummary: this.lastSummary,
       lastError: this.lastError
     };
@@ -442,7 +416,7 @@ export class GoogleDriveSyncService {
   _requestAccessToken({ interactive = false, loginHint = "", promptOverride = null } = {}) {
     const clientId = this.getEffectiveClientId();
     if (!clientId) {
-      const err = new Error("Google OAuth Client ID is not configured.");
+      const err = new Error("Google sign-in is unavailable on this site.");
       err.code = "NO_CLIENT_ID";
       return Promise.reject(err);
     }
@@ -963,7 +937,7 @@ export class GoogleDriveSyncService {
     const clientId = this.getEffectiveClientId();
     if (!clientId) {
       this.status = "error";
-      this.lastError = "Google OAuth Client ID is not configured.";
+      this.lastError = "Google sign-in is unavailable on this site.";
       this.emit();
       return { ok: false, error: this.lastError };
     }

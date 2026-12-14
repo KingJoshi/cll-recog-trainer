@@ -78,12 +78,6 @@ export function createCloudSyncController({
   const optionsBox = typeof document !== "undefined" ? document.getElementById("cloudSyncOptionsBox") : null;
   const autoToggle = typeof document !== "undefined" ? document.getElementById("cloudSyncAutoToggle") : null;
 
-  const setupDetails = typeof document !== "undefined" ? document.getElementById("cloudSyncSetupDetails") : null;
-  const clientIdInput = typeof document !== "undefined" ? document.getElementById("cloudSyncClientIdInput") : null;
-  const clientIdSaveBtn = typeof document !== "undefined" ? document.getElementById("cloudSyncClientIdSaveBtn") : null;
-  const clientIdResetBtn = typeof document !== "undefined" ? document.getElementById("cloudSyncClientIdResetBtn") : null;
-  const clientIdHint = typeof document !== "undefined" ? document.getElementById("cloudSyncClientIdHint") : null;
-  const originPreview = typeof document !== "undefined" ? document.getElementById("cloudSyncOriginPreview") : null;
   const exportBtn = typeof document !== "undefined" ? document.getElementById("cloudSyncExportBtn") : null;
   const importBtn = typeof document !== "undefined" ? document.getElementById("cloudSyncImportBtn") : null;
   const importInput = typeof document !== "undefined" ? document.getElementById("cloudSyncImportInput") : null;
@@ -268,7 +262,7 @@ export function createCloudSyncController({
     if (signInBtn) {
       if (!state.signedIn) {
         signInBtn.hidden = false;
-        signInBtn.textContent = preparing ? "Loading Google…" : busy ? "Signing in…" : prepareFailed ? "Retry Google setup" : "Sign in with Google";
+        signInBtn.textContent = preparing ? "Loading Google…" : busy ? "Signing in…" : prepareFailed ? "Retry Google connection" : "Sign in with Google";
         signInBtn.disabled = preparing || busy || state.status === "syncing";
       } else {
         signInBtn.hidden = true;
@@ -280,7 +274,7 @@ export function createCloudSyncController({
       syncNowBtn.disabled = busy || preparing || state.upToDate || state.status === "syncing" || state.status === "offline";
       syncNowBtn.textContent = preparing ? "Loading Google…"
         : state.status === "syncing" ? "Syncing…"
-        : state.status === "needs_reauth" ? (prepareFailed ? "Retry Google setup" : "Reconnect & Sync")
+        : state.status === "needs_reauth" ? (prepareFailed ? "Retry Google connection" : "Reconnect & Sync")
         : "Sync Now";
     }
 
@@ -296,34 +290,13 @@ export function createCloudSyncController({
       autoToggle.checked = Boolean(state.autoSync);
       autoToggle.disabled = busy;
     }
-
-    for (const button of [clientIdSaveBtn, clientIdResetBtn]) {
-      if (button) button.disabled = busy || preparing || state.status === "syncing";
-    }
-    if (clientIdInput && document.activeElement !== clientIdInput) {
-      clientIdInput.value = state.storedClientId || "";
-    }
-    if (clientIdHint) {
-      if (state.storedClientId) {
-        clientIdHint.textContent = state.hosted
-          ? "This browser uses the site’s Google client."
-          : "Custom clients use browser sign-in and may need to reconnect after a reload.";
-      } else if (state.clientId) {
-        clientIdHint.textContent = "Only change this if you use your own Google Cloud project. Changing clients signs you out.";
-      } else {
-        clientIdHint.textContent = "No Google OAuth Client ID configured yet. Follow the 3 steps below to connect your own free Google Cloud project.";
-      }
-    }
-    if (originPreview && typeof window !== "undefined") {
-      originPreview.textContent = window.location.origin || "http://localhost:5173";
-    }
   }
 
   // Prepare before the tap so the popup opens within the browser's user gesture.
   async function prepareGoogle() {
     const state = googleDriveSync.getState();
     prepareFailed = false;
-    if (preparing || !state.clientId || state.renewable || state.hasToken) return;
+    if (preparing || state.renewable || state.hasToken) return;
     preparing = true;
     render(state);
     try {
@@ -339,9 +312,6 @@ export function createCloudSyncController({
     dismissedError = false;
     const state = googleDriveSync.getState();
     void prepareGoogle();
-    if (setupDetails && !state.clientId) {
-      setupDetails.open = true;
-    }
     render(state);
     modalManager.open(modal, { initialFocus: closeBtn });
     void googleDriveSync.checkForRemoteChanges?.();
@@ -353,13 +323,6 @@ export function createCloudSyncController({
 
   async function handleSignIn() {
     if (prepareFailed) return prepareGoogle();
-    const state = googleDriveSync.getState();
-    if (!state.clientId) {
-      if (setupDetails) setupDetails.open = true;
-      clientIdInput?.focus?.();
-      showToast("Enter your Google OAuth Client ID first (see setup steps below).", "warning", 3800);
-      return;
-    }
     dismissedError = false;
     setBusy(true);
     try {
@@ -586,25 +549,6 @@ export function createCloudSyncController({
 
   autoToggle?.addEventListener("change", (e) => {
     googleDriveSync.setAutoSync(Boolean(e.target.checked));
-  });
-
-  clientIdSaveBtn?.addEventListener("click", () => {
-    const val = (clientIdInput?.value || "").trim();
-    if (!val) {
-      showToast("Please paste a Google OAuth Web Client ID.", "warning", 2800);
-      clientIdInput?.focus?.();
-      return;
-    }
-    googleDriveSync.setCustomClientId(val);
-    void prepareGoogle();
-    showToast("Saved Google OAuth Client ID.", "success", 2400);
-  });
-
-  clientIdResetBtn?.addEventListener("click", () => {
-    googleDriveSync.setCustomClientId("");
-    void prepareGoogle();
-    if (clientIdInput) clientIdInput.value = "";
-    showToast("Cleared custom Google OAuth Client ID.", "info", 2200);
   });
 
   let previousStatus = googleDriveSync.getState().status;

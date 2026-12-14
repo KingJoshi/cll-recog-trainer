@@ -5,7 +5,6 @@ import {
   writeStorageJSON,
   removeStorageKey,
   hasSessionStorage,
-  hasLocalStorage,
   writeStorageRaw
 } from '../state/storage.js';
 import { DRIVE_PREFIX } from "./driveProtocol.js";
@@ -14,7 +13,6 @@ import { getAllPreferredAlgs, replaceAllPreferredAlgs } from '../data/algRegistr
 import { SYNC_SCHEMA_VERSION, TOMBSTONE_MAX_AGE_MS, canonicalStringify, mergeSyncPayloads } from './syncMerge.js';
 
 export const SYNC_META_KEY = "cll_gdrive_meta";
-export const SYNC_CLIENT_ID_KEY = "cll_gdrive_client_id";
 export const SYNC_TOKEN_SESSION_KEY = "cll_gdrive_token";
 export const SYNC_TIMESTAMPS_KEY = "cll_sync_timestamps";
 export const SYNC_TOMBSTONES_KEY = "cll_sync_tombstones";
@@ -229,27 +227,6 @@ export function clearSessionToken() {
     } catch {}
   }
   removeStorageKey(SYNC_TOKEN_SESSION_KEY);
-}
-
-export function loadStoredClientId() {
-  const raw = readStorageJSON(SYNC_CLIENT_ID_KEY, null);
-  if (typeof raw === "string") return raw.trim();
-  if (hasLocalStorage()) {
-    try {
-      const str = localStorage.getItem(SYNC_CLIENT_ID_KEY);
-      if (str && !str.startsWith('"')) return str.trim();
-    } catch {}
-  }
-  return "";
-}
-
-export function saveStoredClientId(clientId) {
-  const clean = String(clientId || "").trim();
-  if (!clean) {
-    removeStorageKey(SYNC_CLIENT_ID_KEY);
-    return;
-  }
-  writeStorageJSON(SYNC_CLIENT_ID_KEY, clean);
 }
 
 function computeMaxUpdatedAt(timestamps, sessions) {
