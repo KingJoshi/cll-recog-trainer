@@ -15,6 +15,29 @@ test("solve and open settings after reload", async ({ page }) => {
   await expect(page.locator("#settingsModal")).toBeVisible();
 });
 
+test("light stays selected on a dark device after another tab saves settings and the page reloads", async ({ page, context }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await boot(page);
+  const theme = page.locator("#themeToggleBtn");
+  await expect(theme).toHaveAttribute("aria-label", "Switch to Dark Theme");
+  await theme.click();
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+
+  const peer = await context.newPage();
+  await boot(peer);
+  await expect(peer.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.click("#settingsBtn");
+  await page.locator("#settingsDarkTheme").uncheck();
+  await expect(peer.locator("#themeToggleBtn")).toHaveAttribute("aria-label", "Switch to Dark Theme");
+  await disableInspection(peer);
+  await page.reload();
+  await expect(theme).toHaveAttribute("aria-label", "Switch to Dark Theme");
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(244, 246, 250)");
+  await page.click("#settingsBtn");
+  await expect(page.locator("#settingsDarkTheme")).not.toBeChecked();
+});
+
 test("Cloud Sync initializes Google sign-in on demand without manual setup", async ({ page }) => {
   await page.addInitScript(() => {
     const initTokenClient = ({ client_id }) => {
