@@ -30,7 +30,7 @@ Built with vanilla ES modules, Vite, [`cubing`](https://github.com/cubing/cubing
 
 ## Google Drive Cloud Sync Setup
 
-Open **Cloud Sync** and sign in with Google. This merges local training data with the selected account’s private Drive app folder. Sign out to disconnect this browser and keep local solves. Use **Sync Now** for manual sync.
+Open **Cloud Sync** and sign in with Google. This merges local training data with the selected account’s private Drive app folder. Sign out to disconnect this browser and keep local solves. **Sync Now** is disabled while your data is up to date. With auto-sync off, opening Cloud Sync checks the Drive file’s modification time so you can pull changes from another device.
 
 On supported Cloudflare deployments the browser renews access through a Worker. With auto-sync enabled it checks for changes after edits, on startup, when the app regains focus or connectivity, and every two minutes while visible. Sync waits during solves. Closing the app stops polling.
 

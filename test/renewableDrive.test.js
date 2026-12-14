@@ -319,3 +319,70 @@ test("offline and online events respect the automatic sync preference", async t 
   assert.notEqual(svc.getState().status, "offline");
   assert.deepEqual(reasons, ["online"]);
 });
+
+test("manual sync stays available for unsent edits, including after reload and during a sync", async t => {
+  const s = setup(t);
+  const svc = await s.connect();
+  assert.equal(svc.getState().upToDate, true);
+  svc.setAutoSync(false);
+  assert.equal(svc.getState().upToDate, true);
+  svc.scheduleAutoSync();
+  assert.equal(svc.getState().pendingChanges, true);
+  assert.equal(svc.getState().upToDate, false);
+  assert.equal(svc.autoSyncTimer, 0);
+  svc.destroy();
+
+  const restored = s.open();
+  assert.ok(restored.getState().pendingChanges);
+  const perform = restored._performDriveSync;
+  restored._performDriveSync = async access => {
+    restored.scheduleAutoSync();
+    return perform(access);
+  };
+  assert.ok((await restored.syncNow()).ok);
+  assert.ok(!restored.getState().upToDate);
+  assert.equal(restored.autoSyncTimer, 0);
+  restored._performDriveSync = perform;
+  assert.ok((await restored.syncNow()).ok);
+  assert.ok(restored.getState().upToDate);
+  assert.equal(s.open().getState().pendingChanges, false);
+});
+
+test("opening manual sync checks the Drive manifest without merging or uploading", async t => {
+  const s = setup(t);
+  const svc = await s.connect();
+  svc.setAutoSync(false);
+  const file = { id: "manifest", modifiedTime: "2026-12-14T10:00:00Z" };
+  svc.meta.fileId = file.id;
+  svc.meta.manifestModifiedTime = file.modifiedTime;
+  const requests = [];
+  svc.transport = { driveFetch: async (url, token, options) => {
+    requests.push([options.method, new URL(url).searchParams.get("q")]);
+    return Response.json({ files: [file] });
+  } };
+  await svc.checkForRemoteChanges();
+  assert.equal(svc.getState().upToDate, true);
+  file.modifiedTime = "2026-12-14T10:01:00Z";
+  await svc.checkForRemoteChanges();
+  assert.equal(svc.getState().upToDate, false);
+  assert.equal(svc.getState().pendingChanges, false);
+  assert.equal(s.tokens.length, 1);
+  assert.equal(requests.length, 2);
+  for (const [method, query] of requests) {
+    assert.equal(method, "GET");
+    assert.match(query, /cubing-sync-manifest/);
+  }
+});
+
+test("a failed sync can be retried even when there are no local changes", async t => {
+  const s = setup(t);
+  const svc = await s.connect();
+  s.response = 500;
+  s.now += 3700_000;
+  await svc.syncNow();
+  assert.equal(svc.getState().pendingChanges, false);
+  assert.equal(svc.getState().upToDate, false);
+  s.response = 200;
+  await svc.syncNow();
+  assert.equal(svc.getState().upToDate, true);
+});

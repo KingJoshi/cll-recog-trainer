@@ -207,6 +207,7 @@ export function loadSyncMeta() {
     picture: raw.picture || "",
     sub: raw.sub || "",
     fileId: sameSpace ? raw.fileId || "" : "",
+    manifestModifiedTime: sameSpace ? raw.manifestModifiedTime || "" : "",
     lastSyncedAt: sameSpace ? Number(raw.lastSyncedAt || 0) : 0,
     autoSync: raw.autoSync !== false
   };

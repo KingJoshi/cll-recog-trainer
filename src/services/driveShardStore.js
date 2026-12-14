@@ -531,6 +531,7 @@ export async function commitShardedState(driveFetch, {
     return {
       manifest: prevManifest,
       manifestFileId: manifestFile.id,
+      manifestModifiedTime: manifestFile.modifiedTime || "",
       uploadedShards: { settings: false, stats: false, sessions: [], deltas: [] },
       skippedSessions: Object.keys(sessionHashes)
     };
@@ -771,6 +772,7 @@ export async function commitShardedState(driveFetch, {
   return {
     manifest: nextManifest,
     manifestFileId: writtenManifest.id || manifestFile?.id || "",
+    manifestModifiedTime: writtenManifest.modifiedTime || "",
     uploadedShards: {
       settings: diff.settingsDirty,
       stats: diff.statsDirty,
@@ -808,7 +810,7 @@ export async function performShardedDriveSync({
   let summary;
   let localChanged = false;
   let remoteChanged = false;
-  let fileId = remoteState.manifestFile?.id || "";
+  let commitRes;
 
   const hasRemoteData = remoteState.mode !== "empty" && remoteState.payload && typeof remoteState.payload === "object";
 
@@ -854,7 +856,7 @@ export async function performShardedDriveSync({
 
       if (remoteChanged) {
         const isUnload = reason === "unload" || reason === "hide";
-        const commitRes = await commitShardedState(driveFetch, {
+        commitRes = await commitShardedState(driveFetch, {
           mergedPayload: merged,
           prevManifest: remoteState.manifest,
           prevRemoteSessions: remoteState.remoteSessionShards || {},
@@ -866,7 +868,6 @@ export async function performShardedDriveSync({
           deltaConfig,
           shardCache
         });
-        fileId = commitRes.manifestFileId || fileId;
       }
     }
   } else {
@@ -896,7 +897,7 @@ export async function performShardedDriveSync({
       sessions: normalizedSessions
     };
     const isUnload = reason === "unload" || reason === "hide";
-    const commitRes = await commitShardedState(driveFetch, {
+    commitRes = await commitShardedState(driveFetch, {
       mergedPayload: merged,
       prevManifest: null,
       manifestFile: remoteState.manifestFile,
@@ -906,7 +907,6 @@ export async function performShardedDriveSync({
       unload: isUnload,
       shardCache
     });
-    fileId = commitRes.manifestFileId || "";
     localChanged = false;
     remoteChanged = true;
     summary = {
@@ -931,7 +931,8 @@ export async function performShardedDriveSync({
     summary,
     localChanged,
     remoteChanged,
-    fileId,
+    fileId: commitRes?.manifestFileId || remoteState.manifestFile?.id || "",
+    manifestModifiedTime: commitRes?.manifestModifiedTime ?? remoteState.manifestFile?.modifiedTime ?? "",
     recoveredFromBackup: Boolean(remoteState.recoveredFromBackup),
     corruptedShards: remoteState.corruptedShards || [],
     cacheHits: remoteState.cacheHits || 0,
