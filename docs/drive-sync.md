@@ -27,7 +27,9 @@ The public ID defaults to the shared client. For a future separate project, conf
 
 Run `npm run verify` for the unit, build and browser suites. The tests simulate Google. Worker readiness checks only for secret presence and session key format. Real Google consent validates the client secret.
 
-On Dev, verify the separate-files notice, connect Google and wait for the first successful sync. Reload the app, then add a solve offline and reconnect. Confirm a second Dev device receives the solve. Leave the app open for over an hour and check another solve syncs without a popup. Check that disabling automatic sync leaves **Sync Now** available, and signing out preserves local solves.
+On Dev, verify the separate-files notice, connect Google and wait for the first successful sync. Reload the app, then add a solve offline and reconnect. Confirm a second Dev device receives the solve. Leave the app open for over an hour and check another solve syncs without a popup. Turn off automatic sync and verify that **Sync Now** stays disabled until you edit data. Reload before syncing and confirm the button remains available. Sync once and confirm it disables again. Make a change on another device and reopen Cloud Sync to check the Drive manifest’s modification time. Signing out should preserve local solves.
+
+To test an update, sign in before installing the new build, update the service worker, then hard reload the same origin without clearing cookies or site data. A temporary gateway error should leave the connection intact for retry. Confirmed expiry, a missing browser session or revoked Google access can require reconnection.
 
 ## Production cutover after approval
 

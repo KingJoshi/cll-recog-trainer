@@ -225,7 +225,9 @@ export function createCloudSyncController({
       } else if (state.status === "offline") {
         cardDesc.textContent = `${state.account?.email} — Offline. Changes are saved on this device.`;
       } else if (paused) {
-        cardDesc.textContent = `${state.account?.email} — Auto-sync is off. Use Sync Now to merge changes.`;
+        cardDesc.textContent = state.upToDate
+          ? `${state.account?.email} — Auto-sync is off. Up to date.`
+          : `${state.account?.email} — Auto-sync is off. Use Sync Now to merge changes.`;
       } else if (state.pendingChanges) {
         cardDesc.textContent = `${state.account?.email} — Local changes queued for sync…`;
       } else {
@@ -245,7 +247,7 @@ export function createCloudSyncController({
     if (summaryBadgeEl) {
       const summaryObj = (state.signedIn && state.lastSummary) ? state.lastSummary : lastManualSummary;
       const summaryText = summaryObj ? formatMergeSummary(summaryObj) : "";
-      if (summaryText && state.status === "synced" && !state.pendingChanges) {
+      if (summaryText && state.upToDate) {
         summaryBadgeEl.textContent = summaryText;
         summaryBadgeEl.hidden = false;
       } else {
@@ -274,7 +276,7 @@ export function createCloudSyncController({
 
     if (syncNowBtn) {
       syncNowBtn.hidden = !state.signedIn;
-      syncNowBtn.disabled = busy || preparing || state.status === "syncing";
+      syncNowBtn.disabled = busy || preparing || state.upToDate || state.status === "syncing" || state.status === "offline";
       syncNowBtn.textContent = preparing ? "Loading Google…"
         : state.status === "syncing" ? "Syncing…"
         : state.status === "needs_reauth" ? (prepareFailed ? "Retry Google setup" : "Reconnect & Sync")
@@ -341,6 +343,7 @@ export function createCloudSyncController({
     }
     render(state);
     modalManager.open(modal, { initialFocus: closeBtn });
+    void googleDriveSync.checkForRemoteChanges?.();
   }
 
   function close() {

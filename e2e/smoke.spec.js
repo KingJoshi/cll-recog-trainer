@@ -292,6 +292,7 @@ test.describe("hosted Drive", () => {
     await expect(sync).toBeVisible();
     await expect(sync).toHaveText("Sync Now");
     await expect(page.locator("#cloudSyncLastSynced")).toBeVisible();
+    await expect(sync).toBeDisabled();
     expect(ops).toEqual(["status", "status", "exchange", "verify"]);
     const uploads = () => page.evaluate(() => window.driveUploads);
     expect(await uploads()).toContainEqual(["dev-cubing-sync-manifest.json", "Bearer initial"]);
@@ -307,6 +308,16 @@ test.describe("hosted Drive", () => {
     await sync.click();
     await expect(sync).toHaveText("Sync Now");
     await expect(page.locator("#cloudSyncSummaryBadge")).toBeVisible();
+    await expect(sync).toBeDisabled();
+    await page.locator("#cloudSyncAutoToggle").uncheck();
+    await expect(sync).toBeDisabled();
+    await page.click("#cloudSyncModalCloseBtn");
+    await page.click("#themeToggleBtn");
+    await page.click("#cloudSyncBtn");
+    await expect(sync).toBeEnabled();
+    await sync.click();
+    await expect(page.locator("#cloudSyncSummaryBadge")).toBeVisible();
+    await expect(sync).toBeDisabled();
     await page.locator("#cloudSyncSignOutBtn").click();
     await expect(page.locator("#cloudSyncSignInBtn")).toBeEnabled();
     await expect(page.locator("#cloudSyncSignInBtn")).toBeVisible();

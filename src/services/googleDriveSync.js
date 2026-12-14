@@ -17,6 +17,7 @@ import {
   exportLocalSyncPayload,
   applyMergedSyncPayload
 } from './syncStorage.js';
+import { readStorageRaw, writeStorageRaw, removeStorageKey } from "../state/storage.js";
 import { DriveSession } from "./driveSession.js";
 import { HttpStatusError } from "./driveProtocol.js";
 export { DRIVE_SYNC_FILENAME, DRIVE_FILES_URL, DRIVE_UPLOAD_URL } from "./driveProtocol.js";
@@ -30,6 +31,9 @@ export const AUTO_SYNC_DEBOUNCE_MS = 1200;
 export const VISIBILITY_PULL_COOLDOWN_MS = 5000;
 export const VISIBLE_SYNC_INTERVAL_MS = 120000;
 
+// Keep pending work separate from the account record so an edit in an old tab
+// cannot replace a newer session. The marker contains no account or solve data.
+const PENDING_KEY = "cll_drive_pending_edit";
 class SyncDeferred extends Error {}
 
 let gisLoadPromise = null;
@@ -154,7 +158,7 @@ export class GoogleDriveSyncService {
     this.token = null;
     this.lastSummary = null;
     this.lastError = "";
-    this.pendingChanges = false;
+    this.pendingChanges = Boolean(this.meta.email && readStorageRaw(PENDING_KEY));
     this.syncing = false;
     this.pendingSyncAfterCurrent = false;
     this.autoSyncTimer = 0;
@@ -238,6 +242,11 @@ export class GoogleDriveSyncService {
         this._flushPendingSync();
       };
       this._onStorage = (e) => {
+        if (e?.key === PENDING_KEY) {
+          this.pendingChanges = Boolean(this.isSignedIn() && readStorageRaw(PENDING_KEY));
+          this.emit();
+          return;
+        }
         if (e?.key !== SYNC_META_KEY && e?.key !== null) return;
         const latest = loadSyncMeta();
         const changed = latest.sub !== this.meta.sub || latest.email !== this.meta.email ||
@@ -252,7 +261,7 @@ export class GoogleDriveSyncService {
           this.tokenClient = null;
           this.lastSummary = null;
           this.lastError = "";
-          this.pendingChanges = false;
+          this.pendingChanges = Boolean(latest.email && readStorageRaw(PENDING_KEY));
           this.status = this._computeInitialStatus();
           if (this.canRenew() && latest.autoSync && !globalThis.document?.hidden) {
             void this.syncNow({ reason: "peer" });
@@ -404,6 +413,7 @@ export class GoogleDriveSyncService {
       lastSyncedAt: Number(this.meta?.lastSyncedAt || 0),
       autoSync: this.meta?.autoSync !== false,
       pendingChanges: this.pendingChanges,
+      upToDate: this.status === "synced" && !this.pendingChanges,
       clientId: this.getEffectiveClientId(),
       storedClientId,
       hasEnvClientId: Boolean(envClientId),
@@ -638,7 +648,7 @@ export class GoogleDriveSyncService {
     const cacheToClear = this._customShardCache || this._shardCache || createSyncShardCache(prevAccountKey);
     this._shardCache = null;
     this._shardCacheAccountKey = null;
-    const endSession = Boolean(this.session.hosted && this.meta.deviceProof);
+    const endSession = this.session.supports(this.getEffectiveClientId()) && this.isSignedIn();
     this.oauth = null;
     this.tokenClient = null;
     this.tokenClientId = "";
@@ -647,6 +657,7 @@ export class GoogleDriveSyncService {
     this.token = null;
     clearSessionToken();
     clearSyncMeta();
+    removeStorageKey(PENDING_KEY);
     this.meta = loadSyncMeta();
     this.status = "signed_out";
     this.lastError = "";
@@ -687,9 +698,14 @@ export class GoogleDriveSyncService {
   }
 
   scheduleAutoSync() {
-    if (!this.isSignedIn() || this.meta.autoSync === false) return;
+    if (!this.isSignedIn()) return;
     this._mutationSeq += 1;
     this.pendingChanges = true;
+    writeStorageRaw(PENDING_KEY, globalThis.crypto?.randomUUID?.() || `${this.nowFn()}-${this._mutationSeq}`);
+    if (!this.meta.autoSync) {
+      this.emit();
+      return;
+    }
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       this.status = "offline";
       this.emit();
@@ -705,6 +721,34 @@ export class GoogleDriveSyncService {
     }
     this._queueSync("auto", AUTO_SYNC_DEBOUNCE_MS);
     this.emit();
+  }
+
+  // With auto-sync paused there is no polling. When the user opens Cloud
+  // Sync, check just the manifest metadata so a remote-only edit can be pulled.
+  async checkForRemoteChanges() {
+    if (this.meta.autoSync || this.status !== "synced" || this.pendingChanges || this.syncing ||
+        globalThis.navigator?.onLine === false) return;
+    const meta = this.meta;
+    const epoch = this._syncEpoch;
+    try {
+      if (this.useShardedSync && meta.fileId && meta.manifestModifiedTime) {
+        let token = this._hasValidToken() ? this.token : null;
+        if (!token && this.canRenew()) token = await this._renew(epoch);
+        const { findDriveFileByName, DRIVE_MANIFEST_FILENAME } = await import("./driveShardStore.js");
+        const transport = await this._getDriveTransport();
+        if (this.meta !== meta || this._syncEpoch !== epoch) return;
+        if (token) {
+          const file = await findDriveFileByName(transport.driveFetch.bind(transport), token.accessToken, DRIVE_MANIFEST_FILENAME);
+          if (file?.id === meta.fileId && file.modifiedTime === meta.manifestModifiedTime) return;
+        }
+      }
+    } catch {
+      // An inconclusive check should leave the full manual sync available.
+    }
+    if (this.meta === meta && epoch === this._syncEpoch && this.status === "synced") {
+      this.status = "idle";
+      this.emit();
+    }
   }
 
   async _getDriveTransport() {
@@ -757,6 +801,7 @@ export class GoogleDriveSyncService {
       this.meta = {
         ...this.meta,
         fileId: shardedRes.fileId || this.meta.fileId || "",
+        manifestModifiedTime: shardedRes.manifestModifiedTime,
         lastSyncedAt: syncedAt
       };
       saveSyncMeta(this.meta);
@@ -959,7 +1004,7 @@ export class GoogleDriveSyncService {
     this.emit();
 
     let result;
-    let startMutationSeq = this._mutationSeq;
+    let startMutationSeq, pendingEdit;
     try {
       // For a browser-only client the popup must start during the button tap.
       // Hosted renewal never opens a popup, even after a Drive 401.
@@ -980,6 +1025,7 @@ export class GoogleDriveSyncService {
       if (!this.canApplyChanges()) throw new SyncDeferred();
 
       startMutationSeq = this._mutationSeq;
+      pendingEdit = readStorageRaw(PENDING_KEY);
       try {
         result = await this._performDriveSync(token.accessToken, reason, epoch);
       } catch (err) {
@@ -991,14 +1037,26 @@ export class GoogleDriveSyncService {
         if (!refreshed || epoch !== this._syncEpoch) return { aborted: true };
         if (!this.canApplyChanges()) throw new SyncDeferred();
         startMutationSeq = this._mutationSeq;
-        result = await this._performDriveSync(refreshed.accessToken, reason, epoch);
+        pendingEdit = readStorageRaw(PENDING_KEY);
+        try {
+          result = await this._performDriveSync(refreshed.accessToken, reason, epoch);
+        } catch (retryError) {
+          // Drive rejecting a fresh access token does not revoke the Google grant.
+          if (retryError instanceof HttpStatusError && retryError.status === 401) {
+            this.token = null;
+            throw new Error("Drive rejected the renewed access token. Try Sync Now again.");
+          }
+          throw retryError;
+        }
       }
 
       if (result?.aborted || epoch !== this._syncEpoch || !this.isSignedIn()) {
         return { aborted: true };
       }
 
-      const mutatedDuringSync = this._mutationSeq !== startMutationSeq;
+      const latestEdit = readStorageRaw(PENDING_KEY);
+      const mutatedDuringSync = this._mutationSeq !== startMutationSeq || Boolean(latestEdit && latestEdit !== pendingEdit);
+      if (!mutatedDuringSync && pendingEdit) removeStorageKey(PENDING_KEY);
       this.retryDelay = 0;
       this.pendingChanges = mutatedDuringSync;
       this.lastSummary = result.summary;
@@ -1029,9 +1087,10 @@ export class GoogleDriveSyncService {
         this.token = null;
         if (this.meta.deviceProof) {
           this.oauth = null;
+          // A stale tab must never sign out a newer connection on this origin.
+          if (loadSyncMeta().deviceProof !== this.meta.deviceProof) return { aborted: true };
           this.meta.deviceProof = "";
           saveSyncMeta(this.meta);
-          void this.session.logout();
         }
         this.status = "needs_reauth";
         this.lastError = err?.code === "popup_closed" ? "" : (err?.message || "");
@@ -1056,7 +1115,7 @@ export class GoogleDriveSyncService {
       const shouldFollowUp = (this.pendingSyncAfterCurrent || this.pendingChanges) && epoch === this._syncEpoch && this.isSignedIn() && this.status === "synced";
       this.pendingSyncAfterCurrent = false;
       if (shouldFollowUp) {
-        this.scheduleAutoSync();
+        this._queueSync("auto", AUTO_SYNC_DEBOUNCE_MS);
       }
     }
   }
