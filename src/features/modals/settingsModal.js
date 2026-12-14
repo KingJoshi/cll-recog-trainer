@@ -53,6 +53,7 @@ export function createSettingsModalController({
   getStatsCtrl = () => null,
   onOpenWizard = null,
   onOpenShortcuts = null,
+  onOpenAbout = null,
   onTooltipsChange = null,
   bindHeaderBtn = true
 } = {}) {
@@ -157,6 +158,8 @@ export function createSettingsModalController({
       getSmartCubeCtrl()?.updateBluetoothUI?.();
     } else if (activeTab === "sync") {
       void refreshStorageStatus();
+    } else if (activeTab === "about") {
+      onOpenAbout?.();
     }
   }
 

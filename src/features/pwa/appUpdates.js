@@ -2,6 +2,7 @@ import { waitForSessionWrites } from "../../state/sessionStore.js";
 import { showToast } from "../../ui/toastService.js";
 
 const RESTART_KEY = "cubing:update-restart";
+const CURRENT = "Cubing.cc is up to date.";
 
 // Only a fresh, untouched page can restart automatically. Later checks and
 // updates activated by another tab always leave the decision to this tab.
@@ -15,7 +16,8 @@ export function mountAppUpdates({ isTraining, getBlocker, getModal }) {
   const later = document.getElementById("deferAppUpdate");
   const action = document.getElementById("checkAppUpdate");
   const status = document.getElementById("appUpdateStatus");
-  document.getElementById("appUpdatePanel").hidden = false;
+  const lastChecked = document.getElementById("appLastChecked");
+  action.hidden = false;
 
   let registration, controller = service.controller;
   let checking = false, checkedAt = 0, result = "";
@@ -55,7 +57,7 @@ export function mountAppUpdates({ isTraining, getBlocker, getModal }) {
       return void apply();
     }
     const label = applying ? "Updating…" : reloadNeeded ? "Reload now" : "Update now";
-    let note = result;
+    let note = result || "Check for updates to see if you have the latest version.";
     if (applying) note = "Updating Cubing.cc…";
     else if (registration?.installing) note = "Downloading offline files…";
     else if (checking) note = "Checking for updates…";
@@ -70,6 +72,13 @@ export function mountAppUpdates({ isTraining, getBlocker, getModal }) {
     if (applyBtn.textContent !== label) applyBtn.textContent = label;
     if (message.textContent !== note) message.textContent = note;
     if (status.textContent !== note) status.textContent = note;
+    status.classList.toggle("is-current", note === CURRENT);
+    lastChecked.hidden = note !== CURRENT;
+  }
+
+  function confirmCurrent() {
+    result = CURRENT;
+    lastChecked.textContent = "Last checked at " + new Date().toLocaleTimeString();
   }
 
   function interrupted(reason = "Update interrupted. Try again.") {
@@ -119,6 +128,7 @@ export function mountAppUpdates({ isTraining, getBlocker, getModal }) {
     if (!request) auto = false;
     dismissed = false;
     result = "";
+    if (!reloadNeeded && next.state === "activated") confirmCurrent();
     if (!request?.activating) return render();
     // On WebKit the new worker can still be updating its caches when control
     // transfers. Wait for activation and recheck this tab before navigating.
@@ -139,7 +149,7 @@ export function mountAppUpdates({ isTraining, getBlocker, getModal }) {
     dismissed = false;
     result = "";
     worker.addEventListener("statechange", () => {
-      if (worker.state === "activated" && !reloadNeeded) result = "Cubing.cc is up to date.";
+      if (worker.state === "activated" && !reloadNeeded) confirmCurrent();
       if (worker.state === "redundant" && !registration.waiting) {
         auto = false;
         result = "Update download failed. Try again.";
@@ -168,7 +178,7 @@ export function mountAppUpdates({ isTraining, getBlocker, getModal }) {
       }
       if (navigator.onLine !== false && !registration.installing && registration.active) {
         await registration.update();
-        if (!registration.installing && !available()) result = "Cubing.cc is up to date.";
+        if (!registration.installing && !available()) confirmCurrent();
       }
     } catch {
       if (!registration?.active) registration = null;
@@ -198,4 +208,6 @@ export function mountAppUpdates({ isTraining, getBlocker, getModal }) {
   document.addEventListener("visibilitychange", resume);
   setInterval(resume, 30 * 60 * 1000);
   void check();
+  // Opening About should keep an already downloaded update ready to apply.
+  return () => available() ? render() : check();
 }

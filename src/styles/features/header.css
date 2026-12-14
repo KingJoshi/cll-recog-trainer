@@ -123,7 +123,7 @@
     .header-brand, .header-actions { grid-column: 1 / -1; grid-row: 1; }
     .header-brand { gap: 3px; justify-self: start; }
     .header-actions { justify-self: end; }
-    .brand-mark { width: 28px; height: 28px; }
+    .header-brand .brand-mark { width: 28px; height: 28px; }
     .app-title { font-size: 1.05rem; }
     .header-btn { width: clamp(36px,11vw,44px); height: 46px; }
     .puzzle-select { grid-column: 1; grid-row: 2; width: 100%; min-height: var(--tap); margin-block: 4px; }

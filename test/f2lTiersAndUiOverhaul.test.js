@@ -152,7 +152,9 @@ test('index.html has 3-slot mode bar, icon-only header, 3-tab Devices modal, spl
   }
   assert.ok(!expPanelSlice.includes('beta-sup'), 'Experimental tab omits β superscript');
   const settingsNavMatches = html.match(/class="settings-nav-btn[\s\S]*?<\/button>/g) || [];
-  assert.strictEqual(settingsNavMatches.length, 9);
+  assert.strictEqual(settingsNavMatches.length, 10);
+  assert.match(settingsNavMatches.at(-2), /data-settings-tab="experimental"/);
+  assert.match(settingsNavMatches.at(-1), /data-settings-tab="about"/);
   for (const btnHtml of settingsNavMatches) {
     assert.ok(btnHtml.includes('class="settings-nav-icon"'));
     assert.ok(btnHtml.includes('class="settings-nav-label"'));
