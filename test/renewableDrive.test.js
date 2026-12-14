@@ -55,7 +55,10 @@ function setup(t) {
     const { op } = JSON.parse(init.body);
     state.ops.push(op);
     if (state.offline) throw new TypeError("offline");
-    const headers = { ...init.headers, Origin: origin, Cookie: state.cookie };
+    if (op === "renew" && state.gatewayStatus) return new Response("Temporary error", { status: state.gatewayStatus });
+    const skipCookie = op === "renew" && state.omitCookieOnce;
+    state.omitCookieOnce = false;
+    const headers = { ...init.headers, Origin: origin, Cookie: skipCookie ? "" : state.cookie };
     const bindings = state.missingKey ? { ...env, CUBING_SESSION_KEY: undefined } : env;
     const res = await session(new Request(origin + path, { ...init, headers }), bindings, send);
     const cookie = res.headers.get("set-cookie");
@@ -121,15 +124,50 @@ test("hosted session renews near expiry and after reload without loading GIS or 
   assert.doesNotMatch(backup, /-bearer|secret-refresh|test@example/);
 });
 
-test("a Drive 401 retries once and repeated rejection requires a deliberate reconnect", async t => {
+test("a missing cookie on the first request after reload is checked again before reconnecting", async t => {
+  const s = setup(t);
+  (await s.connect()).destroy();
+  const loaded = s.open();
+  s.omitCookieOnce = true;
+  assert.ok((await loaded.syncNow({ reason: "startup" })).ok);
+  assert.equal(s.popups, 1);
+  assert.ok(loaded.canRenew());
+  assert.ok(!s.ops.includes("logout"));
+  s.cookie = "";
+  const missing = s.open();
+  assert.ok((await missing.syncNow({ reason: "startup" })).needsReauth);
+  assert.equal(s.popups, 1);
+});
+
+test("temporary gateway denials on restart do not disconnect Google or start a popup", async t => {
+  const s = setup(t);
+  (await s.connect()).destroy();
+  const loaded = s.open();
+  for (const status of [401, 403, 409, 503]) {
+    s.gatewayStatus = status;
+    assert.equal((await loaded.syncNow({ reason: "startup" })).ok, false);
+    assert.ok(loaded.canRenew());
+    assert.ok(loaded.autoSyncTimer);
+    assert.equal(loaded.getState().status, "error");
+  }
+  s.gatewayStatus = null;
+  assert.ok((await loaded.syncNow()).ok);
+  assert.equal(s.popups, 1);
+  assert.ok(!s.ops.includes("logout"));
+});
+
+test("a Drive 401 retries once and repeated rejection preserves the verified Worker session", async t => {
   const s = setup(t);
   const svc = await s.connect();
   s.rejectCount = 1;
   assert.ok((await svc.syncNow()).ok);
   s.rejectCount = 2;
-  assert.ok((await svc.syncNow()).needsReauth);
+  assert.equal((await svc.syncNow()).ok, false);
   assert.equal(s.ops.filter(op => op === "renew").length, 2);
-  assert.equal(svc.getState().renewable, false);
+  assert.equal(svc.getState().status, "error");
+  assert.equal(svc.getState().renewable, true);
+  assert.ok((await svc.syncNow()).ok);
+  assert.ok(!s.ops.includes("logout"));
   assert.equal(s.popups, 1);
 });
 

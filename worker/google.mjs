@@ -61,7 +61,7 @@ export async function session(request, env, send = fetch) {
   const ready = Boolean(env.GOOGLE_CLIENT_SECRET && HEX_KEY.test(env.CUBING_SESSION_KEY));
   if (op === "status") return reply({ ready, client });
   if (op === "logout") return reply({ ok: true }, 200, "");
-  if (!ready) return reply({}, 503);
+  if (!ready) return reply({ error: "configuration" }, 503);
   if (typeof proof !== "string" || !HEX_KEY.test(proof)) return reply({}, 400);
 
   // First-time login gets its identity exclusively from Google's userinfo.
@@ -75,15 +75,15 @@ export async function session(request, env, send = fetch) {
     try {
       const raw = request.headers.get("Cookie") || "";
       const entry = raw.split(/;\s*/).find(part => part.startsWith(COOKIE + "="));
-      if (!entry) return reply({}, 401);
+      if (!entry) return reply({ error: "missingSession" }, 401);
       const box = await cipher(env.CUBING_SESSION_KEY, origin, client, sub, proof);
       const saved = await box.open(entry.slice(COOKIE.length + 1));
-      if (!saved.refresh || !(saved.until > Date.now())) return reply({}, 401);
+      if (!saved.refresh || !(saved.until > Date.now())) return reply({ error: "invalidSession" }, 401);
       if (op === "verify") return reply({ verified: true });
       refresh = saved.refresh;
       grant = { grant_type: "refresh_token", refresh_token: refresh };
     } catch {
-      return reply({}, 401);
+      return reply({ error: "invalidSession" }, 401);
     }
   } else if (op === "exchange" && typeof code === "string" && code.length && code.length < 4096) {
     grant = { grant_type: "authorization_code", code, redirect_uri: origin };
@@ -96,7 +96,7 @@ export async function session(request, env, send = fetch) {
     });
     const token = await result.json();
     if (!result.ok) {
-      if (token.error === "invalid_grant") return reply({}, 401);
+      if (token.error === "invalid_grant") return reply({ error: "invalidGrant" }, 401);
       if (["invalid_client", "unauthorized_client", "redirect_uri_mismatch"].includes(token.error)) {
         return reply({ error: "configuration" }, 502);
       }
@@ -112,7 +112,7 @@ export async function session(request, env, send = fetch) {
     if (!who.ok) return reply({}, 502);
     const profile = await who.json();
     if (!/^\d{1,64}$/.test(profile.sub) || !profile.email || profile.email_verified !== true ||
-        (sub && sub !== profile.sub)) return reply({}, 409);
+        (sub && sub !== profile.sub)) return reply({ error: "accountMismatch" }, 409);
     refresh = token.refresh_token || refresh;
     if (!refresh) return reply({ error: "temporaryGrant" }, 422);
     const box = await cipher(env.CUBING_SESSION_KEY, origin, client, profile.sub, proof);

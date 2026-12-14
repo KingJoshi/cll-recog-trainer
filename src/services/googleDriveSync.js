@@ -638,7 +638,7 @@ export class GoogleDriveSyncService {
     const cacheToClear = this._customShardCache || this._shardCache || createSyncShardCache(prevAccountKey);
     this._shardCache = null;
     this._shardCacheAccountKey = null;
-    const endSession = Boolean(this.session.hosted && this.meta.deviceProof);
+    const endSession = this.session.supports(this.getEffectiveClientId()) && this.isSignedIn();
     this.oauth = null;
     this.tokenClient = null;
     this.tokenClientId = "";
@@ -991,7 +991,16 @@ export class GoogleDriveSyncService {
         if (!refreshed || epoch !== this._syncEpoch) return { aborted: true };
         if (!this.canApplyChanges()) throw new SyncDeferred();
         startMutationSeq = this._mutationSeq;
-        result = await this._performDriveSync(refreshed.accessToken, reason, epoch);
+        try {
+          result = await this._performDriveSync(refreshed.accessToken, reason, epoch);
+        } catch (retryError) {
+          // Drive rejecting a fresh access token does not revoke the Google grant.
+          if (retryError instanceof HttpStatusError && retryError.status === 401) {
+            this.token = null;
+            throw new Error("Drive rejected the renewed access token. Try Sync Now again.");
+          }
+          throw retryError;
+        }
       }
 
       if (result?.aborted || epoch !== this._syncEpoch || !this.isSignedIn()) {
@@ -1029,9 +1038,10 @@ export class GoogleDriveSyncService {
         this.token = null;
         if (this.meta.deviceProof) {
           this.oauth = null;
+          // A stale tab must never sign out a newer connection on this origin.
+          if (loadSyncMeta().deviceProof !== this.meta.deviceProof) return { aborted: true };
           this.meta.deviceProof = "";
           saveSyncMeta(this.meta);
-          void this.session.logout();
         }
         this.status = "needs_reauth";
         this.lastError = err?.code === "popup_closed" ? "" : (err?.message || "");

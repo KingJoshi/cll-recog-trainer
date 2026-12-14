@@ -71,14 +71,26 @@ export class DriveSession {
       return null;
     }
     const data = await response.json().catch(() => null);
-    if (response.status === 401) {
-      if (op === "verify") throw reconnect("Allow cookies for this site, then reconnect Google.");
+    // Only a response from our OAuth handler can invalidate a linked session.
+    // A gateway error page or an older Worker may return the same HTTP status.
+    if (response.status === 401 && data?.error === "missingSession") {
+      throw Object.assign(reconnect(op === "verify"
+        ? "Allow cookies for this site, then reconnect Google."
+        : "This browser no longer has the Google session cookie. Reconnect Google."), { missingSession: true });
+    }
+    if (response.status === 401 && ["invalidGrant", "invalidSession"].includes(data?.error)) {
       throw reconnect("Your Google connection expired. Reconnect to continue syncing.");
     }
-    if (response.status === 409) throw reconnect("Choose the Google account already linked to this device.");
-    if (response.status === 422) throw reconnect("Google did not grant offline access. Reconnect and approve Drive access.");
-    if (response.status === 403) throw reconnect("Google Drive permission is required. Reconnect and allow app data access.");
-    if (data?.error === "configuration" || response.status === 503) {
+    if (response.status === 409 && data?.error === "accountMismatch") {
+      throw reconnect("Choose the Google account already linked to this device.");
+    }
+    if (response.status === 422 && data?.error === "temporaryGrant") {
+      throw reconnect("Google did not grant offline access. Reconnect and approve Drive access.");
+    }
+    if (response.status === 403 && data?.error === "permission") {
+      throw reconnect("Google Drive permission is required. Reconnect and allow app data access.");
+    }
+    if (data?.error === "configuration") {
       throw new Error("Google connection setup is incomplete for this site.");
     }
     if (!response.ok || !data) throw Object.assign(new Error("Google connection temporarily unavailable. Please try again."), { retryable: true });
@@ -110,14 +122,21 @@ export class DriveSession {
   }
 
   async renew(sub, proof) {
-    const grant = await this.post("renew", { sub, proof });
+    const fields = { sub, proof };
+    const grant = await this.post("renew", fields).catch(error => {
+      // Confirm the cookie is actually gone. The first request never reached
+      // Google, so this cannot exchange the same grant twice.
+      if (!error.missingSession) throw error;
+      return this.post("renew", fields);
+    });
     this.checkGrant(grant, sub);
     return grant;
   }
 
   checkGrant(grant, sub) {
-    if (!grant?.sub || (sub && sub !== grant.sub) || !grant.email || !grant.access || !(grant.expires > 60)) {
-      throw reconnect("Google could not verify the linked account. Please reconnect.");
+    if (sub && grant?.sub && sub !== grant.sub) throw reconnect("Reconnect the previously linked Google account.");
+    if (!grant?.sub || !grant.email || !grant.access || !(grant.expires > 60)) {
+      throw Object.assign(new Error("Google returned an incomplete reply. Please retry."), { retryable: true });
     }
   }
 
