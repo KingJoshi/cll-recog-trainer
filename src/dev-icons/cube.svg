@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-3 -2 42 42">
+  <defs>
+    <path id="face" d="M0 0H.445V.445H0Z M.555 0H1V.445H.555Z M0 .555H.445V1H0Z M.555 .555H1V1H.555Z"/>
+  </defs>
+  <use href="#face" transform="matrix(16 8.5 -16 8.5 18 1)" fill="#577ee1"/>
+  <use href="#face" transform="matrix(16 8.6 0 16.9 1 11.5)" fill="#2859d9"/>
+  <use href="#face" transform="matrix(-16 8.6 0 16.9 35 11.5)" fill="#8fa9eb"/>
+</svg>

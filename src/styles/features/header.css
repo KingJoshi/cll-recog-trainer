@@ -21,7 +21,7 @@
 
   .header-start { gap: 18px; }
   .header-brand { gap: 7px; }
-  .brand-mark {
+  .brand-mark[src$=".png"] {
     /* Follow the original icon's outline so its white corners don't show on dark headers. */
     clip-path: polygon(50% 8%, 91% 26%, 87% 71.5%, 50% 97.5%, 13% 71.5%, 9% 26%);
   }

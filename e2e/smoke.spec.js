@@ -3,6 +3,31 @@ import { session } from "../worker/google.mjs";
 import { GOOGLE_SCOPES } from "../src/services/googleClient.js";
 import { boot, disableInspection, start, storedSolves } from "./helpers.js";
 
+test("only Dev uses the blue cube for installation and in the app", async ({ page }) => {
+  const dev = (process.env.WORKERS_CI_BRANCH ?? process.env.GITHUB_REF_NAME) === "dev";
+  const name = dev ? "Cubing Dev" : "Cubing.cc";
+  const dir = dev ? "dev-icons/" : "";
+  await page.goto("/");
+  const manifestURL = await page.locator('link[rel="manifest"]').getAttribute("href");
+  const manifest = await (await page.request.get(manifestURL)).json();
+  expect(manifest).toMatchObject({ name, short_name: name, start_url: "/", scope: "/" });
+  for (const size of [192, 512]) {
+    const src = dir + `pwa-${size}x${size}.png`;
+    expect(manifest.icons).toContainEqual({ src, sizes: `${size}x${size}`, type: "image/png" });
+    const image = await (await page.request.get("/" + src)).body();
+    expect([image.readUInt32BE(16), image.readUInt32BE(20)]).toEqual([size, size]);
+  }
+  await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute("href", `/${dir}apple-touch-icon.png`);
+  if (dev) await expect(page.locator('meta[name="apple-mobile-web-app-title"]')).toHaveAttribute("content", name);
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", dev ? "/dev-icons/cube.svg" : "/favicon.ico");
+  const marks = page.locator(".brand-mark");
+  await expect(marks).toHaveCount(2);
+  for (const mark of await marks.all()) {
+    await expect(mark).toHaveAttribute("src", dev ? "/dev-icons/cube.svg" : "/pwa-192x192.png");
+    await mark.evaluate(img => img.decode());
+  }
+});
+
 test("solve and open settings after reload", async ({ page }) => {
   await boot(page);
   await disableInspection(page);

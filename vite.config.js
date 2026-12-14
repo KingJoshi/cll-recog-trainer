@@ -1,7 +1,13 @@
 import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import pkg from './package.json'
+
+// Both Workers use production bundles. Only the dev branch gets the blue cube.
+const isDev = (process.env.WORKERS_CI_BRANCH ?? process.env.GITHUB_REF_NAME) === 'dev'
+const iconDir = isDev ? 'dev-icons/' : ''
+const appName = isDev ? 'Cubing Dev' : 'Cubing.cc'
 
 // A release number can span several deployments. Stamp the running HTML
 // so a cached page still identifies its own build when an update is waiting.
@@ -79,6 +85,26 @@ export default defineConfig({
     }
   },
   plugins: [
+    isDev && {
+      name: 'dev-icons',
+      apply: 'build',
+      generateBundle() {
+        // Separate URLs also let an installed PWA pick up the new artwork.
+        for (const file of ['cube.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png']) {
+          const fileName = iconDir + file
+          this.emitFile({ type: 'asset', fileName, source: readFileSync(new URL('./src/' + fileName, import.meta.url)) })
+        }
+      },
+      transformIndexHtml(html) {
+        return {
+          html: html
+            .replace('href="/favicon.ico"', 'href="/dev-icons/cube.svg"')
+            .replace('href="/apple-touch-icon.png"', 'href="/dev-icons/apple-touch-icon.png"')
+            .replaceAll('src="/pwa-192x192.png"', 'src="/dev-icons/cube.svg"'),
+          tags: [{ tag: 'meta', attrs: { name: 'apple-mobile-web-app-title', content: appName } }]
+        }
+      }
+    },
     {
       name: 'legal-clean-urls',
       configureServer(server) {
@@ -105,8 +131,8 @@ export default defineConfig({
       injectRegister: false,
       registerType: 'prompt',
       manifest: {
-        name: 'Cubing.cc',
-        short_name: 'Cubing.cc',
+        name: appName,
+        short_name: appName,
         description: 'Ad-free, offline-ready speedcube timer, algorithm learner, smart cube analyzer & 3D drill trainer (2x2–7x7, OH, BLD & WCA events)',
         theme_color: '#2859d9',
         background_color: '#ffffff',
@@ -115,12 +141,12 @@ export default defineConfig({
         start_url: '/',
         icons: [
           {
-            src: 'pwa-192x192.png',
+            src: iconDir + 'pwa-192x192.png',
             sizes: '192x192',
             type: 'image/png'
           },
           {
-            src: 'pwa-512x512.png',
+            src: iconDir + 'pwa-512x512.png',
             sizes: '512x512',
             type: 'image/png'
           }
