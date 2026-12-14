@@ -197,9 +197,47 @@ test("a solve starting during activation cancels the requested reload", async ({
   await expect(page.locator("#solveSessionSelect option:checked")).toContainText("(1)");
 });
 
-test("a manual check in Settings waits for an in-progress import before updating", async ({ page, releases }) => {
+test("About shows the running version offline and checks for a new release on open", async ({ page, releases }) => {
+  const pkg = JSON.parse(await readFile("package.json", "utf8"));
   await page.click("#settingsBtn");
-  await page.click('[data-settings-tab="sync"]');
+  const about = page.locator('[data-settings-tab="about"]');
+  await expect(page.locator(".settings-nav [role=tab]").last()).toHaveText(/About/);
+  await about.click();
+  await expect(page.locator("#appVersion")).toBeVisible();
+  await expect(page.locator("#appVersion")).toHaveText(pkg.version);
+  await expect(page.locator("#appBuild")).toHaveText(/^([0-9a-f]{7}|local)$/);
+  await expect(page.locator("#appUpdateStatus")).toHaveText("Cubing.cc is up to date.");
+  await expect(page.locator("#appLastChecked")).toBeVisible();
+  await page.context().setOffline(true);
+  await expect(page.locator("#appUpdateStatus")).toContainText("Go online");
+  await expect(page.locator("#appLastChecked")).toBeHidden();
+  await expect(page.locator("#checkAppUpdate")).toBeDisabled();
+  await expect(page.locator("#appVersion")).toBeVisible();
+  await page.context().setOffline(false);
+  await expect(page.locator("#appUpdateStatus")).toContainText("up to date");
+  await page.evaluate(() => {
+    const update = ServiceWorkerRegistration.prototype.update;
+    ServiceWorkerRegistration.prototype.update = async function () {
+      ServiceWorkerRegistration.prototype.update = update;
+      throw new Error("Server unreachable");
+    };
+  });
+  await page.click("#checkAppUpdate");
+  await expect(page.locator("#appUpdateStatus")).toContainText("Couldn’t check");
+  await expect(page.locator("#appLastChecked")).toBeHidden();
+  await expect(page.locator("#checkAppUpdate")).toBeEnabled();
+  await page.click('[data-settings-tab="experimental"]');
+  await releases.publish();
+  await about.click();
+  await expect(page.locator("#appUpdateStatus")).toHaveText("Update available");
+  await expect(page.locator("#checkAppUpdate")).toHaveText("Update now");
+  await expectRelease(page, 1);
+});
+
+test("a manual check in About waits for an in-progress import before updating", async ({ page, releases }) => {
+  await page.click("#settingsBtn");
+  await page.click('[data-settings-tab="about"]');
+  await expect(page.locator("#appUpdateStatus")).toContainText("up to date");
   await releases.publish();
   await page.click("#checkAppUpdate");
   await expect(page.locator("#checkAppUpdate")).toHaveText("Update now");
@@ -259,7 +297,10 @@ test("mobile drills defer the prompt and Later keeps the update in Settings", as
   await page.click("#deferAppUpdate");
   await expect(page.locator("#appUpdateBanner")).toBeHidden();
   await page.click("#settingsBtn");
-  await page.selectOption("#settingsCategory", "sync");
+  await expect(page.locator("#settingsCategory option").last()).toHaveText("About");
+  await page.selectOption("#settingsCategory", "about");
+  await expect(page.locator("#appVersion")).toBeInViewport();
+  await expect(page.locator("#checkAppUpdate")).toBeInViewport({ ratio: 1 });
   await expect(page.locator("#checkAppUpdate")).toHaveText("Update now");
   await page.click("#checkAppUpdate");
   await expectRelease(page, 2);

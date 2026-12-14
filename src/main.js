@@ -367,6 +367,7 @@ settingsModal = createLazyViewProxy({
       getStatsCtrl: () => statsCtrl,
       onOpenWizard: () => onboardingWizard?.open?.(),
       onOpenShortcuts: () => shortcutsModal?.open?.(),
+      onOpenAbout: () => checkAppUpdates?.(),
       onTooltipsChange: (enabled) => {
         if (!enabled) tooltipCtrl?.hide?.();
       },
@@ -890,9 +891,9 @@ function updateBlocker() {
 }
 
 mountOfflineStatus(() => !isTraining() && !updateBlocker());
-if (import.meta.env.PROD) {
-  mountAppUpdates({ isTraining, getBlocker: updateBlocker, getModal: () => modalManager.getTopModal()?.el });
-}
+const checkAppUpdates = import.meta.env.PROD
+  ? mountAppUpdates({ isTraining, getBlocker: updateBlocker, getModal: () => modalManager.getTopModal()?.el })
+  : null;
 
 const pwaInstallCtrl = createPwaInstallController({
   onToast: (msg, type, ms) => showToast(msg, type, ms)

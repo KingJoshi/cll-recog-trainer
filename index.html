@@ -1226,9 +1226,24 @@
               <span id="settingsPwaStatus" class="settings-sync-status"></span>
               <button type="button" id="settingsPwaInstallBtn" class="btn btn-small btn-primary" hidden>📲 Install Cubing.cc</button>
             </div>
-            <div id="appUpdatePanel" class="settings-sync-row" hidden>
-              <span id="appUpdateStatus" class="settings-sync-status" role="status"></span>
-              <button type="button" id="checkAppUpdate" class="btn btn-small btn-outline">Check for updates</button>
+          </div>
+        </div>
+
+        <div class="settings-tab-panel" id="settingsAboutPanel" data-settings-panel="about" role="tabpanel" aria-labelledby="settingsAboutTab" hidden>
+          <div class="settings-section">
+            <div class="settings-about-brand">
+              <img class="brand-mark" src="/pwa-192x192.png" alt="" width="48" height="48">
+              <div>
+                <h4 class="settings-section-title">Cubing.cc</h4>
+                <div class="settings-section-desc">Version <span id="appVersion">%APP_VERSION%</span> · Build <code id="appBuild">%APP_BUILD%</code></div>
+              </div>
+            </div>
+            <div class="settings-about-updates">
+              <div>
+                <div id="appUpdateStatus" role="status">Update checks are unavailable in this browser or build.</div>
+                <div id="appLastChecked" class="settings-section-desc" hidden></div>
+              </div>
+              <button type="button" id="checkAppUpdate" class="btn btn-small btn-primary" hidden>Check for updates</button>
             </div>
           </div>
         </div>

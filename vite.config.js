@@ -1,7 +1,25 @@
+import { execFileSync } from 'node:child_process'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import pkg from './package.json'
+
+// A release number can span several deployments. Stamp the running HTML
+// so a cached page still identifies its own build when an update is waiting.
+function buildId() {
+  const sha = process.env.WORKERS_CI_COMMIT_SHA || process.env.VERCEL_GIT_COMMIT_SHA
+  if (/^[a-f0-9]{40}$/i.test(sha)) return sha.slice(0, 7)
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).slice(0, 7)
+  } catch {
+    return 'local'
+  }
+}
 
 export default defineConfig({
+  define: {
+    'import.meta.env.APP_VERSION': JSON.stringify(pkg.version),
+    'import.meta.env.APP_BUILD': JSON.stringify(buildId())
+  },
   // Pre-bundle smartcube-web-bluetooth and its CommonJS dependencies (aes-js, lz-string, rxjs)
   optimizeDeps: {
     include: [
