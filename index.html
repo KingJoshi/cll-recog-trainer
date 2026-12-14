@@ -1436,26 +1436,6 @@
           <input type="file" id="cloudSyncImportCubeastInput" accept=".csv,text/csv" hidden>
         </div>
       </div>
-
-      <details id="cloudSyncSetupDetails" class="bt-advanced-details sync-setup-details">
-        <summary class="bt-advanced-summary">⚙️ Google OAuth Client ID Setup</summary>
-        <div class="bt-advanced-body">
-          <div class="bt-field-group">
-            <label for="cloudSyncClientIdInput" class="bt-field-label">Google OAuth 2.0 Web Client ID</label>
-            <div class="bt-input-row">
-              <input type="text" id="cloudSyncClientIdInput" class="bt-mac-input" placeholder="1234567890-abc...apps.googleusercontent.com" autocomplete="off" spellcheck="false">
-              <button type="button" id="cloudSyncClientIdSaveBtn" class="btn btn-xs btn-primary">Save</button>
-              <button type="button" id="cloudSyncClientIdResetBtn" class="btn btn-xs">Clear</button>
-            </div>
-            <p id="cloudSyncClientIdHint" class="bt-field-hint"></p>
-          </div>
-          <ol class="sync-setup-steps">
-            <li>Open <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener noreferrer">Google Cloud Console</a> and enable the <strong>Google Drive API</strong>.</li>
-            <li>Create an <strong>OAuth 2.0 Client ID</strong> (Application type: <em>Web application</em>) and add <code id="cloudSyncOriginPreview"></code> to <strong>Authorized JavaScript origins</strong>.</li>
-            <li>Paste the Client ID above (or set <code>VITE_GOOGLE_CLIENT_ID</code> in <code>.env</code>). If your OAuth consent screen is in <em>Testing</em> mode, add your Google account under <strong>Test users</strong>.</li>
-          </ol>
-        </div>
-      </details>
     </div>
     <div class="solve-modal-actions">
       <button type="button" id="cloudSyncDoneBtn" class="btn btn-primary btn-small">Done</button>

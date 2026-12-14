@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AppStore } from '../src/state/appStore.js';
+import { DEFAULT_GOOGLE_CLIENT_ID } from '../src/services/googleClient.js';
 import { clearPreferredAlgsCache, getAllPreferredAlgs, onPreferredAlgChange, setPreferredAlg } from '../src/data/algRegistry.js';
 import {
   initSyncTracking,
@@ -174,20 +175,17 @@ function installStorageGlobals() {
   };
 }
 
-test('GoogleDriveSyncService: clearing a browser override restores the built-in Google client', (t) => {
+test('GoogleDriveSyncService: old browser overrides cannot replace the site Google client', (t) => {
   const env = installStorageGlobals();
   t.after(() => env.restore());
-  const sync = new GoogleDriveSyncService({ appStore: new AppStore(), autoAttachBrowserListeners: false });
-  t.after(() => sync.destroy());
-
-  const defaultId = sync.getEffectiveClientId();
-  assert.match(defaultId, /^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/);
-  assert.equal(sync.getState().storedClientId, "");
-  const customId = "custom.apps.googleusercontent.com";
-  sync.setCustomClientId(customId);
-  assert.equal(sync.getEffectiveClientId(), customId);
-  sync.setCustomClientId("");
-  assert.equal(sync.getEffectiveClientId(), defaultId);
+  const oldId = "custom.apps.googleusercontent.com";
+  for (const value of [oldId, JSON.stringify(oldId)]) {
+    env.local.setItem("cll_gdrive_client_id", value);
+    const sync = new GoogleDriveSyncService({ origin: "https://www.cubing.cc", autoAttachBrowserListeners: false });
+    t.after(() => sync.destroy());
+    assert.equal(sync.getEffectiveClientId(), DEFAULT_GOOGLE_CLIENT_ID);
+    assert.ok(sync.session.supports(sync.getEffectiveClientId()));
+  }
 });
 
 test('GoogleDriveSyncService: initial upload, second-machine reload, concurrent merge, 401 refresh, and sign-out', async () => {

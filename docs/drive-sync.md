@@ -21,7 +21,7 @@ The public ID defaults to the shared client. For a future separate project, conf
 - Automatic sync waits for local storage to load. It debounces edits, checks on startup, focus, visibility and reconnect, and polls every two minutes while visible. A busy timer or sprint defers application of downloaded data. Temporary failures back off. A Drive 401 gets one retry with renewed access. Revoked access prompts a deliberate reconnect. No scheduled Worker or closed-app sync runs.
 - Dev writes `dev-` files. Localhost uses `local-` and previews use `preview-`. Production keeps its historical names. This separates files within one Google project. The Google permissions and hidden app folder are shared, so deleting hidden app data or revoking access at Google can affect all environments. Sign out in the app to disconnect only this browser.
 - The old Dev build used production filenames. The new build leaves those files alone. Its first sync starts with the device’s existing local data and any previously created Dev files. Use a JSON backup to seed another device if needed.
-- On static www hosting before the cutover, a missing endpoint allows browser-only sign-in. Local and custom clients also use browser-only sign-in. Cloudflare preview origins have no access to hosted OAuth.
+- On static www hosting, a missing endpoint allows browser-only sign-in. Local development and preview domains also use browser-only sign-in. The deployment supplies the Google client ID. Older browser overrides are ignored.
 
 ## Verification
 

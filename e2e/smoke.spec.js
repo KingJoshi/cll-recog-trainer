@@ -100,7 +100,10 @@ test("Cloud Sync initializes Google sign-in on demand without manual setup", asy
   expect(await clientId()).toBeUndefined();
   await page.click("#cloudSyncBtn");
   await expect(page.locator("#cloudSyncSignInBtn")).toBeEnabled();
-  await expect(page.locator("#cloudSyncSetupDetails")).toHaveJSProperty("open", false);
+  await expect(page.locator("#cloudSyncSetupDetails, #cloudSyncClientIdInput")).toHaveCount(0);
+  await expect(page.locator("#cloudSyncModal")).not.toContainText(/OAuth|Client ID|Google Cloud Console/i);
+  await expect(page.locator("#cloudSyncExportBtn")).toBeVisible();
+  await expect(page.locator("#cloudSyncImportBtn")).toBeVisible();
   await expect.poll(clientId).toBeTruthy();
 });
 
@@ -315,6 +318,8 @@ test.describe("hosted Drive", () => {
     });
 
     await page.addInitScript(() => {
+      // An old per-browser override must not bypass the hosted session or its renewal.
+      localStorage.setItem("cll_gdrive_client_id", JSON.stringify("old.apps.googleusercontent.com"));
       window.google = { accounts: { oauth2: {
         initTokenClient() { throw new Error("Unexpected token client"); },
         initCodeClient: config => ({ requestCode: () => config.callback({ code: "test-code" }) })
@@ -341,7 +346,7 @@ test.describe("hosted Drive", () => {
     await expect(page.locator("#cloudSyncSpace")).toContainText("Dev uses separate Drive files");
     await expect(page.locator("#cloudSyncErrorText")).toContainText("cubing-dev");
     env.CUBING_SESSION_KEY = "ab".repeat(32);
-    await page.getByRole("button", { name: "Retry Google setup" }).click();
+    await page.getByRole("button", { name: "Retry Google connection" }).click();
     await expect(page.locator("#cloudSyncErrorBanner")).toBeHidden();
     // An open tab can outlive its release. Simulate a deployment removing
     // its hashed scripts before this tab has ever needed to upload a solve.

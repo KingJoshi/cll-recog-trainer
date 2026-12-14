@@ -165,13 +165,16 @@
     margin-bottom: 14px;
 }
 
+.sync-options-box {
+    margin-bottom: 12px;
+}
+
 .sync-options-box,
 .sync-backup-box {
     padding: 10px 12px;
     background: var(--surface-2, #f8fafc);
     border: 1px solid var(--border, #e2e8f0);
     border-radius: 10px;
-    margin-bottom: 12px;
 }
 
 .sync-backup-head {
@@ -221,30 +224,6 @@
     text-decoration: underline;
 }
 
-.sync-setup-details {
-    margin-bottom: 4px;
-}
-
-.sync-setup-steps {
-    margin: 4px 0 0 0;
-    padding-left: 18px;
-    font-size: 0.78rem;
-    color: var(--muted, #64748b);
-    line-height: 1.5;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-}
-
-.sync-setup-steps code {
-    font-size: 0.74rem;
-    padding: 1px 4px;
-    border-radius: 4px;
-    background: var(--surface, #ffffff);
-    border: 1px solid var(--border, #e2e8f0);
-    word-break: break-all;
-}
-
 .settings-sync-row {
     display: flex;
     flex-wrap: wrap;
@@ -279,8 +258,7 @@
     color: #4ade80;
 }
 
-[data-theme="dark"] .sync-privacy-note code,
-[data-theme="dark"] .sync-setup-steps code {
+[data-theme="dark"] .sync-privacy-note code {
     background: #0f172a;
     border-color: #334155;
     color: #cbd5e1;
