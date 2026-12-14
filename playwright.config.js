@@ -26,7 +26,7 @@ export default defineConfig({
     },
     {
       name: "webkit",
-      testMatch: "**/smoke.spec.js",
+      testMatch: ["**/smoke.spec.js", "**/offline.spec.js"],
       use: { ...devices["Desktop Safari"] }
     }
   ],
