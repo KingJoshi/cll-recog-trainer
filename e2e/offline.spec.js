@@ -1,4 +1,5 @@
 import { test as base, expect } from "@playwright/test";
+import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
@@ -11,19 +12,25 @@ const types = { ".js": "text/javascript", ".css": "text/css", ".html": "text/htm
 async function serveReleases() {
   const root = resolve("dist");
   let version = 1;
-  let download;
+  let download, stale, silent;
+  const page = async release => (await readFile(resolve(root, "index.html"), "utf8")).replace("<html ", `<html data-release="${release}" `);
   const server = createServer(async (req, res) => {
     try {
+      // A release can be published while this answer is being prepared.
+      const release = version;
       const path = new URL(req.url, "http://localhost").pathname;
       if (path === "/index.html" && download) await download;
+      if (path === "/sw.js" && silent) return;
       const file = resolve(root, path === "/" ? "index.html" : path.slice(1));
       if (!file.startsWith(root + sep)) throw new Error("invalid path");
       let data = await readFile(file);
       if (path === "/" || path === "/index.html") {
-        data = data.toString().replace("<html ", `<html data-release="${version}" `);
+        data = await page(stale ? release - 1 : release);
       }
       if (path === "/sw.js") {
-        data = data.toString().replace('"index.html",revision:"', `"index.html",revision:"v${version}-`);
+        const hash = createHash("sha256").update(await page(release)).digest("base64");
+        data = data.toString().replace(/"index.html",revision:"(\w+)",integrity:"[^"]+"/,
+          `"index.html",revision:"v${release}-$1",integrity:"sha256-${hash}"`);
       }
       res.writeHead(200, { "Content-Type": types[extname(file)] || "application/octet-stream", "Cache-Control": "no-store" });
       res.end(data);
@@ -40,11 +47,14 @@ async function serveReleases() {
   const port = server.address().port;
   return {
     url: "http://127.0.0.1:" + port,
-    publish: async ({ delay } = {}) => {
-      download = delay;
+    // stale: the page is still the old one, as in the middle of a deployment.
+    // silent: a check for updates gets no answer.
+    publish: async (options = {}) => {
+      ({ delay: download, stale, silent } = options);
       version++;
       if (!server.listening) await listen(port);
     },
+    settle: () => { stale = silent = false; },
     stop: () => server.listening && stop()
   };
 }
@@ -304,6 +314,245 @@ test("mobile drills defer the prompt and Later keeps the update in Settings", as
   await expect(page.locator("#checkAppUpdate")).toHaveText("Update now");
   await page.click("#checkAppUpdate");
   await expectRelease(page, 2);
+});
+
+test("a mix of old and new files is not installed and the next check recovers", async ({ page, releases }) => {
+  await releases.publish({ stale: true });
+  await online(page);
+  await expect(page.locator("#appUpdateStatus")).toHaveText("Update download failed. Try again.");
+  await expect(page.locator("#appUpdateBanner")).toBeHidden();
+  await page.reload();
+  await expectRelease(page, 1);
+  await expect(page.locator("#solveScrambleText")).not.toHaveText(/Generating|^$/);
+  await expect(page.locator("#appUpdateStatus")).toHaveText("Update download failed. Try again.");
+  releases.settle();
+  await online(page);
+  await page.click("#applyAppUpdate");
+  await expectRelease(page, 2);
+});
+
+test("a check without an answer ends and can be repeated", async ({ page, releases }) => {
+  test.setTimeout(60000);
+  await releases.publish({ silent: true });
+  await online(page);
+  await expect(page.locator("#appUpdateStatus")).toHaveText("Checking for updates…");
+  await expect(page.locator("#appUpdateStatus")).toContainText("Couldn’t check", { timeout: 20000 });
+  await expect(page.locator("#checkAppUpdate")).toBeEnabled();
+  releases.settle();
+  // The unanswered request is only given up when its connection ends.
+  await releases.stop();
+  await releases.publish();
+  await expect(async () => {
+    await online(page);
+    await expect(page.locator("#applyAppUpdate")).toBeVisible({ timeout: 2000 });
+  }).toPass();
+  await page.click("#applyAppUpdate");
+  await expectRelease(page, 3);
+});
+
+test("an answer after the time limit still announces a later version", async ({ page, releases }) => {
+  test.setTimeout(60000);
+  const peer = await page.context().newPage();
+  await peer.goto(releases.url);
+  await expect(peer.locator("#appUpdateStatus")).toContainText("up to date");
+  await page.addInitScript(() => {
+    const get = ServiceWorkerContainer.prototype.getRegistration;
+    const late = new Promise(done => { window.answerLate = done; });
+    ServiceWorkerContainer.prototype.getRegistration = async function () {
+      await late;
+      return get.call(this);
+    };
+  });
+  await page.reload();
+  await expect(page.locator("#appUpdateStatus")).toContainText("Couldn’t check", { timeout: 20000 });
+  await page.evaluate(() => window.answerLate());
+  await releases.publish();
+  await online(peer);
+  await expect(page.locator("#appUpdateMessage")).toHaveText("Update available");
+  await page.click("#applyAppUpdate");
+  await expectRelease(page, 2);
+});
+
+test("leaving the page ends a pending Reload", async ({ page, releases }) => {
+  await expect(page.locator("#appUpdateStatus")).toContainText("up to date");
+  await featureError(page);
+  await page.evaluate(() => {
+    window.checks = 0;
+    ServiceWorkerRegistration.prototype.update = async () => { window.checks++; };
+    const get = ServiceWorkerContainer.prototype.getRegistration;
+    const late = new Promise(done => { window.answerLate = done; });
+    ServiceWorkerContainer.prototype.getRegistration = async function () {
+      await late;
+      return get.call(this);
+    };
+  });
+  await page.click("#retryFeatureLoad");
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("pagehide"));
+    window.answerLate();
+  });
+  await expect(page.locator("#featureLoadError span")).toContainText("Not reloaded");
+  expect(await page.evaluate(() => window.checks)).toBe(0);
+  await expect(page.locator("#retryFeatureLoad")).toBeEnabled();
+  // Back restores the page, and checks work again.
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  await online(page);
+  await expect.poll(() => page.evaluate(() => window.checks)).toBe(1);
+});
+
+test("Back does not go on with a Reload that waited for a save", async ({ page, releases }) => {
+  await disableInspection(page);
+  await expect(page.locator("#appUpdateStatus")).toContainText("up to date");
+  await page.evaluate(() => {
+    window.checks = 0;
+    ServiceWorkerRegistration.prototype.update = async () => { window.checks++; };
+  });
+  // Hold the database, so that the solve cannot be saved yet.
+  await page.evaluate(() => new Promise(held => {
+    indexedDB.open("cubing_cc_db").onsuccess = event => {
+      const store = event.target.result.transaction("kv", "readwrite").objectStore("kv");
+      const hold = () => {
+        held();
+        if (!window.release) store.get("none").onsuccess = hold;
+      };
+      hold();
+    };
+  }));
+  await start(page);
+  await page.keyboard.press("Space");
+  await expect(page.locator("#solveOverlay")).toBeHidden();
+  await featureError(page);
+  await page.click("#retryFeatureLoad");
+  await expect(page.locator("#featureLoadError span")).toHaveText("Reloading…");
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("pagehide"));
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    window.release = true;
+  });
+  await expect.poll(async () => (await storedSolves(page)).length).toBe(1);
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => window.checks)).toBe(0);
+  await expect(page.locator("#featureLoadError span")).toContainText("Couldn’t open");
+  await expect(page.locator("#retryFeatureLoad")).toBeEnabled();
+});
+
+test("a Reload that was given up does not end the next one", async ({ page, releases }) => {
+  await expect(page.locator("#appUpdateStatus")).toContainText("up to date");
+  await featureError(page);
+  await page.evaluate(() => {
+    window.checks = 0;
+    window.answers = [];
+    ServiceWorkerRegistration.prototype.update = async () => { window.checks++; };
+    const get = ServiceWorkerContainer.prototype.getRegistration;
+    ServiceWorkerContainer.prototype.getRegistration = async function () {
+      await new Promise(done => window.answers.push(done));
+      return get.call(this);
+    };
+  });
+  await page.click("#retryFeatureLoad");
+  await page.waitForFunction(() => window.answers.length === 1);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("pagehide"));
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  });
+  await page.click("#retryFeatureLoad");
+  await page.waitForFunction(() => window.answers.length === 2);
+  const state = await page.evaluate(async () => {
+    window.answers[0]();
+    await new Promise(done => setTimeout(done, 300));
+    window.dispatchEvent(new Event("online"));
+    await new Promise(done => setTimeout(done, 100));
+    const retry = document.getElementById("retryFeatureLoad");
+    return [window.checks, retry.disabled, document.querySelector("#featureLoadError span").textContent];
+  });
+  expect(state).toEqual([0, true, "Reloading…"]);
+  await page.evaluate(() => { window.answers[1](); });
+  await page.waitForFunction(() => !window.answers);
+  await expect(page.locator("#appUpdateStatus")).toContainText("up to date");
+});
+
+test("a first installation that failed can be repeated", async ({ browser, releases }) => {
+  await releases.publish({ stale: true });
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.goto(releases.url);
+    await expect(page.locator("#appUpdateStatus")).toHaveText("Update download failed. Try again.");
+    releases.settle();
+    await page.click("#settingsBtn");
+    await page.click('[data-settings-tab="about"]');
+    await page.click("#checkAppUpdate");
+    await expect(page.locator("#appUpdateStatus")).toContainText("up to date");
+    await expect(page.locator("#offlineReady")).toContainText("Ready offline");
+  } finally {
+    await context.close();
+  }
+});
+
+test("no check starts while the page is being left", async ({ page, releases }) => {
+  await expect(page.locator("#appUpdateStatus")).toContainText("up to date");
+  const checks = await page.evaluate(async () => {
+    let count = 0;
+    ServiceWorkerRegistration.prototype.update = async () => { count++; };
+    const fire = async type => {
+      window.dispatchEvent(new Event(type));
+      await new Promise(done => setTimeout(done, 100));
+      return count;
+    };
+    return [await fire("pagehide"), await fire("online"), await fire("pageshow"), await fire("online")];
+  });
+  expect(checks).toEqual([0, 0, 0, 1]);
+});
+
+// The feature error is shown directly, as only its button matters here.
+const featureError = page => page.evaluate(() => { document.getElementById("featureLoadError").hidden = false; });
+
+test("Reload after a missing feature opens the new version at once", async ({ page, releases }) => {
+  await page.addInitScript(() => addEventListener("DOMContentLoaded", () => {
+    sessionStorage.setItem("opened", (sessionStorage.getItem("opened") || "") + document.documentElement.dataset.release);
+  }));
+  // The first version is already waiting, the second has not been found yet.
+  await releases.publish();
+  await online(page);
+  await expect(page.locator("#applyAppUpdate")).toBeVisible();
+  await featureError(page);
+  await page.click("#retryFeatureLoad");
+  await expectRelease(page, 2);
+  await expect(page.getByText("Cubing.cc updated", { exact: true })).toBeVisible();
+  await expect(page.locator("#appUpdateStatus")).toContainText("up to date");
+  await releases.publish();
+  await featureError(page);
+  await page.click("#retryFeatureLoad");
+  await expectRelease(page, 3);
+  expect(await page.evaluate(() => sessionStorage.getItem("opened"))).toBe("23");
+  // Offline there is nothing newer, and the stored version opens again.
+  await expect(page.locator("#appUpdateStatus")).toContainText("up to date");
+  await releases.stop();
+  await featureError(page);
+  await page.click("#retryFeatureLoad");
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("opened")).catch(() => "")).toBe("233");
+});
+
+test("a solve started while Reload gets the new version is not interrupted", async ({ page, releases }) => {
+  const download = Promise.withResolvers();
+  await disableInspection(page);
+  try {
+    await releases.publish({ delay: download.promise });
+    await featureError(page);
+    await page.click("#retryFeatureLoad");
+    await expect(page.locator("#featureLoadError span")).toHaveText("Reloading…");
+    await start(page);
+  } finally {
+    download.resolve();
+  }
+  await expect(page.locator("#featureLoadError span")).toContainText("Not reloaded");
+  await expectRelease(page, 1);
+  await expect(page.locator("#solveOverlay")).toBeVisible();
+  await page.keyboard.press("Space");
+  await expect.poll(async () => (await storedSolves(page)).length).toBe(1);
+  await page.click("#retryFeatureLoad");
+  await expectRelease(page, 2);
+  await expect(page.locator("#solveSessionSelect option:checked")).toContainText("(1)");
 });
 
 test("a missing lazy chunk explains how to recover", async ({ browser }) => {
