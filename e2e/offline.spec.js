@@ -402,6 +402,11 @@ test("leaving the page ends a pending Reload", async ({ page, releases }) => {
 
 test("Back does not go on with a Reload that waited for a save", async ({ page, releases }) => {
   await disableInspection(page);
+  await expect(page.locator("#appUpdateStatus")).toContainText("up to date");
+  await page.evaluate(() => {
+    window.checks = 0;
+    ServiceWorkerRegistration.prototype.update = async () => { window.checks++; };
+  });
   // Hold the database, so that the solve cannot be saved yet.
   await page.evaluate(() => new Promise(held => {
     indexedDB.open("cubing_cc_db").onsuccess = event => {
@@ -424,9 +429,46 @@ test("Back does not go on with a Reload that waited for a save", async ({ page, 
     window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
     window.release = true;
   });
-  await expect(page.locator("#featureLoadError span")).toContainText("Not reloaded");
-  expect(await page.evaluate(() => window.release)).toBe(true);
   await expect.poll(async () => (await storedSolves(page)).length).toBe(1);
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => window.checks)).toBe(0);
+  await expect(page.locator("#featureLoadError span")).toContainText("Couldn’t open");
+  await expect(page.locator("#retryFeatureLoad")).toBeEnabled();
+});
+
+test("a Reload that was given up does not end the next one", async ({ page, releases }) => {
+  await expect(page.locator("#appUpdateStatus")).toContainText("up to date");
+  await featureError(page);
+  await page.evaluate(() => {
+    window.checks = 0;
+    window.answers = [];
+    ServiceWorkerRegistration.prototype.update = async () => { window.checks++; };
+    const get = ServiceWorkerContainer.prototype.getRegistration;
+    ServiceWorkerContainer.prototype.getRegistration = async function () {
+      await new Promise(done => window.answers.push(done));
+      return get.call(this);
+    };
+  });
+  await page.click("#retryFeatureLoad");
+  await page.waitForFunction(() => window.answers.length === 1);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("pagehide"));
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  });
+  await page.click("#retryFeatureLoad");
+  await page.waitForFunction(() => window.answers.length === 2);
+  const state = await page.evaluate(async () => {
+    window.answers[0]();
+    await new Promise(done => setTimeout(done, 300));
+    window.dispatchEvent(new Event("online"));
+    await new Promise(done => setTimeout(done, 100));
+    const retry = document.getElementById("retryFeatureLoad");
+    return [window.checks, retry.disabled, document.querySelector("#featureLoadError span").textContent];
+  });
+  expect(state).toEqual([0, true, "Reloading…"]);
+  await page.evaluate(() => { window.answers[1](); });
+  await page.waitForFunction(() => !window.answers);
+  await expect(page.locator("#appUpdateStatus")).toContainText("up to date");
 });
 
 test("a first installation that failed can be repeated", async ({ browser, releases }) => {
