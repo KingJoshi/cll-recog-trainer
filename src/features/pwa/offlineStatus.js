@@ -1,4 +1,5 @@
 import { waitForSessionWrites } from "../../state/sessionStore.js";
+import { reloadNewest } from "./appUpdates.js";
 
 export function showFeatureError() {
   document.getElementById("featureLoadError").hidden = false;
@@ -9,14 +10,31 @@ export function showFeatureError() {
 export function mountOfflineStatus(isIdle) {
   const status = document.getElementById("offlineReady");
   const banner = document.getElementById("featureLoadError");
+  const message = banner.querySelector("span");
+  const explanation = message.textContent;
+  const retry = document.getElementById("retryFeatureLoad");
   document.getElementById("dismissFeatureError").onclick = () => { banner.hidden = true; };
-  document.getElementById("retryFeatureLoad").onclick = async () => {
-    if (!isIdle() || !await waitForSessionWrites() || !isIdle()) {
-      banner.querySelector("span").textContent = "Finish your solve and make sure it has saved before reloading.";
-      return;
+  retry.onclick = async () => {
+    // Getting the new version takes time, in which the app can be used again.
+    let used = false;
+    const use = () => { used = true; };
+    const isFree = () => !used && !banner.hidden && isIdle();
+    const isSafe = async () => isFree() && await waitForSessionWrites() && isFree();
+    window.addEventListener("input", use, true);
+    retry.disabled = true;
+    message.textContent = "Reloading…";
+    if (!await isSafe() || !await reloadNewest(isSafe)) {
+      message.textContent = banner.hidden ? explanation : "Not reloaded. Finish what you are doing and make sure it has saved, then reload.";
+      retry.disabled = false;
     }
-    location.reload();
+    window.removeEventListener("input", use, true);
   };
+  // Back can restore this page as it was left during a reload.
+  window.addEventListener("pageshow", event => {
+    if (!event.persisted) return;
+    retry.disabled = false;
+    message.textContent = explanation;
+  });
   const sw = navigator.serviceWorker;
   const entry = document.querySelector('script[type="module"][src]')?.src;
   const unavailable = () => { status.textContent = "Offline files unavailable. Reconnect and reload to try again."; };

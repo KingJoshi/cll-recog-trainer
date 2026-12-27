@@ -19,7 +19,7 @@ This file stands on its own. The shared rules and practices for all of Kiran's a
 - Workers `cubing` (production) and `cubing-dev`, configured in `wrangler.jsonc`. The Worker code is `worker/google.mjs`, for Google sign-in only.
 - `npm install`, then `npm run dev` for <http://localhost:5173>. `npm run build` writes `dist/`.
 - `npm run verify` runs the unit tests, the build and the browser tests. They need `npx playwright install chromium webkit` once. GitHub Actions runs the same on pull requests and pushes to `dev` and `main`.
-- App updates: `src/features/pwa/appUpdates.js`. A new version waits until it is safe to reload; do not interrupt a solve, a drill or a sync. Drive sync: `docs/drive-sync.md`. Interface: `docs/UI_STYLE_GUIDE.md`.
+- App updates: `src/features/pwa/appUpdates.js`. A new version waits until it is safe to reload; do not interrupt a solve, a drill or a sync. About a minute after a deployment, `npm run check:deployed -- <site>` checks that every stored file is there and that those with a plain name are as built; if not, no device can take that version. Drive sync: `docs/drive-sync.md`. Interface: `docs/UI_STYLE_GUIDE.md`.
 
 ## Lessons
 

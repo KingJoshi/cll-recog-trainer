@@ -9,6 +9,7 @@
     "test": "node --test test/**/*.test.js",
     "test:algs": "node --test test/allAlgorithmsAudit.test.js",
     "test:e2e": "playwright test",
+    "check:deployed": "node scripts/check-deployed.js",
     "verify": "npm test && npm run build && npm run test:e2e",
     "postinstall": "node scripts/patch-smartcube.js"
   },

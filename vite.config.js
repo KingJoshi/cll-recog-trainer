@@ -1,5 +1,7 @@
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import pkg from './package.json'
@@ -20,6 +22,17 @@ function buildId() {
     return 'local'
   }
 }
+
+// In the middle of a deployment the server can answer with a file of another
+// version. Files with a hash in their name are then missing, which already
+// stops the installation. Give the others, such as the page, a hash to compare,
+// so that a phone never stores a mix and keeps its version until the next check.
+let outDir, pwa
+const withHashes = entries => entries.map(entry => {
+  if (!entry.revision) return entry
+  const hash = createHash('sha256').update(readFileSync(resolve(outDir, entry.url))).digest('base64')
+  return { ...entry, integrity: 'sha256-' + hash }
+})
 
 export default defineConfig({
   define: {
@@ -126,6 +139,18 @@ export default defineConfig({
         });
       }
     },
+    {
+      name: 'precache-hashes',
+      apply: 'build',
+      configResolved(config) {
+        outDir = resolve(config.root, config.build.outDir)
+        pwa = config.plugins.find(plugin => plugin.name === 'vite-plugin-pwa').api
+      },
+      // VitePWA adds the web manifest and its icons after manifestTransforms.
+      writeBundle() {
+        pwa.extendManifestEntries(withHashes)
+      }
+    },
     VitePWA({
       // The app owns registration and asks Workbox to activate only at a safe point.
       injectRegister: false,
@@ -156,6 +181,7 @@ export default defineConfig({
         clientsClaim: true,
         skipWaiting: false,
         importScripts: ['/sw-migrate.js'],
+        manifestTransforms: [entries => ({ manifest: withHashes(entries) })],
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
         // A cold route must work with the origin completely unreachable.
         // Workbox installs the entire build atomically. Imports remain lazy.
