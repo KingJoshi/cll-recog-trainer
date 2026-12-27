@@ -15,9 +15,9 @@ async function until(isDone, ms) {
   for (const end = Date.now() + ms; !isDone() && Date.now() < end;) await pause(100);
 }
 
-async function activateNewest(isSafe, hasLeft) {
+async function activateNewest(isSafe) {
   const registration = await Promise.race([navigator.serviceWorker?.getRegistration(), pause(5000)]);
-  if (!registration?.active || hasLeft()) return false;
+  if (!registration?.active || !await isSafe()) return false;
   if (!registration.waiting && !registration.installing && navigator.onLine !== false) {
     await Promise.race([registration.update().catch(() => {}), pause(5000)]);
   }
@@ -32,19 +32,13 @@ async function activateNewest(isSafe, hasLeft) {
 
 // A plain reload brings the old version back while a new one waits, without
 // the files that the server has since removed. Let the new one take over first,
-// and reload in any case. False if the page is in use by then.
+// and reload in any case. False if isSafe says that the page is in use by then,
+// or has been left.
 export async function reloadNewest(isSafe) {
   if (reloading) return true;
   reloading = true;
-  // Back can restore this page later. It must not go on with the reload then.
-  let left = false;
-  const leave = () => { left = true; };
-  window.addEventListener("pagehide", leave);
-  const canReload = async () => !left && await isSafe() && !left;
-  const updated = await activateNewest(canReload, () => left).catch(() => false);
-  const ready = await canReload();
-  window.removeEventListener("pagehide", leave);
-  if (!ready) {
+  const updated = await activateNewest(isSafe).catch(() => false);
+  if (!await isSafe()) {
     reloading = false;
     return false;
   }
@@ -233,6 +227,8 @@ export function mountAppUpdates({ isTraining, getBlocker, getModal }) {
     checking = true;
     result = "";
     render();
+    // The browser drops a registration whose first installation has failed.
+    if (!registration?.active && !registration?.waiting) registration = null;
     // The browser may never answer, or only after this check has ended. A late
     // answer is still used, so that a version found by then is announced.
     let timer;

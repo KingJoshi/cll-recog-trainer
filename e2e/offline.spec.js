@@ -400,6 +400,53 @@ test("leaving the page ends a pending Reload", async ({ page, releases }) => {
   await expect.poll(() => page.evaluate(() => window.checks)).toBe(1);
 });
 
+test("Back does not go on with a Reload that waited for a save", async ({ page, releases }) => {
+  await disableInspection(page);
+  // Hold the database, so that the solve cannot be saved yet.
+  await page.evaluate(() => new Promise(held => {
+    indexedDB.open("cubing_cc_db").onsuccess = event => {
+      const store = event.target.result.transaction("kv", "readwrite").objectStore("kv");
+      const hold = () => {
+        held();
+        if (!window.release) store.get("none").onsuccess = hold;
+      };
+      hold();
+    };
+  }));
+  await start(page);
+  await page.keyboard.press("Space");
+  await expect(page.locator("#solveOverlay")).toBeHidden();
+  await featureError(page);
+  await page.click("#retryFeatureLoad");
+  await expect(page.locator("#featureLoadError span")).toHaveText("Reloading…");
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("pagehide"));
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    window.release = true;
+  });
+  await expect(page.locator("#featureLoadError span")).toContainText("Not reloaded");
+  expect(await page.evaluate(() => window.release)).toBe(true);
+  await expect.poll(async () => (await storedSolves(page)).length).toBe(1);
+});
+
+test("a first installation that failed can be repeated", async ({ browser, releases }) => {
+  await releases.publish({ stale: true });
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.goto(releases.url);
+    await expect(page.locator("#appUpdateStatus")).toHaveText("Update download failed. Try again.");
+    releases.settle();
+    await page.click("#settingsBtn");
+    await page.click('[data-settings-tab="about"]');
+    await page.click("#checkAppUpdate");
+    await expect(page.locator("#appUpdateStatus")).toContainText("up to date");
+    await expect(page.locator("#offlineReady")).toContainText("Ready offline");
+  } finally {
+    await context.close();
+  }
+});
+
 test("no check starts while the page is being left", async ({ page, releases }) => {
   await expect(page.locator("#appUpdateStatus")).toContainText("up to date");
   const checks = await page.evaluate(async () => {
