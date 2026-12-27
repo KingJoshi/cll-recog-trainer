@@ -15,12 +15,14 @@ export function mountOfflineStatus(isIdle) {
   const retry = document.getElementById("retryFeatureLoad");
   document.getElementById("dismissFeatureError").onclick = () => { banner.hidden = true; };
   retry.onclick = async () => {
-    // Getting the new version takes time, in which the app can be used again.
+    // Saving and getting the new version take time. The app can be used again by
+    // then, or left, and Back can restore it later. Do not reload it then.
     let used = false;
     const use = () => { used = true; };
     const isFree = () => !used && !banner.hidden && isIdle();
     const isSafe = async () => isFree() && await waitForSessionWrites() && isFree();
     window.addEventListener("input", use, true);
+    window.addEventListener("pagehide", use);
     retry.disabled = true;
     message.textContent = "Reloading…";
     if (!await isSafe() || !await reloadNewest(isSafe)) {
@@ -28,6 +30,7 @@ export function mountOfflineStatus(isIdle) {
       retry.disabled = false;
     }
     window.removeEventListener("input", use, true);
+    window.removeEventListener("pagehide", use);
   };
   // Back can restore this page as it was left during a reload.
   window.addEventListener("pageshow", event => {

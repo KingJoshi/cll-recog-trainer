@@ -9,7 +9,9 @@ const site = process.argv[2];
 if (!site) throw new Error("Name the site to check.");
 const load = path => fetch(new URL(path, site), { cache: "no-store", signal: AbortSignal.timeout(20000) });
 const worker = await (await load("/sw.js")).text();
-const entries = [...worker.matchAll(/\{url:"([^"]+)",revision:(?:null|"\w+")(?:,integrity:"([^"]+)")?\}/g)];
+const listed = worker.matchAll(/\{url:"([^"]+)",revision:(?:null|"\w+")(?:,integrity:"([^"]+)")?\}/g);
+// The icons are in the list twice.
+const entries = [...new Map([...listed].map(entry => [entry[1], entry])).values()];
 const faults = [];
 if (!entries.some(([, url, integrity]) => url === "index.html" && integrity)) faults.push("sw.js has no hash for index.html");
 if ((await load("/assets/gone.js")).status !== 404) faults.push("a missing file is not answered with 404");
