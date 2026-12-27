@@ -350,6 +350,56 @@ test("a check without an answer ends and can be repeated", async ({ page, releas
   await expectRelease(page, 3);
 });
 
+test("an answer after the time limit still announces a later version", async ({ page, releases }) => {
+  test.setTimeout(60000);
+  const peer = await page.context().newPage();
+  await peer.goto(releases.url);
+  await expect(peer.locator("#appUpdateStatus")).toContainText("up to date");
+  await page.addInitScript(() => {
+    const get = ServiceWorkerContainer.prototype.getRegistration;
+    const late = new Promise(done => { window.answerLate = done; });
+    ServiceWorkerContainer.prototype.getRegistration = async function () {
+      await late;
+      return get.call(this);
+    };
+  });
+  await page.reload();
+  await expect(page.locator("#appUpdateStatus")).toContainText("Couldn’t check", { timeout: 20000 });
+  await page.evaluate(() => window.answerLate());
+  await releases.publish();
+  await online(peer);
+  await expect(page.locator("#appUpdateMessage")).toHaveText("Update available");
+  await page.click("#applyAppUpdate");
+  await expectRelease(page, 2);
+});
+
+test("leaving the page ends a pending Reload", async ({ page, releases }) => {
+  await expect(page.locator("#appUpdateStatus")).toContainText("up to date");
+  await featureError(page);
+  await page.evaluate(() => {
+    window.checks = 0;
+    ServiceWorkerRegistration.prototype.update = async () => { window.checks++; };
+    const get = ServiceWorkerContainer.prototype.getRegistration;
+    const late = new Promise(done => { window.answerLate = done; });
+    ServiceWorkerContainer.prototype.getRegistration = async function () {
+      await late;
+      return get.call(this);
+    };
+  });
+  await page.click("#retryFeatureLoad");
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("pagehide"));
+    window.answerLate();
+  });
+  await expect(page.locator("#featureLoadError span")).toContainText("Not reloaded");
+  expect(await page.evaluate(() => window.checks)).toBe(0);
+  await expect(page.locator("#retryFeatureLoad")).toBeEnabled();
+  // Back restores the page, and checks work again.
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  await online(page);
+  await expect.poll(() => page.evaluate(() => window.checks)).toBe(1);
+});
+
 test("no check starts while the page is being left", async ({ page, releases }) => {
   await expect(page.locator("#appUpdateStatus")).toContainText("up to date");
   const checks = await page.evaluate(async () => {
@@ -406,7 +456,7 @@ test("a solve started while Reload gets the new version is not interrupted", asy
   } finally {
     download.resolve();
   }
-  await expect(page.locator("#featureLoadError span")).toContainText("Finish what you are doing");
+  await expect(page.locator("#featureLoadError span")).toContainText("Not reloaded");
   await expectRelease(page, 1);
   await expect(page.locator("#solveOverlay")).toBeVisible();
   await page.keyboard.press("Space");

@@ -6,8 +6,8 @@ const CURRENT = "Cubing.cc is up to date.";
 const CHECK_TIMEOUT = 15000;
 
 // WebKit can stop answering every service worker call for a while if a check
-// starts while the page is being left. No check starts while this is set.
-let leaving = false;
+// starts while the page is being left. No check starts while one of these is set.
+let leaving = false, reloading = false;
 
 const pause = ms => new Promise(done => setTimeout(done, ms));
 // Read the state instead of waiting for an event that may have been missed.
@@ -15,9 +15,9 @@ async function until(isDone, ms) {
   for (const end = Date.now() + ms; !isDone() && Date.now() < end;) await pause(100);
 }
 
-async function activateNewest(isSafe) {
+async function activateNewest(isSafe, hasLeft) {
   const registration = await Promise.race([navigator.serviceWorker?.getRegistration(), pause(5000)]);
-  if (!registration?.active) return false;
+  if (!registration?.active || hasLeft()) return false;
   if (!registration.waiting && !registration.installing && navigator.onLine !== false) {
     await Promise.race([registration.update().catch(() => {}), pause(5000)]);
   }
@@ -34,11 +34,18 @@ async function activateNewest(isSafe) {
 // the files that the server has since removed. Let the new one take over first,
 // and reload in any case. False if the page is in use by then.
 export async function reloadNewest(isSafe) {
-  if (leaving) return true;
-  leaving = true;
-  const updated = await activateNewest(isSafe).catch(() => false);
-  if (!await isSafe()) {
-    leaving = false;
+  if (reloading) return true;
+  reloading = true;
+  // Back can restore this page later. It must not go on with the reload then.
+  let left = false;
+  const leave = () => { left = true; };
+  window.addEventListener("pagehide", leave);
+  const canReload = async () => !left && await isSafe() && !left;
+  const updated = await activateNewest(canReload, () => left).catch(() => false);
+  const ready = await canReload();
+  window.removeEventListener("pagehide", leave);
+  if (!ready) {
+    reloading = false;
     return false;
   }
   if (updated) try { sessionStorage.setItem(RESTART_KEY, "1"); } catch {}
@@ -105,7 +112,7 @@ export function mountAppUpdates({ isTraining, getBlocker, getModal }) {
     else if (checking) note = "Checking for updates…";
     else if (ready) note = reason || result || (reloadNeeded ? "Reload to use the new version" : "Update available");
     else if (offline) note = "Go online to check for updates.";
-    banner.hidden = leaving || dismissed || training || !!getModal() || (!applying && (!ready || busy));
+    banner.hidden = reloading || dismissed || training || !!getModal() || (!applying && (!ready || busy));
     later.disabled = applying;
     applyBtn.disabled = applying || !!reason;
     action.disabled = applying || busy || (ready ? !!reason : offline);
@@ -201,29 +208,39 @@ export function mountAppUpdates({ isTraining, getBlocker, getModal }) {
     render();
   }
 
+  function adopt(found) {
+    registration = found;
+    controller ||= registration.active;
+    registration.addEventListener("updatefound", watchInstall);
+    watchInstall();
+    if (available()) result = "";
+    render();
+  }
+
+  async function connect() {
+    let found = await service.getRegistration();
+    if (!found) {
+      if (leaving || reloading) return;
+      found = await service.register("/sw.js", { updateViaCache: "none" });
+      auto = false;
+    }
+    adopt(found);
+  }
+
   async function check() {
-    if (leaving || checking || request || registration?.installing || reloadNeeded) return render();
+    if (leaving || reloading || checking || request || registration?.installing || reloadNeeded) return render();
     checkedAt = Date.now();
     checking = true;
     result = "";
     render();
-    // The browser may never answer. A version that is found later is still
-    // announced by updatefound.
+    // The browser may never answer, or only after this check has ended. A late
+    // answer is still used, so that a version found by then is announced.
     let timer;
     const timeout = new Promise((_, reject) => { timer = setTimeout(reject, CHECK_TIMEOUT); });
     const answer = promise => Promise.race([promise, timeout]);
     try {
-      if (!registration) {
-        registration = await answer(service.getRegistration());
-        if (!registration) {
-          registration = await answer(service.register("/sw.js", { updateViaCache: "none" }));
-          auto = false;
-        }
-        controller ||= registration.active;
-        registration.addEventListener("updatefound", watchInstall);
-        watchInstall();
-      }
-      if (!leaving && navigator.onLine !== false && !registration.installing && registration.active) {
+      if (!registration) await answer(connect());
+      if (registration && !leaving && !reloading && navigator.onLine !== false && !registration.installing && registration.active) {
         await answer(registration.update());
         if (!registration.installing && !available()) confirmCurrent();
       }
@@ -252,7 +269,11 @@ export function mountAppUpdates({ isTraining, getBlocker, getModal }) {
   window.addEventListener("online", check);
   window.addEventListener("offline", render);
   window.addEventListener("pagehide", () => { leaving = true; });
-  window.addEventListener("pageshow", () => { leaving = false; resume(); });
+  window.addEventListener("pageshow", event => {
+    leaving = false;
+    if (event.persisted) reloading = false;
+    resume();
+  });
   window.addEventListener("focus", resume);
   document.addEventListener("visibilitychange", resume);
   setInterval(resume, 30 * 60 * 1000);

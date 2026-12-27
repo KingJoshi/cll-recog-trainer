@@ -24,11 +24,17 @@ export function mountOfflineStatus(isIdle) {
     retry.disabled = true;
     message.textContent = "Reloading…";
     if (!await isSafe() || !await reloadNewest(isSafe)) {
-      message.textContent = banner.hidden ? explanation : "Finish what you are doing and make sure it has saved before reloading.";
+      message.textContent = banner.hidden ? explanation : "Not reloaded. Finish what you are doing and make sure it has saved, then reload.";
       retry.disabled = false;
     }
     window.removeEventListener("input", use, true);
   };
+  // Back can restore this page as it was left during a reload.
+  window.addEventListener("pageshow", event => {
+    if (!event.persisted) return;
+    retry.disabled = false;
+    message.textContent = explanation;
+  });
   const sw = navigator.serviceWorker;
   const entry = document.querySelector('script[type="module"][src]')?.src;
   const unavailable = () => { status.textContent = "Offline files unavailable. Reconnect and reload to try again."; };

@@ -1,5 +1,7 @@
-// Compares every file of the offline list with what a site serves. If one is
-// missing or changed on its way, no device can install that version.
+// Checks that a site serves every file of its offline list, and that those with
+// a plain name, such as the page, are the ones that were built. Otherwise no
+// device can install that version. Files with a hash in their name are only
+// checked for being there.
 // Usage: npm run check:deployed -- https://cubing.kiranjoshi.dev
 import { createHash } from "node:crypto";
 
@@ -17,5 +19,5 @@ await Promise.all(entries.map(async ([, url, integrity]) => {
   if (!response.ok) faults.push(`${url}: status ${response.status}`);
   else if (integrity ? integrity !== hash : response.headers.get("content-type")?.includes("html")) faults.push(`${url}: not the file that was built`);
 }));
-console.log(faults.join("\n") || `${entries.length} files are as they were built.`);
+console.log(faults.join("\n") || `${entries.length} files are there, and the ${entries.filter(entry => entry[2]).length} with a plain name are as they were built.`);
 process.exitCode = faults.length ? 1 : 0;
