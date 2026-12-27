@@ -1,4 +1,5 @@
 import { waitForSessionWrites } from "../../state/sessionStore.js";
+import { reloadNewest } from "./appUpdates.js";
 
 export function showFeatureError() {
   document.getElementById("featureLoadError").hidden = false;
@@ -9,13 +10,24 @@ export function showFeatureError() {
 export function mountOfflineStatus(isIdle) {
   const status = document.getElementById("offlineReady");
   const banner = document.getElementById("featureLoadError");
+  const message = banner.querySelector("span");
+  const explanation = message.textContent;
+  const retry = document.getElementById("retryFeatureLoad");
   document.getElementById("dismissFeatureError").onclick = () => { banner.hidden = true; };
-  document.getElementById("retryFeatureLoad").onclick = async () => {
-    if (!isIdle() || !await waitForSessionWrites() || !isIdle()) {
-      banner.querySelector("span").textContent = "Finish your solve and make sure it has saved before reloading.";
-      return;
+  retry.onclick = async () => {
+    // Getting the new version takes time, in which the app can be used again.
+    let used = false;
+    const use = () => { used = true; };
+    const isFree = () => !used && !banner.hidden && isIdle();
+    const isSafe = async () => isFree() && await waitForSessionWrites() && isFree();
+    window.addEventListener("input", use, true);
+    retry.disabled = true;
+    message.textContent = "Reloading…";
+    if (!await isSafe() || !await reloadNewest(isSafe)) {
+      message.textContent = banner.hidden ? explanation : "Finish what you are doing and make sure it has saved before reloading.";
+      retry.disabled = false;
     }
-    location.reload();
+    window.removeEventListener("input", use, true);
   };
   const sw = navigator.serviceWorker;
   const entry = document.querySelector('script[type="module"][src]')?.src;

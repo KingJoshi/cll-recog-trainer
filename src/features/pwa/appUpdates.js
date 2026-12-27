@@ -3,6 +3,48 @@ import { showToast } from "../../ui/toastService.js";
 
 const RESTART_KEY = "cubing:update-restart";
 const CURRENT = "Cubing.cc is up to date.";
+const CHECK_TIMEOUT = 15000;
+
+// WebKit can stop answering every service worker call for a while if a check
+// starts while the page is being left. No check starts while this is set.
+let leaving = false;
+
+const pause = ms => new Promise(done => setTimeout(done, ms));
+// Read the state instead of waiting for an event that may have been missed.
+async function until(isDone, ms) {
+  for (const end = Date.now() + ms; !isDone() && Date.now() < end;) await pause(100);
+}
+
+async function activateNewest(isSafe) {
+  const registration = await Promise.race([navigator.serviceWorker?.getRegistration(), pause(5000)]);
+  if (!registration?.active) return false;
+  if (!registration.waiting && !registration.installing && navigator.onLine !== false) {
+    await Promise.race([registration.update().catch(() => {}), pause(5000)]);
+  }
+  const coming = registration.installing;
+  if (coming) await until(() => coming.state !== "installing", 30000);
+  const next = registration.waiting;
+  if (!next || !await isSafe()) return false;
+  next.postMessage({ type: "SKIP_WAITING" });
+  await until(() => next.state === "activated" || next.state === "redundant", 15000);
+  return next.state === "activated";
+}
+
+// A plain reload brings the old version back while a new one waits, without
+// the files that the server has since removed. Let the new one take over first,
+// and reload in any case. False if the page is in use by then.
+export async function reloadNewest(isSafe) {
+  if (leaving) return true;
+  leaving = true;
+  const updated = await activateNewest(isSafe).catch(() => false);
+  if (!await isSafe()) {
+    leaving = false;
+    return false;
+  }
+  if (updated) try { sessionStorage.setItem(RESTART_KEY, "1"); } catch {}
+  location.reload();
+  return true;
+}
 
 // Only a fresh, untouched page can restart automatically. Later checks and
 // updates activated by another tab always leave the decision to this tab.
@@ -63,7 +105,7 @@ export function mountAppUpdates({ isTraining, getBlocker, getModal }) {
     else if (checking) note = "Checking for updates…";
     else if (ready) note = reason || result || (reloadNeeded ? "Reload to use the new version" : "Update available");
     else if (offline) note = "Go online to check for updates.";
-    banner.hidden = dismissed || training || !!getModal() || (!applying && (!ready || busy));
+    banner.hidden = leaving || dismissed || training || !!getModal() || (!applying && (!ready || busy));
     later.disabled = applying;
     applyBtn.disabled = applying || !!reason;
     action.disabled = applying || busy || (ready ? !!reason : offline);
@@ -160,30 +202,36 @@ export function mountAppUpdates({ isTraining, getBlocker, getModal }) {
   }
 
   async function check() {
-    if (checking || request || registration?.installing || reloadNeeded) return render();
+    if (leaving || checking || request || registration?.installing || reloadNeeded) return render();
     checkedAt = Date.now();
     checking = true;
     result = "";
     render();
+    // The browser may never answer. A version that is found later is still
+    // announced by updatefound.
+    let timer;
+    const timeout = new Promise((_, reject) => { timer = setTimeout(reject, CHECK_TIMEOUT); });
+    const answer = promise => Promise.race([promise, timeout]);
     try {
       if (!registration) {
-        registration = await service.getRegistration();
+        registration = await answer(service.getRegistration());
         if (!registration) {
-          registration = await service.register("/sw.js", { updateViaCache: "none" });
+          registration = await answer(service.register("/sw.js", { updateViaCache: "none" }));
           auto = false;
         }
         controller ||= registration.active;
         registration.addEventListener("updatefound", watchInstall);
         watchInstall();
       }
-      if (navigator.onLine !== false && !registration.installing && registration.active) {
-        await registration.update();
+      if (!leaving && navigator.onLine !== false && !registration.installing && registration.active) {
+        await answer(registration.update());
         if (!registration.installing && !available()) confirmCurrent();
       }
     } catch {
       if (!registration?.active) registration = null;
       if (!available()) result = "Couldn’t check for updates. Try again.";
     } finally {
+      clearTimeout(timer);
       checking = false;
       if (!registration?.installing && !available()) auto = false;
       render();
@@ -203,7 +251,8 @@ export function mountAppUpdates({ isTraining, getBlocker, getModal }) {
   service.addEventListener("controllerchange", changed);
   window.addEventListener("online", check);
   window.addEventListener("offline", render);
-  window.addEventListener("pageshow", resume);
+  window.addEventListener("pagehide", () => { leaving = true; });
+  window.addEventListener("pageshow", () => { leaving = false; resume(); });
   window.addEventListener("focus", resume);
   document.addEventListener("visibilitychange", resume);
   setInterval(resume, 30 * 60 * 1000);
