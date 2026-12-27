@@ -7,7 +7,9 @@ const CHECK_TIMEOUT = 15000;
 
 // WebKit can stop answering every service worker call for a while if a check
 // starts while the page is being left. No check starts while one of these is set.
-let leaving = false, reloading = false;
+// reloading is an object of its own for each attempt, so that one that has been
+// given up cannot end the next.
+let leaving = false, reloading = null;
 
 const pause = ms => new Promise(done => setTimeout(done, ms));
 // Read the state instead of waiting for an event that may have been missed.
@@ -36,10 +38,10 @@ async function activateNewest(isSafe) {
 // or has been left.
 export async function reloadNewest(isSafe) {
   if (reloading) return true;
-  reloading = true;
+  const attempt = reloading = {};
   const updated = await activateNewest(isSafe).catch(() => false);
   if (!await isSafe()) {
-    reloading = false;
+    if (reloading === attempt) reloading = null;
     return false;
   }
   if (updated) try { sessionStorage.setItem(RESTART_KEY, "1"); } catch {}
@@ -106,7 +108,7 @@ export function mountAppUpdates({ isTraining, getBlocker, getModal }) {
     else if (checking) note = "Checking for updates…";
     else if (ready) note = reason || result || (reloadNeeded ? "Reload to use the new version" : "Update available");
     else if (offline) note = "Go online to check for updates.";
-    banner.hidden = reloading || dismissed || training || !!getModal() || (!applying && (!ready || busy));
+    banner.hidden = !!reloading || dismissed || training || !!getModal() || (!applying && (!ready || busy));
     later.disabled = applying;
     applyBtn.disabled = applying || !!reason;
     action.disabled = applying || busy || (ready ? !!reason : offline);
@@ -267,7 +269,7 @@ export function mountAppUpdates({ isTraining, getBlocker, getModal }) {
   window.addEventListener("pagehide", () => { leaving = true; });
   window.addEventListener("pageshow", event => {
     leaving = false;
-    if (event.persisted) reloading = false;
+    if (event.persisted) reloading = null;
     resume();
   });
   window.addEventListener("focus", resume);
