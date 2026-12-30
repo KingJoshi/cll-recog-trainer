@@ -233,16 +233,11 @@ function touchFfLru(id) {
   if (idx >= 0) ffCards3d.lru.splice(idx, 1);
   ffCards3d.lru.push(id);
   while (ffCards3d.lru.length > MAX_FF_3D) {
-    let victimIdx = ffCards3d.lru.findIndex(candId => {
+    // Only a card off screen gives up its display: one on screen would stay blank.
+    const victimIdx = ffCards3d.lru.findIndex(candId => {
       const c = ffCards3d.cards.get(candId);
-      return c && !c.intersecting && !c.playing;
+      return candId !== id && (!c || (!c.intersecting && !c.playing));
     });
-    if (victimIdx < 0) {
-      victimIdx = ffCards3d.lru.findIndex(candId => {
-        const c = ffCards3d.cards.get(candId);
-        return candId !== id && (!c || !c.playing);
-      });
-    }
     if (victimIdx < 0) break;
     const [victimId] = ffCards3d.lru.splice(victimIdx, 1);
     const victim = ffCards3d.cards.get(victimId);

@@ -21,4 +21,5 @@
 @import './features/bluetooth.css';
 @import './features/cloudSync.css';
 @import './features/timerLayout.css';
+@import './features/fto.css';
 @import './utilities.css';

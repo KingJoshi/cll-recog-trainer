@@ -11,7 +11,8 @@ import { getSolveSummary, countMovesForMetric, sanitizeTurnMetric, sanitizeDoubl
 import { caseById, isTimerViewMode } from '../../state/appStore.js';
 import { escapeHtml, formatSolveTime, formatSolveDisplay, formatCfopSplitMs } from '../../services/htmlUtils.js';
 import { showToast } from '../../ui/toastService.js';
-import { resolveTimerDrillPreset } from '../../ui/navController.js';
+import { getTimerDrillPresets, resolveTimerDrillPreset } from '../../ui/navScrambleOrchestrator.js';
+import { scrambleDisplayText } from '../../cube/algPresentation.js';
 import { describeTrainingBottomOrientation, stripSolveCubeRotations } from '../../services/scrambleService.js';
 import { renderLastSolveCfopInline, renderSolvePhaseInline } from './cfopBreakdownRenderer.js';
 import { getSessionDevices, usesSmartCube } from './sessionDevices.js';
@@ -219,8 +220,14 @@ export function createSolvePanelView({
     banner.hidden = !isDrill;
     if (!isDrill) return;
 
-    const preset = resolveTimerDrillPreset(appStore.state.timerDrillPreset);
-    if (presetSelect) presetSelect.value = preset.id;
+    const preset = resolveTimerDrillPreset(appStore.state.timerDrillPreset, appStore.state.currentPuzzle);
+    if (presetSelect) {
+      for (const option of presetSelect.options || []) {
+        const p = getTimerDrillPresets(appStore.state.currentPuzzle)[option.value];
+        if (p) option.textContent = `${p.name}: Scramble ${p.scramble} → Solve ${p.solution}`;
+      }
+      presetSelect.value = preset.id;
+    }
     if (!metricsBar) return;
 
     const solves = appStore.getSolves();
@@ -286,7 +293,7 @@ export function createSolvePanelView({
       }
       scUi?.updateSmartCubeIndicator?.();
     } else if (solveScrambleText) {
-      solveScrambleText.textContent = s.currentSolveScramble;
+      solveScrambleText.textContent = scrambleDisplayText(s.currentPuzzle, s.currentSolveScramble);
     }
     renderTimerDrillBanner();
   }
@@ -313,7 +320,7 @@ export function createSolvePanelView({
     } else if (connected && scUi?.getSmartCubeStage?.() === "scrambling" && !scUi?.isScrambleComplete?.()) {
       scUi?.renderSmartScrambleAssistant?.();
     } else if (solveScrambleText) {
-      solveScrambleText.textContent = currentScr;
+      solveScrambleText.textContent = scrambleDisplayText(s.currentPuzzle, currentScr);
     }
     scUi?.updateSmartCubeIndicator?.();
 
@@ -646,7 +653,7 @@ export function createSolvePanelView({
 
   if (timerDrillPresetSelectEl) {
     timerDrillPresetSelectEl.addEventListener("change", () => {
-      const preset = resolveTimerDrillPreset(timerDrillPresetSelectEl.value);
+      const preset = resolveTimerDrillPreset(timerDrillPresetSelectEl.value, appStore.state.currentPuzzle);
       appStore.state.timerDrillPreset = preset.id;
       appStore.saveSettings();
       if (isTimerViewMode(appStore.state) && appStore.state.solveTarget === "timer-drill") {

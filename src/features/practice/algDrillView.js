@@ -4,6 +4,7 @@
 
 import { Alg } from 'cubing/alg';
 import { cleanAlg, parseScrambleInput } from '../../algParser.js';
+import { algDisplayText, scrambleDisplayText } from '../../cube/algPresentation.js';
 import { getTrack, getPreferredAlg, setPreferredAlg, getCustomAlgsForCase } from '../../data/algRegistry.js';
 import { getEffectiveAlgsForCase } from '../../cube/algMirror.js';
 import { getCachedCaseSvg, renderCaseSvg } from '../../caseVisualizer.js';
@@ -69,6 +70,11 @@ export class AlgDrillView {
     this._svgLoadToken = 0;
     this._sensor222Map = null;
     this._autoResetBanner = "";
+  }
+
+  /** No smart cube exists for an FTO: every rep is timed by hand. */
+  get _manualOnly() {
+    return this.currentPuzzle === "fto";
   }
 
   _startLiveTimer() {
@@ -222,8 +228,7 @@ export class AlgDrillView {
 
   _resolvePreferredAlg(caseObj) {
     const { algs, activeAlgId } = this._getAllAlgsForCase(caseObj);
-    const match = algs.find(a => a.id === activeAlgId) || algs[0];
-    return match?.alg || caseObj?.algs?.[0]?.alg || "";
+    return algs.find(a => a.id === activeAlgId) || algs[0] || null;
   }
 
   selectAlgForCurrentCase(algId) {
@@ -254,11 +259,12 @@ export class AlgDrillView {
       }
       const rawSetupWithAuf = `${baseSetup}${a.startAuf ? ` ${a.startAuf}` : ""}`.trim();
       const scramble = `${needsZ2 && rawSetupWithAuf && !/^z2\b/i.test(rawSetupWithAuf) ? "z2 " : ""}${rawSetupWithAuf}`.trim();
-      const cleanMoves = cleanAlg(a.alg || "");
-      const parsed = cleanMoves ? parseScrambleInput(cleanMoves) : { ok: false };
-      const moveCount = parsed.ok
+      const notation = { puzzle: this.currentPuzzle };
+      const cleanMoves = cleanAlg(a.alg || "", notation);
+      const parsed = cleanMoves ? parseScrambleInput(cleanMoves, notation) : { ok: false };
+      const moveCount = a.moveCount ?? (parsed.ok
         ? parsed.moves.length
-        : (cleanMoves ? cleanMoves.split(/\s+/).filter(Boolean).length : 0);
+        : (cleanMoves ? cleanMoves.split(/\s+/).filter(Boolean).length : 0));
       const isPref = a.id === activeAlgId;
       const shortName = a.ohBadge || (idx === 0 ? "Primary" : `Alg ${idx + 1}`);
       const pillLabel = `${isPref ? "★ " : ""}${shortName}${moveCount ? ` · ${moveCount}m` : ""}`;
@@ -274,7 +280,10 @@ export class AlgDrillView {
         note: a.note || "",
         group: this.currentCase.group || null,
         ohBadge: a.ohBadge || null,
-        startAuf: a.startAuf || null
+        startAuf: a.startAuf || null,
+        displayMoves: a.display || null,
+        moveLabels: a.labels || null,
+        view: a.hold ? { hold: a.hold, cameraLongitude: a.cameraLongitude } : null
       };
     });
 
@@ -325,9 +334,10 @@ export class AlgDrillView {
     const idx = Math.max(0, Math.min(this.poolIds.length - 1, this.queueIdx));
     const caseObj = track.caseById.get(this.poolIds[idx]) || track.cases[0];
     this.currentCase = caseObj;
-    const rawAlg = this._resolvePreferredAlg(caseObj);
+    this.currentAlgObj = this._resolvePreferredAlg(caseObj);
+    const rawAlg = this.currentAlgObj?.alg;
     // Preserve cube rotations (x, y, z) so ScrambleTracker conjugates subsequent turns accurately
-    this.currentAlg = cleanAlg(rawAlg || "");
+    this.currentAlg = cleanAlg(rawAlg || "", { puzzle: this.currentPuzzle });
     if (caseObj.setup) {
       this.currentSetup = caseObj.setup;
     } else if (this.currentAlg) {
@@ -345,6 +355,15 @@ export class AlgDrillView {
 
     if (!preserveSensorMap) {
       this._sensor222Map = null;
+    }
+
+    if (this._manualOnly) {
+      this.currentOrientation = "";
+      this.phase = "alg";
+      this.currentSetup = [this.currentSetup, this.currentAlgObj?.startAuf].filter(Boolean).join(" ");
+      this.tracker.reset("");
+      if (resetDisplay) this.onApplyScrambleToDisplay?.(this.currentSetup, { view: this.currentAlgObj });
+      return;
     }
 
     const s = this.appStore?.state || {};
@@ -411,7 +430,7 @@ export class AlgDrillView {
   }
 
   handleSmartCubeSolved() {
-    if (!this.currentCase) return false;
+    if (!this.currentCase || this._manualOnly) return false;
     if (this.phase === "done") {
       this._sensor222Map = null;
       return false;
@@ -450,7 +469,7 @@ export class AlgDrillView {
   }
 
   handleSmartMove(moveStr, timestamp = null, isSolved = false) {
-    if (!moveStr || !this.currentCase) return false;
+    if (!moveStr || !this.currentCase || this._manualOnly) return false;
     const tok = String(moveStr).trim();
     if (!tok || /^[xyz][2']?$/i.test(tok)) return false;
 
@@ -547,7 +566,7 @@ export class AlgDrillView {
     const ms = typeof manualMs === "number" && manualMs > 0
       ? Math.round(manualMs)
       : Math.max(100, Math.round(now - (this.execStartedAt || now)));
-    const moveCount = Math.max(1, this.currentAlg.split(/\s+/).filter(Boolean).length);
+    const moveCount = Math.max(1, this.currentAlgObj?.moveCount ?? this.currentAlg.split(/\s+/).filter(Boolean).length);
     const tps = Number((moveCount / (ms / 1000)).toFixed(2));
     this._recordCompletedRep({ ms, moves: moveCount, tps, mistakes: this.mistakesInRep });
   }
@@ -600,6 +619,11 @@ export class AlgDrillView {
   _renderTeleprompterTokens() {
     if (!this.showAlg) {
       return `<div class="alg-drill-hidden-alg">Alg hidden (Blind muscle-memory mode — execute from memory!)</div>`;
+    }
+    if (this._manualOnly) {
+      if (this.phase === "done") return `<div class="alg-drill-complete-banner">✓ Done</div>`;
+      const tokens = algDisplayText(this.currentAlgObj).split(/\s+/).filter(Boolean);
+      return `<div class="alg-drill-tokens-wrap">${tokens.map(t => `<span class="drill-tok is-pending">${escapeHtml(t)}</span>`).join("")}</div>`;
     }
     const status = this.tracker.getStatus();
     if (!this.tracker.moves.length) {
@@ -666,7 +690,7 @@ export class AlgDrillView {
       return;
     }
 
-    const connected = Boolean(this.isCubeConnected());
+    const connected = !this._manualOnly && Boolean(this.isCubeConnected());
     const metrics = this._computeSessionMetrics();
     const caseId = this.currentCase?.id || "";
     const caseLabel = this.currentCase?.name || this.currentCase?.shortName || caseId;
@@ -720,7 +744,7 @@ export class AlgDrillView {
             ${caseAlgs.map(a => `
               <div class="alg-drill-alg-row ${a.id === activeAlgId ? "active" : ""}">
                 <button type="button" class="alg-drill-alg-option" data-drill-select-alg="${escapeHtml(a.id)}">
-                  <code>${escapeHtml(a.alg)}</code>
+                  <code>${escapeHtml(algDisplayText(a))}</code>
                   <span class="alg-drill-alg-note">${escapeHtml(a.note || (a.isDefault ? "Default" : "Alt"))}</span>
                 </button>
                 <button type="button" class="btn btn-xs alg-drill-alg-sim-btn" data-drill-sim-alg="${escapeHtml(a.id)}" title="Simulate this solution in 3D popup">Sim</button>
@@ -741,7 +765,7 @@ export class AlgDrillView {
                 <div class="alg-drill-case-title-row">
                   <h3>${escapeHtml(caseLabel)}</h3>
                   <span class="badge badge-pll-case">${this.targetRepsPerCase > 0 ? `Rep ${this.repOnCurrent + 1} / ${this.targetRepsPerCase}` : `Rep ${this.repOnCurrent + 1}`}</span>
-                  <span class="alg-drill-ble-badge ${connected ? "is-connected" : ""}">${connected ? "ᛒ Smart Cube Live" : "No Smart Cube"}</span>
+                  ${this._manualOnly ? "" : `<span class="alg-drill-ble-badge ${connected ? "is-connected" : ""}">${connected ? "ᛒ Smart Cube Live" : "No Smart Cube"}</span>`}
                 </div>
                 <div class="alg-drill-phase-sub">
                   ${this._autoResetBanner && this.phase !== "done"
@@ -753,6 +777,7 @@ export class AlgDrillView {
                         : (connected
                           ? "Execute the highlighted moves on your Smart Cube — timer starts automatically on Move 1"
                           : "Use Space or the button to start and finish each rep.")))}
+                  ${this._manualOnly && this.execMode === "setup-alg" && this.phase !== "done" ? `<br>Setup (white on top, green in front): <strong>${escapeHtml(scrambleDisplayText("fto", this.currentSetup))}</strong>` : ""}
                   ${weakNote ? `<span class="alg-drill-weak-note">· ${escapeHtml(weakNote)}</span>` : ""}
                 </div>
               </div>
@@ -771,7 +796,7 @@ export class AlgDrillView {
             <button type="button" id="algDrillManualBtn" class="btn btn-primary btn-small">${manualRunning ? "Finish rep" : "Start rep"}</button>
             <button type="button" id="algDrillResetRepBtn" class="btn btn-small">Retry</button>
             <button type="button" id="algDrillNextCaseBtn" class="btn btn-small">Next case &rarr;</button>
-            ${!connected ? `<button type="button" id="algDrillConnectCubeBtn" class="btn btn-small">Connect smart cube</button>` : ""}
+            ${!connected && !this._manualOnly ? `<button type="button" id="algDrillConnectCubeBtn" class="btn btn-small">Connect smart cube</button>` : ""}
           </div>
 
           ${algsDrawerHtml}
@@ -804,7 +829,7 @@ export class AlgDrillView {
             <button type="button" class="drill-opt-btn ${this.execMode === "alg-only" ? "active" : ""}" data-drill-flow="alg-only">Alg Only</button>
             <button type="button" class="drill-opt-btn ${this.execMode === "setup-alg" ? "active" : ""}" data-drill-flow="setup-alg">Setup + Alg</button>
           </div>
-          ${renderBottomLayerPickerHtml(this.appStore?.state?.trainingBottomFaces || ["white"], { label: "Bottom:" })}
+          ${this._manualOnly ? "" : renderBottomLayerPickerHtml(this.appStore?.state?.trainingBottomFaces || ["white"], { label: "Bottom:" })}
           <button type="button" id="algDrillToggleShowBtn" class="drill-opt-btn ${this.showAlg ? "active" : ""}">${this.showAlg ? "Hide algorithm" : "Show algorithm"}</button>
         </div>
 

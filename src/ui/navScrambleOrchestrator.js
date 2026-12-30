@@ -1,6 +1,7 @@
 // Navigation scramble generation, case-selection application, and Timer Drill presets
 
 import { PUZZLES, getTrack } from '../data/algRegistry.js';
+import { buildFtoCaseScramble } from '../data/ftoData.js';
 import { caseById, isTimerViewMode } from '../state/appStore.js';
 import {
   generateWcaScrambleForPuzzle,
@@ -59,7 +60,28 @@ export const TIMER_DRILL_PRESETS = {
   }
 };
 
-export function resolveTimerDrillPreset(key) {
+// The same triggers on an FTO. Every turn keeps its place in the list, so that one setting serves all puzzles.
+const FTO_TIMER_DRILL_PRESETS = {
+  "righty": { id: "righty", name: "Righty", scramble: "U R U' R'", solution: "R U R' U'" },
+  "lefty": { id: "lefty", name: "Lefty", scramble: "U' L' U L", solution: "L' U' L U" },
+  "inv-righty": { id: "inv-righty", name: "Inverse Righty", scramble: "R U R' U'", solution: "U R U' R'" },
+  "sledge": { id: "sledge", name: "Sledge", scramble: "L R' L' R", solution: "R' L R L'" },
+  "hedge": { id: "hedge", name: "Hedge", scramble: "B' R B R'", solution: "R B' R' B" }
+};
+for (const preset of Object.values(FTO_TIMER_DRILL_PRESETS)) {
+  preset.display = preset.scramble;
+  preset.moves = `${preset.scramble} ${preset.solution}`;
+  preset.expectedMoves = 4;
+}
+
+export function getTimerDrillPresets(puzzle) {
+  return puzzle === "fto" ? FTO_TIMER_DRILL_PRESETS : TIMER_DRILL_PRESETS;
+}
+
+export function resolveTimerDrillPreset(key, puzzle = null) {
+  if (puzzle === "fto") {
+    return FTO_TIMER_DRILL_PRESETS[key === "lefty-inv" ? "lefty" : key] || FTO_TIMER_DRILL_PRESETS["righty"];
+  }
   if (key && TIMER_DRILL_PRESETS[key]) return TIMER_DRILL_PRESETS[key];
   if (key === "lefty-inv") return TIMER_DRILL_PRESETS["lefty"];
   return TIMER_DRILL_PRESETS["righty"];
@@ -89,6 +111,27 @@ export function createNavScrambleOrchestrator({
       caseTags: s.caseTags || null,
       recogStats: recogStats || null
     };
+  }
+
+  /** An active case of the track, preferring cases that were shown less or missed more. */
+  function chooseTrackCase(track) {
+    const s = appStore.state;
+    const active = track.cases.filter(c => s.selectedCases.has(c.id));
+    const pool = active.length > 0 ? active : track.cases;
+    const id = chooseWeightedCaseId(pool.map(c => c.id), s.caseAppearances, appStore.getSolves(), getSrsWeightOpts(track.id));
+    appStore.saveCaseAppearances();
+    return track.caseById.get(id) || pool[0];
+  }
+
+  function applyFtoCaseScramble(caseObj) {
+    const s = appStore.state;
+    const scramble = buildFtoCaseScramble(caseObj, { allowAUF: s.allowAUF });
+    s.currentCaseId = caseObj.id;
+    s.currentCaseScramble = scramble;
+    s.scramble = scramble;
+    s.scrambleMoves = scramble;
+    cubeStage?.applyScrambleToDisplay?.(scramble, { view: caseObj });
+    return scramble;
   }
 
   function applyCaseSelectionScramble(caseObj, scr, subtext = null, orientText = null) {
@@ -180,7 +223,7 @@ export function createNavScrambleOrchestrator({
     solvePanel?.renderTimerDrillBanner?.();
 
     if (timerActive && s.solveTarget === "timer-drill") {
-      const preset = resolveTimerDrillPreset(s.timerDrillPreset);
+      const preset = resolveTimerDrillPreset(s.timerDrillPreset, s.currentPuzzle);
       s.timerDrillPreset = preset.id;
       s.currentCaseId = null;
       s.currentCaseScramble = preset.solution;
@@ -190,6 +233,33 @@ export function createNavScrambleOrchestrator({
       if (solveScrambleSubtext) {
         solveScrambleSubtext.hidden = false;
         solveScrambleSubtext.textContent = `Timer Drill (${preset.name}): Scramble ${preset.scramble} → Reverse to solve: ${preset.solution}`;
+      }
+      getStatsCtrl()?.updateStatsTable?.();
+      return;
+    }
+
+    if (s.currentPuzzle === "fto") {
+      const trackId = timerActive ? s.solveTarget : s.currentTrackId;
+      const track = getTrack("fto", trackId);
+      if (!track?.cases?.length) {
+        requestAsyncWcaScramble(token, expectedPuzzle, timerActive);
+      } else {
+        if (s.currentTrackId !== trackId) {
+          s.currentTrackId = trackId;
+          appStore.loadTrackSelection("fto", trackId);
+          casePickerCtrl?.buildCasePicker?.();
+          casePickerCtrl?.renderSelection?.();
+        }
+        const caseObj = chooseTrackCase(track);
+        const scramble = applyFtoCaseScramble(caseObj);
+        if (timerActive) {
+          solvePanel?.updateSolveScrambleDisplay?.(scramble);
+          updateSolveOrientationLabel(describeTrainingBottomOrientation(scramble, s.solveTarget));
+          if (solveScrambleSubtext) {
+            solveScrambleSubtext.hidden = false;
+            solveScrambleSubtext.textContent = `${track.shortName}: ${caseObj.name} (${caseObj.group})`;
+          }
+        }
       }
       getStatsCtrl()?.updateStatsTable?.();
       return;
@@ -364,6 +434,12 @@ export function createNavScrambleOrchestrator({
     const token = ++scrambleGenToken;
     const s = appStore.state;
     const track = getTrack(s.currentPuzzle, trackId);
+
+    if (s.currentPuzzle === "fto" && track?.cases?.length) {
+      const caseObj = chooseTrackCase(track);
+      const scramble = applyFtoCaseScramble(caseObj);
+      return { scramble, fullScramble: scramble, caseObj };
+    }
 
     if (track && track.cases && track.cases.length > 0) {
       const active = track.cases.filter(c => s.selectedCases.has(c.id));

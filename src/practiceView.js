@@ -24,6 +24,7 @@ import {
 export class PracticeView {
   constructor(options) {
     this.container = options.container;
+    this.getSelectedCases = options.getSelectedCases || (() => null);
     this.onGenerateScramble = options.onGenerateScramble; // () => Promise<{ scramble, caseObj }>
     this.onApplyScrambleToDisplay = options.onApplyScrambleToDisplay; // (scramble) => void
     this.onRecordRecognition = options.onRecordRecognition; // (caseId, isCorrect) => void
@@ -301,12 +302,13 @@ export class PracticeView {
     const ohTableAbuse = this.getOhTableAbuse();
 
     // Keep a long OLL or F2L list in place while picking and checking an answer.
-    const keypadScroll = this.guessCase ? this.container.querySelector('.numbered-cases')?.scrollTop : 0;
+    const keypadScroll = this.guessCase ? this.container.querySelector('.numbered-cases, .fto-keypad')?.scrollTop : 0;
+    const isFto = this.currentPuzzle === "fto";
     this.container.innerHTML = `
       <div class="practice-header">
         ${isInspectionDrill ? "" : `
           <button type="button" id="trainingOptions" aria-expanded="${Boolean(this.optionsOpen)}" aria-controls="practiceOptions">
-            <span>${this.practiceMode === "timed" ? "Sprint" : "Casual"} · ${escapeHtmlAttr(bottomLabel)}${this.isAufQuizActive() ? " · AUF" : ""}</span>
+            <span>${this.practiceMode === "timed" ? "Sprint" : "Casual"}${isFto ? "" : ` · ${escapeHtmlAttr(bottomLabel)}`}${this.isAufQuizActive() ? " · AUF" : ""}</span>
             <span>Options <i class="chevron" aria-hidden="true"></i></span>
           </button>`}
         <div class="practice-title-group">
@@ -314,12 +316,12 @@ export class PracticeView {
           <span class="practice-subtext">
             ${isInspectionDrill
               ? `Plan your ${this.currentTrackId === "face" ? "1st Face (Ortega/EG)" : this.currentTrackId === "layer" ? "1st Layer" : "White Cross"} under 15s WCA inspection, then verify with the optimal solver`
-              : 'Identify the case from the 3D cube and test your recognition speed'}
+              : `Identify the case from the 3D ${isFto ? 'puzzle' : 'cube'} and test your recognition speed`}
           </span>
         </div>
 
         <div class="practice-header-controls" id="practiceOptions">
-          ${!isInspectionDrill
+          ${!isInspectionDrill && !isFto
             ? renderBottomLayerPickerHtml(trainingFaces, { label: "Bottom:" })
             : (show222InspectionBottomPicker
                 ? renderBottomLayerPickerHtml(this.getLayerTargetFaces(), { label: "Bottom:" })
@@ -358,7 +360,7 @@ export class PracticeView {
       };
     }
     if (keypadScroll) {
-      const keypad = this.container.querySelector('.numbered-cases');
+      const keypad = this.container.querySelector('.numbered-cases, .fto-keypad');
       if (keypad) keypad.scrollTop = keypadScroll;
     }
     this.bindEvents(isInspectionDrill);
@@ -772,7 +774,7 @@ export class PracticeView {
       this.sprintSession.lastResult = {
         isCorrect,
         correctId: this.currentCase.name || this.currentCase.id,
-        guessedId: guess
+        guessedId: (this.currentPuzzle === "fto" && getTrack("fto", this.currentTrackId)?.caseById?.get(guess)?.name) || guess
       };
 
       if (this.onRecordRecognition) {

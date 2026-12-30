@@ -21,16 +21,18 @@ import {
   SHORTCUT_ACTION_IDS
 } from '../src/services/keyboardShortcuts.js';
 
-test('6x6, 7x7, and FTO expose solve-only puzzle metadata and generate valid scrambles', async () => {
+test('6x6 and 7x7 expose solve-only puzzle metadata; they and FTO generate valid scrambles', async () => {
   const addedIds = ['666', '777', 'fto'];
   for (const id of addedIds) {
     assert.ok(VALID_PUZZLES.includes(id), `${id} should be in VALID_PUZZLES`);
     assert.ok(PUZZLES[id], `${id} should exist in PUZZLES`);
-    assert.strictEqual(PUZZLES[id].solveOnly, true);
-    assert.deepStrictEqual(PUZZLES[id].tracks, []);
-    const targets = getSolveTargetsForPuzzle(id);
-    assert.strictEqual(targets.length, 1);
-    assert.strictEqual(targets[0].id, 'full');
+    if (id !== 'fto') {
+      assert.strictEqual(PUZZLES[id].solveOnly, true);
+      assert.deepStrictEqual(PUZZLES[id].tracks, []);
+      const targets = getSolveTargetsForPuzzle(id);
+      assert.strictEqual(targets.length, 1);
+      assert.strictEqual(targets[0].id, 'full');
+    }
     const scr = await generateWcaScrambleForPuzzle(id);
     assert.ok(typeof scr === 'string' && scr.trim().length > 5, `Expected scramble for ${id}`);
   }

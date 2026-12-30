@@ -11,6 +11,7 @@ import {
   getDistinctCaseName
 } from './data/algRegistry.js';
 import { renderCaseSvg } from './caseVisualizer.js';
+import { algDisplayText } from './cube/algPresentation.js';
 import { escapeHtml } from './services/htmlUtils.js';
 import { getEffectiveAlgsForCase } from './cube/algMirror.js';
 import { verifyCustomAlgForCase } from './cube/customAlgVerifier.js';
@@ -59,6 +60,13 @@ import {
   syncThreeByThreeTutorialSpeed,
   teardownThreeByThreeTutorial3d
 } from './features/study/threeByThreeTutorialView.js';
+import {
+  createFtoTutorialState,
+  renderFtoTutorialHtml,
+  bindFtoTutorialEvents,
+  syncFtoTutorialSpeed,
+  teardownFtoTutorial3d
+} from './features/study/ftoTutorialView.js';
 import { renderStudyGuideViewHtml } from './features/study/studyGuideRenderer.js';
 import {
   TWO_LOOK_PLL_STUDY_IDS,
@@ -124,6 +132,7 @@ export class StudyView {
     this.previewAlgId = null;
     this.tutorialState = createTwoByTwoTutorialState();
     this.threeByThreeTutorialState = createThreeByThreeTutorialState();
+    this.ftoTutorialState = createFtoTutorialState();
     this.firstLayerExplorerState = createFirstLayerExplorerState();
     this._renderToken = 0;
 
@@ -234,8 +243,8 @@ export class StudyView {
       const baseSetup = a.mirroredSetup || c.setup || c.scramble || '';
       const rawSetupWithAuf = `${baseSetup}${a.startAuf ? ' ' + a.startAuf : ''}`.trim();
       const scramble = `${needsZ2 && rawSetupWithAuf && !/^z2\b/i.test(rawSetupWithAuf) ? 'z2 ' : ''}${rawSetupWithAuf}`.trim();
-      const cleanMoves = cleanAlg(a.alg || '');
-      const moveCount = countAlgMoves(cleanMoves);
+      const cleanMoves = cleanAlg(a.alg || '', { puzzle: this.currentPuzzle });
+      const moveCount = a.moveCount ?? countAlgMoves(cleanMoves, { puzzle: this.currentPuzzle });
       const customLabel = this.getAlgCustomLabel ? this.getAlgCustomLabel(c, a) : '';
       const isPref = a.id === prefAlgId;
       const shortName = a.ohBadge
@@ -255,6 +264,9 @@ export class StudyView {
         group: c.group || null,
         ohBadge: a.ohBadge || null,
         startAuf: a.startAuf || null,
+        displayMoves: a.display || null,
+        moveLabels: a.labels || null,
+        view: this.currentPuzzle === 'fto' ? { hold: a.hold, cameraLongitude: a.cameraLongitude } : null,
         _algObj: a,
         _rawSetupWithAuf: rawSetupWithAuf
       };
@@ -303,6 +315,7 @@ export class StudyView {
     teardownFirstLayerExplorer3d();
     teardownTwoByTwoTutorial3d();
     teardownThreeByThreeTutorial3d();
+    teardownFtoTutorial3d();
     this._teardownTwoSided3d();
     this._miniPlayer?.teardown();
   }
@@ -323,6 +336,7 @@ export class StudyView {
     syncFirstLayerExplorerSpeed(next);
     syncTwoByTwoTutorialSpeed(next);
     syncThreeByThreeTutorialSpeed(next);
+    syncFtoTutorialSpeed(next);
   }
 
   supportsTwoSidedView(puzzleId = this.currentPuzzle, track = getTrack(puzzleId, this.currentTrackId)) {
@@ -477,7 +491,8 @@ export class StudyView {
     const activeView = this.currentView === 'detail' ? 'hybrid' : this.currentView;
     const is222FaceOrLayer =
       (this.currentPuzzle === "222" && ["tutorial", "face", "layer"].includes(this.currentTrackId)) ||
-      (this.currentPuzzle === "333" && this.currentTrackId === "tutorial");
+      (this.currentPuzzle === "333" && this.currentTrackId === "tutorial") ||
+      Boolean(track.tutorial);
     const isOh = this.currentPuzzle === "333oh";
     const ohHand = this.getOhHand();
     const ohTableAbuse = this.getOhTableAbuse();
@@ -540,7 +555,7 @@ export class StudyView {
 
       <div class="study-content">
         ${is222FaceOrLayer
-          ? (this.currentTrackId === 'tutorial'
+          ? (track.tutorial ? renderFtoTutorialHtml(this.ftoTutorialState, track.id) : this.currentTrackId === 'tutorial'
               ? (this.currentPuzzle === '333'
                   ? renderThreeByThreeTutorialHtml(this.threeByThreeTutorialState)
                   : renderTwoByTwoTutorialHtml(this.tutorialState))
@@ -633,8 +648,8 @@ export class StudyView {
 
       const rawSetup = activeAlg?.mirroredSetup || c.setup || c.scramble || "";
       const setupStr = (whiteBottom && rawSetup && !/^z2\b/i.test(rawSetup) ? `z2 ${rawSetup}` : rawSetup).trim();
-      const algStr = cleanAlg(activeAlg?.alg || "");
-      const parsedAlg = algStr ? parseScrambleInput(algStr) : { ok: false };
+      const algStr = cleanAlg(activeAlg?.alg || "", { puzzle: this.currentPuzzle });
+      const parsedAlg = algStr ? parseScrambleInput(algStr, { puzzle: this.currentPuzzle }) : { ok: false };
       const algMovesList = parsedAlg.ok ? parsedAlg.moves : (algStr ? algStr.split(/\s+/).filter(Boolean) : []);
       const algMoveCount = algMovesList.length;
       const camLng = Number.isFinite(c.cameraLongitude) ? c.cameraLongitude : 30;
@@ -662,7 +677,7 @@ export class StudyView {
           ${visualHtml}
           ${distinctName ? `<div class="study-card-name" data-tooltip="${escapeHtml(distinctName)}">${escapeHtml(distinctName)}</div>` : ''}
           <div class="study-card-alg-box">
-            <div class="study-card-alg-primary">${activeAlg ? escapeHtml(activeAlg.alg) : 'No alg'}</div>
+            <div class="study-card-alg-primary">${activeAlg ? escapeHtml(algDisplayText(activeAlg)) : 'No alg'}</div>
             ${noteText ? `<div class="study-card-alg-note" data-tooltip="${escapeHtml(noteText)}">${escapeHtml(noteText)}</div>` : ''}
           </div>
 
@@ -807,7 +822,7 @@ export class StudyView {
                 </div>`}
                 <div class="study-start-angle-meta" id="studyStartAngleMeta">
                   <span class="study-auf-pill ${activePreviewAlg?.startAuf ? 'has-auf' : ''}">${formatAufBadge(activePreviewAlg?.startAuf)}</span>
-                  <span class="study-auf-alg">${activePreviewAlg ? activePreviewAlg.alg : ''}</span>
+                  <span class="study-auf-alg">${activePreviewAlg ? escapeHtml(algDisplayText(activePreviewAlg)) : ''}</span>
                 </div>
               </div>
               <div class="study-visual-3d-wrap" id="studyDetail3dWrap">
@@ -838,7 +853,7 @@ export class StudyView {
                     const isPref = a.id === prefAlgId;
                     const isPreview = activePreviewAlg && a.id === activePreviewAlg.id;
                     const aufText = a.startAuf ? `Start: ${a.startAuf}` : 'Start: Standard';
-                    const algMoveCount = countAlgMoves(a.alg || '');
+                    const algMoveCount = a.moveCount ?? countAlgMoves(a.alg || '', { puzzle: this.currentPuzzle });
                     const customLabel = this.getAlgCustomLabel ? this.getAlgCustomLabel(c, a) : "";
                     return `
                       <div class="study-alg-row ${isPref ? 'preferred' : ''} ${isPreview ? 'previewing' : ''}" data-case-id="${c.id}" data-alg-id="${a.id}" role="button" tabindex="0" data-tooltip="Click to preview this algorithm's starting top-layer angle">
@@ -846,7 +861,7 @@ export class StudyView {
                           ${isPref ? '★' : '☆'}
                         </button>
                         <div class="study-alg-info">
-                          <span class="study-alg-text">${escapeHtml(a.alg)}</span>
+                          <span class="study-alg-text">${escapeHtml(algDisplayText(a))}</span>
                           <div class="study-alg-meta-row">
                             ${algMoveCount > 0 ? `<span class="study-auf-badge">${algMoveCount}m</span>` : ''}
                             <span class="study-auf-badge ${a.startAuf ? 'has-auf' : ''}">${aufText}</span>
@@ -858,7 +873,7 @@ export class StudyView {
                         </div>
                         <div class="study-alg-actions">
                           ${this.onEditLabel ? `<button type="button" class="btn btn-xs btn-alg-label" data-case-id="${c.id}" data-alg-id="${a.id}" data-tooltip="Customize trigger or memory label">Label</button>` : ''}
-                          <button type="button" class="btn btn-xs btn-alg-sim" data-case-id="${c.id}" data-alg-id="${a.id}" data-alg="${escapeHtml(a.alg)}" data-tooltip="Simulate this algorithm in the 3D popup" aria-label="Simulate algorithm ${escapeHtml(a.alg)} in 3D popup">${ICON_POPUP_SIM}<span>Sim</span></button>
+                          <button type="button" class="btn btn-xs btn-alg-sim" data-case-id="${c.id}" data-alg-id="${a.id}" data-alg="${escapeHtml(a.alg)}" data-tooltip="Simulate this algorithm in the 3D popup" aria-label="Simulate algorithm ${escapeHtml(algDisplayText(a))} in 3D popup">${ICON_POPUP_SIM}<span>Sim</span></button>
                           ${a.isCustom ? `<button type="button" class="btn btn-xs study-custom-alg-del-btn" data-case-id="${c.id}" data-alg-id="${a.id}" data-tooltip="Remove this custom algorithm" aria-label="Delete custom algorithm">&times;</button>` : ''}
                         </div>
                       </div>
@@ -868,7 +883,7 @@ export class StudyView {
 
                 <div class="study-custom-alg-form" data-case-id="${c.id}">
                   <div class="study-custom-alg-form-row">
-                    <input type="text" id="studyCustomAlgInput" class="study-custom-alg-input" placeholder="Add your own alg (e.g. R U R' U' ...)" aria-label="Custom algorithm moves" />
+                    <input type="text" id="studyCustomAlgInput" class="study-custom-alg-input" placeholder="${this.currentPuzzle === 'fto' ? "Add your own alg, corner in front (e.g. R B' R' B)" : "Add your own alg (e.g. R U R' U' ...)"}" aria-label="Custom algorithm moves" />
                     <input type="text" id="studyCustomAlgNoteInput" class="study-custom-alg-note-input" placeholder="Trigger / note (optional)" aria-label="Algorithm trigger or note" />
                     <button type="button" id="studyAddCustomAlgBtn" class="btn btn-xs btn-primary" data-case-id="${c.id}">Verify &amp; Add</button>
                   </div>
@@ -973,7 +988,15 @@ export class StudyView {
     });
 
     if (is222FaceOrLayer) {
-      if (this.currentTrackId === 'tutorial') {
+      if (track.tutorial) {
+        bindFtoTutorialEvents(this.container, this.ftoTutorialState, track.id, {
+          onRerender: () => this.render(),
+          onQuickSimSolutions: this.onQuickSimSolutions,
+          onSimulateCase: this.onSimulateCase,
+          getSimSpeed: this.getSimSpeed,
+          getShowReflection: this.getShowReflection
+        });
+      } else if (this.currentTrackId === 'tutorial') {
         const tutorialOpts = {
           onRerender: () => this.render(),
           onQuickSimSolutions: this.onQuickSimSolutions,
@@ -1136,7 +1159,7 @@ export class StudyView {
         if (metaEl && algObj) {
           metaEl.innerHTML = `
             <span class="study-auf-pill ${algObj.startAuf ? 'has-auf' : ''}">${algObj.startAuf ? 'Start: ' + algObj.startAuf : 'Start: Standard'}</span>
-            <span class="study-auf-alg">${algObj.alg}</span>
+            <span class="study-auf-alg">${escapeHtml(algDisplayText(algObj))}</span>
           `;
         }
         this.populateDetailVisuals(track, c);
@@ -1206,7 +1229,7 @@ export class StudyView {
         if (customFeedback) {
           customFeedback.hidden = false;
           customFeedback.className = 'study-custom-alg-feedback pending';
-          customFeedback.textContent = 'Verifying moves against KPuzzle...';
+          customFeedback.textContent = 'Checking the algorithm...';
         }
 
         const res = await verifyCustomAlgForCase(this.currentPuzzle, this.currentTrackId, c, rawAlg);

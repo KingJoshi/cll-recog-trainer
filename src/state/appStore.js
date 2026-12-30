@@ -266,7 +266,7 @@ export class AppStore {
       const urlParams = new URLSearchParams(window.location.search);
       if (urlParams.has("target")) {
         solveTarget = urlParams.get("target") || solveTarget;
-      } else if (urlParams.has("track") && ["pll", "oll", "f2l", "cross", "layer", "face", "lbl", "cll", "eg1", "eg2"].includes(urlParams.get("track"))) {
+      } else if (urlParams.has("track") && ["pll", "oll", "f2l", "cross", "layer", "face", "lbl", "cll", "eg1", "eg2", "cuboss", "l2c", "olp", "tcp", "l3t"].includes(urlParams.get("track"))) {
         solveTarget = urlParams.get("track");
       }
     }

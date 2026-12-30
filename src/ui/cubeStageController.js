@@ -5,6 +5,7 @@ import { applyColorsTo3DCube } from '../caseVisualizer.js';
 import { applyThemeColorsToCss } from '../services/themeColors.js';
 import { smartCube } from '../smartCube.js';
 import { PUZZLES } from '../data/algRegistry.js';
+import { cameraFor, placeCamera } from '../cube/algPresentation.js';
 
 export function createCubeStageController({
   appStore,
@@ -22,6 +23,7 @@ export function createCubeStageController({
   let currentBaseDisplayScramble = "";
   let twoSidedLocked = false;
   let lockBadgeEl = null;
+  let stageView = null; // { hold, cameraLongitude } of the FTO case on the stage
 
   function applyCameraPreset(latitude, longitude, distance = 6) {
     if (!el || !el.player) return;
@@ -33,17 +35,13 @@ export function createCubeStageController({
       }
     }).catch(() => {});
 
-    try {
-      el.player.cameraLatitude = latitude;
-      el.player.cameraLongitude = longitude;
-      el.player.cameraDistance = distance;
-    } catch {}
+    placeCamera(el.player, el.event, { latitude, longitude }, distance);
+  }
 
-    try {
-      if (el.player.experimentalModel?.twistySceneModel?.orbitCoordinatesRequest) {
-        el.player.experimentalModel.twistySceneModel.orbitCoordinatesRequest.set("auto");
-      }
-    } catch {}
+  /** The usual angle: a corner or an edge in front for an FTO, else the front and right faces. */
+  function applyHomeCamera() {
+    const { latitude, longitude } = cameraFor(el?.event, stageView);
+    applyCameraPreset(latitude, longitude, 6);
   }
 
   function updateTwoSidedLockOverlay() {
@@ -71,7 +69,7 @@ export function createCubeStageController({
     if (twoSidedLocked) {
       applyCameraPreset(25, 35, 6);
     } else if (changed) {
-      applyCameraPreset(35, 30, 6);
+      applyHomeCamera();
     }
   }
 
@@ -119,7 +117,8 @@ export function createCubeStageController({
 
   function configureDisplayElement(targetEl, targetEvent) {
     if (!targetEl || !displayContainer) return;
-    if (targetEl.event !== targetEvent) {
+    const previousEvent = targetEl.event;
+    if (previousEvent !== targetEvent) {
       targetEl.event = targetEvent;
     }
     targetEl.visualization = "3D";
@@ -153,6 +152,8 @@ export function createCubeStageController({
     updateTwoSidedLockOverlay();
     if (twoSidedLocked) {
       applyCameraPreset(25, 35, 6);
+    } else if (previousEvent !== targetEvent && [previousEvent, targetEvent].includes("fto")) {
+      applyHomeCamera();
     }
   }
 
@@ -211,7 +212,7 @@ export function createCubeStageController({
     if (twoSidedLocked) {
       applyCameraPreset(25, 35, 6);
     } else {
-      applyCameraPreset(35, 30, 6);
+      applyHomeCamera();
     }
   }
 
@@ -219,12 +220,20 @@ export function createCubeStageController({
     return resetCubeOrientation();
   }
 
-  function applyScrambleToDisplay(scrambleString) {
+  /** Hold of the FTO case on the stage. The camera follows, unless the person has a fixed view. */
+  function setView(view) {
+    const changed = view?.hold !== stageView?.hold || view?.cameraLongitude !== stageView?.cameraLongitude;
+    stageView = view;
+    if (changed && el?.event === "fto" && !twoSidedLocked) applyHomeCamera();
+  }
+
+  function applyScrambleToDisplay(scrambleString, { view = null } = {}) {
     currentBaseDisplayScramble = scrambleString || "";
     onScrambleApplied?.(currentBaseDisplayScramble);
     if (smartCube) {
       smartCube.setScramble(currentBaseDisplayScramble, appStore.state.currentPuzzle);
     }
+    setView(view);
     if (!el) return;
     el.scramble = currentBaseDisplayScramble;
     if (el.player) {
@@ -254,9 +263,11 @@ export function createCubeStageController({
     setBaseDisplayScramble: (s) => { currentBaseDisplayScramble = s || ""; },
     mountScrambleDisplay,
     applyScrambleToDisplay,
+    setView,
     resetCubeOrientation,
     clearViewRotations,
     setTwoSidedCameraLock,
+    isTwoSidedLocked: () => twoSidedLocked,
     applyReflection,
     applyTheme,
     setDarkMode

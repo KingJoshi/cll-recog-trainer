@@ -363,14 +363,6 @@ scramble-display {
     box-sizing: border-box;
 }
 
-.free-moves-wide-wrap {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    width: 100%;
-    box-sizing: border-box;
-}
-
 .free-moves-row {
     display: grid;
     grid-template-columns: 68px repeat(6, 1fr);
@@ -378,6 +370,20 @@ scramble-display {
     gap: 4px;
     width: 100%;
     box-sizing: border-box;
+}
+
+/* The keypad of the main stage has as many keys on a line as the puzzle needs. */
+.free-moves-line {
+    display: grid;
+    grid-template-columns: 76px minmax(0, 1fr);
+    align-items: center;
+    gap: 4px;
+}
+
+.free-moves-keys {
+    display: grid;
+    grid-template-columns: repeat(var(--keys, 6), minmax(0, 1fr));
+    gap: 4px;
 }
 
 .free-moves-row-label {
@@ -411,6 +417,21 @@ scramble-display {
     user-select: none;
     touch-action: manipulation;
     transition: background 0.1s ease, border-color 0.1s ease, color 0.1s ease;
+}
+
+/* Long names such as BLw' (FTO, Megaminx) need the full width: the row label goes above
+   the keys, and the letters shrink before a name is wider than its key. */
+.free-moves-line.has-long-names { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.free-moves-line.has-long-names .free-moves-keys { container-type: inline-size; }
+.free-moves-line.has-long-names .btn-face-turn {
+    font-size: min(0.8rem, calc((100cqi / var(--keys) - 8px) / 2.5));
+}
+
+/* Larger keys for a finger, with the label above them. */
+@media (pointer: coarse), (max-width: 480px) {
+    .free-moves-line { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+    .free-moves-line + .free-moves-line { margin-top: 4px; }
+    .free-moves-line .btn-face-turn { height: 40px; }
 }
 
 .btn-face-turn:hover {
@@ -506,6 +527,8 @@ scramble-display {
     font-weight: 700;
     pointer-events: none;
   }
+
+  .free-moves-wrap.has-no-moves { display: none; }
 
   /* Free Moves wrapper separating summary toggle from action buttons in normal flow */
   .free-moves-wrap {

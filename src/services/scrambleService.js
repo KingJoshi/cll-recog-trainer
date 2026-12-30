@@ -429,6 +429,8 @@ const WCA_FACE_COLORS = {
  */
 export function describeTrainingBottomOrientation(scrambleStr = "", solveTarget = "") {
   const tokens = String(scrambleStr || "").trim().split(/\s+/).filter(Boolean);
+  // FTO cases start with turns of the whole puzzle, such as T or Rv.
+  if (/^(?:T|[URFLBD]v|B[LR]v)[2']?$/.test(tokens[0] || "")) return "(Start: white on top, green in front)";
   const leadingRots = [];
   let map = { U: "U", D: "D", F: "F", B: "B", R: "R", L: "L" };
 
