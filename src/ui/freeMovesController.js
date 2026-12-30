@@ -36,8 +36,9 @@ export function createFreeMovesController({
     if (!keypad) return;
     const rows = getKeypadRows(appStore.state.currentPuzzle);
     const shortcuts = appStore.getKeyboardShortcuts?.() || {};
+    const hasLongNames = rows.some(row => row.moves.some(m => m.label.length > 3));
     const html = rows.map(row => `
-      <div class="free-moves-line" data-row="${row.id}" style="--keys:${row.columns}">
+      <div class="free-moves-line${hasLongNames ? " has-long-names" : ""}" data-row="${row.id}" style="--keys:${row.columns}">
         <span class="free-moves-row-label">${row.label}</span>
         <div class="free-moves-keys">${row.moves.map(m => {
           const key = formatKeyCombo(shortcuts[`move:${m.move}`]);

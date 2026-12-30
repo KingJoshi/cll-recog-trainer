@@ -284,3 +284,19 @@ test.describe("rotations in the side panel", () => {
     });
   });
 });
+
+test("the names of the turns fit on their keys", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await openOn(page, "fto");
+  for (const puzzle of ["fto", "minx"]) {
+    await page.selectOption("#puzzleSelect", puzzle);
+    await expect(page.locator('#freeMovesKeypad [data-move="BL\'"], #freeMovesKeypad [data-move="BR\'"]').first()).toBeVisible();
+    const tooWide = await page.locator("#freeMovesKeypad .btn-face-turn").evaluateAll(keys => keys.filter(key => {
+      const range = document.createRange();
+      range.selectNodeContents(key);
+      const name = range.getBoundingClientRect(), box = key.getBoundingClientRect();
+      return name.left < box.left + 1 || name.right > box.right - 1;
+    }).map(key => key.textContent));
+    expect(tooWide, puzzle).toEqual([]);
+  }
+});
