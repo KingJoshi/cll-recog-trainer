@@ -86,10 +86,6 @@ async function expectOpaque(page, scope, options) {
 }
 
 const STAGE = "#display-container";
-const rotation = (page, scope) => page.locator(`${scope} scramble-display`).first().evaluate(async el => {
-  const p = await el.player.experimentalCurrentThreeJSPuzzleObject();
-  return p.quaternion.toArray().map(v => Math.round(v * 1000) / 1000 + 0);
-});
 
 test.describe("the puzzle body is solid black", () => {
   test("on the main stage after a change of puzzle, scramble and hidden faces", async ({ page }) => {
@@ -146,34 +142,70 @@ test.describe("the puzzle body is solid black", () => {
   });
 });
 
-test.describe("rotations in the side panel", () => {
-  const panel = "#rotatePanel";
-  const opener = "#quickToggleRotateBtn";
+test.describe("the turn and rotation buttons", () => {
+  const toggle = "#quickToggleFreeTurnsBtn";
+  const wrap = ".free-moves-wrap";
   const chips = page => page.locator("#freeMovesList .free-move-chip").allTextContents();
 
-  test("turn the puzzle of the main stage as free moves", async ({ page }) => {
-    await openOn(page, "333");
-    const cube = await page.locator(STAGE).boundingBox();
-    await page.click(opener);
-    await expect(page.locator(".rotate-key")).toHaveText(["x", "x'", "y", "y'", "z", "z'"]);
-    expect((await page.locator(panel).boundingBox()).x).toBeGreaterThanOrEqual(cube.x + cube.width);
-    await page.click(`${panel} [data-rotate="x"]`);
-    await page.click(`${panel} [data-rotate="y'"]`);
+  test("are shown and hidden by a toggle in the side panel, which is the one in Settings", async ({ page }) => {
+    await openOn(page, "333", { showFreeFaceTurns: false, freeMovesOpen: false });
+    await expect(page.locator(wrap)).toBeHidden();
+    await expect(page.locator(toggle)).toHaveAttribute("aria-pressed", "false");
+    await page.click(toggle);
+    await expect(page.locator(toggle)).toHaveAttribute("aria-pressed", "true");
+    // Open at once, not only its title bar.
+    await expect(page.locator('#freeMovesKeypad [data-move="x"]')).toBeVisible();
+    await page.click('#freeMovesKeypad [data-move="x"]');
+    await page.click('#freeMovesKeypad [data-move="y\'"]');
     expect(await chips(page)).toEqual(["x", "y'"]);
     expect(await page.locator(`${STAGE} scramble-display`).evaluate(el => el.scramble.toString())).toMatch(/ x y'$/);
-    await page.keyboard.press("Backspace");
-    expect(await chips(page)).toEqual(["x"]);
-
-    await page.locator(`${panel} [data-rotate="z"]`).focus();
-    await page.keyboard.press("Enter");
-    expect(await chips(page)).toEqual(["x", "z"]);
-    await expect(page.locator(`${panel} [data-rotate="z"]`)).toBeFocused();
+    await page.reload();
+    await expect(page.locator('#freeMovesKeypad [data-move="x"]')).toBeVisible();
+    await page.click("#settingsBtn");
+    await page.click('[data-settings-tab="solve"]');
+    await expect(page.locator("#settingsShowFreeFaceTurns")).toBeChecked();
     await page.keyboard.press("Escape");
-    await expect(page.locator(panel)).toBeHidden();
-    await expect(page.locator(opener)).toBeFocused();
-    await expect(page.locator(opener)).toHaveAttribute("aria-expanded", "false");
-    await page.keyboard.press("Enter");
-    await expect(page.locator(".rotate-key").first()).toBeFocused();
+    await page.click(toggle);
+    await expect(page.locator(wrap)).toBeHidden();
+    await expect(page.locator(toggle)).toHaveAttribute("aria-pressed", "false");
+  });
+
+  test("have a toggle only where they can be shown", async ({ page }) => {
+    await openOn(page, "333");
+    const both = async shown => {
+      await expect(page.locator(toggle)).toBeVisible({ visible: shown });
+      await expect(page.locator(wrap)).toBeVisible({ visible: shown });
+    };
+    await both(true);
+    await page.click("#quickToggleCubeBtn");
+    await both(false);
+    await page.click("#quickToggleCubeBtn");
+    await page.click('.mode-btn[data-mode="study"]');
+    await both(false);
+    await page.click('.mode-btn[data-mode="practice"]');
+    const open = async name => {
+      const tab = page.locator(`.track-btn[data-train-submode="${name}"]`);
+      await tab.click();
+      await expect(tab).toHaveAttribute("aria-pressed", "true");
+    };
+    for (const name of ["alg-drill", "timed-drill", "simulate", "recog"]) {
+      await open(name);
+      await both(true);
+    }
+    // Without a chosen case there is no puzzle to turn, except where one is always shown.
+    await page.click("#settingsToggle");
+    await page.click("#clearAllBtn");
+    await both(false);
+    await open("simulate");
+    await both(true);
+    // The alg drill has a case of its own then, until the choice is cleared again.
+    await open("alg-drill");
+    await both(true);
+    await page.click("#addAllBtn");
+    await page.click("#clearAllBtn");
+    await both(false);
+    await page.click("#addAllBtn");
+    await both(true);
   });
 
   test("have the keys X, Y and Z, except while solving or typing", async ({ page }) => {
@@ -200,41 +232,17 @@ test.describe("rotations in the side panel", () => {
     await expect.poll(() => chips(page)).toEqual([]);
   });
 
-  test("turn only the view in Learn, until the view is reset", async ({ page }) => {
-    await openOn(page, "333");
-    await page.click('.mode-btn[data-mode="study"]');
-    await page.click('#trackBar [data-track="pll"]');
-    await expect(page.locator(opener)).toBeHidden();
-    await page.click('[data-view="hybrid"]');
-    const wrap = "#studyDetail3dWrap";
-    const alg = () => page.locator(`${wrap} scramble-display`).evaluate(el => el.scramble.toString());
-    await expect(page.locator(opener)).toBeVisible();
-    const before = [await alg(), await page.locator("#studyMiniStepStatus").textContent()];
-    await page.click(opener);
-    await page.click(`${panel} [data-rotate="y"]`);
-    await page.click(`${panel} [data-rotate="y"]`);
-    // Two quick turns add up, on the way to y2.
-    await expect.poll(async () => (await rotation(page, wrap)).map(Math.abs)).toEqual([0, 1, 0, 0]);
-    expect([await alg(), await page.locator("#studyMiniStepStatus").textContent()]).toEqual(before);
-    await page.click("#studyReset3dBtn");
-    await expect.poll(() => rotation(page, wrap)).toEqual([0, 0, 0, 1]);
-    await page.click('[data-view="grid"]');
-    await expect(page.locator(opener)).toBeHidden();
-    await expect(page.locator(panel)).toBeHidden();
-  });
-
-  test("and the free turns are those of the FTO, and absent without a 3D puzzle", async ({ page }) => {
+  test("are those of the FTO, and absent without a 3D puzzle", async ({ page }) => {
     await openOn(page, "fto");
     const keys = row => page.locator(`#freeMovesKeypad [data-row="${row}"] button`);
     await expect(keys("cw")).toHaveText(["U", "L", "R", "F", "B", "BL", "BR", "D"]);
     await expect(keys("ccw")).toHaveText(["U'", "L'", "R'", "F'", "B'", "BL'", "BR'", "D'"]);
     await expect(keys("wide-cw")).toHaveText(["Uw", "Lw", "Rw", "Fw", "Bw", "BLw", "BRw", "Dw"]);
-    await page.click(opener);
-    await expect(page.locator(".rotate-key")).toHaveText(["Uo", "Uo'", "Ro", "Ro'", "Lo", "Lo'", "Fo", "Fo'", "T", "T'"]);
+    await expect(keys("rot")).toHaveText(["Uo", "Ro", "Lo", "Fo", "T", "Uo'", "Ro'", "Lo'", "Fo'", "T'"]);
     await page.click('#freeMovesKeypad [data-move="BL"]');
     await page.click('#freeMovesKeypad [data-move="r\'"]');
-    await page.click(`${panel} [data-rotate="Uv"]`);
-    await page.click(`${panel} [data-rotate="T'"]`);
+    await page.click('#freeMovesKeypad [data-move="Uv"]');
+    await page.click('#freeMovesKeypad [data-move="T\'"]');
     // An FTO has no x rotation. It would stop the 3D view.
     await page.keyboard.press("x");
     expect(await chips(page)).toEqual(["BL", "Rw'", "Uo", "T'"]);
@@ -247,42 +255,24 @@ test.describe("rotations in the side panel", () => {
     expect(await chips(page)).toEqual(["BL", "Rw'", "Uo"]);
 
     await page.selectOption("#puzzleSelect", "sq1");
-    await expect(page.locator(opener)).toBeHidden();
-    await expect(page.locator(panel)).toBeHidden();
+    await expect(page.locator(toggle)).toBeHidden();
     await expect(page.locator("#freeMovesPanel")).toBeHidden();
     await page.selectOption("#puzzleSelect", "444");
     await expect(keys("wide-cw")).toHaveText(["Uw", "Dw", "Lw", "Rw", "Fw", "Bw"]);
-    await page.click("#quickToggleCubeBtn");
-    await expect(page.locator(opener)).toBeHidden();
   });
 
   test.describe("on a phone", () => {
     test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-    test("stay below the puzzle, with keys for a finger", async ({ page }) => {
-      await openOn(page, "minx");
-      for (const puzzle of ["minx", "fto", "333"]) {
-        await page.selectOption("#puzzleSelect", puzzle);
-        await expect(page.locator("#solveScrambleText")).not.toHaveText(/Generating|^$/);
-        await openQuickSettings(page);
-        await page.tap(opener);
-        await expect(page.locator("#quickTogglesList")).toBeHidden();
-        const box = await page.locator(panel).boundingBox();
-        const cube = await page.locator(STAGE).boundingBox();
-        expect(box.x).toBeGreaterThanOrEqual(0);
-        expect(box.x + box.width).toBeLessThanOrEqual(390);
-        expect(box.y).toBeGreaterThanOrEqual(cube.y + cube.height);
-        for (const key of await page.locator(`${panel} button`).all()) {
-          const { width, height } = await key.boundingBox();
-          expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);
-        }
-        await page.locator(".rotate-key").first().tap();
-        await expect(page.locator(panel)).toBeVisible();
-        expect(await chips(page)).toHaveLength(1);
-        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-        await page.tap("#rotatePanelCloseBtn");
-        await expect(page.locator(panel)).toBeHidden();
-      }
+    test("open from the side panel", async ({ page }) => {
+      await openOn(page, "fto", { showFreeFaceTurns: false, freeMovesOpen: false });
+      await openQuickSettings(page);
+      await expect(page.locator(toggle)).toHaveText("Free Face Turns");
+      await page.tap(toggle);
+      await expect(page.locator("#quickTogglesList")).toBeHidden();
+      await page.tap('#freeMovesKeypad [data-move="Uv"]');
+      expect(await chips(page)).toEqual(["Uo"]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
     });
   });
 });
