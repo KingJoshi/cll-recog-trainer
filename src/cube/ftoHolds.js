@@ -60,13 +60,12 @@ const signedAzimuth = a => (a > 3 ? a - 6 : a);
  *   alg      the same turns for cubing.js, in letters of the WCA hold
  *   steps    [{ move, label }] for each token of `alg`
  *   hold     "corner" | "edge" at the first turn that is not a top-layer adjustment
- *   longitude camera angle that shows the hold
+ *   longitude camera angle that shows that hold
  */
 export function resolveFtoAlg(text = "", { hold = "corner" } = {}) {
   const display = expandFtoTriggers(text).replace(/\s+/g, " ").trim();
   let azimuth = hold === "edge" ? 1 : 0;
   let firstAzimuth = null;
-  let lastAzimuth = azimuth;
   const steps = [];
   const tokens = display.replace(/[()[\]]/g, " ").replace(/\{\s*([A-Z]+)\s*,\s*([A-Z]+)\s*\}/g, " {$1,$2} ").trim().split(/\s+/).filter(Boolean);
 
@@ -83,12 +82,10 @@ export function resolveFtoAlg(text = "", { hold = "corner" } = {}) {
         for (const move of ftoAlgToCubing(rotation).split(" ").filter(Boolean)) steps.push({ move, label: token });
         azimuth = edge ? 1 : 0;
       }
-      lastAzimuth = azimuth;
       continue;
     }
     if (token === "y" || token === "y'") {
       azimuth = (azimuth + (token === "y" ? 1 : 5)) % 6;
-      lastAzimuth = azimuth;
       continue;
     }
     const parsed = parseFtoMove(token);
@@ -101,14 +98,12 @@ export function resolveFtoAlg(text = "", { hold = "corner" } = {}) {
   }
 
   if (firstAzimuth === null) firstAzimuth = azimuth;
-  const from = signedAzimuth(firstAzimuth);
-  const to = signedAzimuth(lastAzimuth);
   return {
     display,
     alg: steps.map(step => step.move).join(" "),
     steps,
     hold: firstAzimuth % 2 ? "edge" : "corner",
-    longitude: (Math.abs(from - to) > 1 ? from : (from + to) / 2) * 60
+    longitude: signedAzimuth(firstAzimuth) * 60
   };
 }
 

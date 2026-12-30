@@ -38,3 +38,19 @@ export function cameraFor(puzzle, source = null, fallback = { latitude: 35, long
     longitude: Number.isFinite(source?.cameraLongitude) ? source.cameraLongitude : 0
   };
 }
+
+/**
+ * Point the camera of a 3D player. A cube goes back to the angle that cubing.js picks for it ("auto"),
+ * which also undoes dragging. The holds of an FTO have their own angles, so there "auto" must come first.
+ */
+export function placeCamera(player, puzzle, { latitude, longitude }, distance = 6) {
+  if (!player) return;
+  const auto = () => { try { player.experimentalModel?.twistySceneModel?.orbitCoordinatesRequest?.set?.("auto"); } catch {} };
+  if (puzzle === 'fto') auto();
+  try {
+    player.cameraLatitude = latitude;
+    player.cameraLongitude = longitude;
+    player.cameraDistance = distance;
+  } catch {}
+  if (puzzle !== 'fto') auto();
+}

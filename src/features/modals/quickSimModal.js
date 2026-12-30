@@ -1,7 +1,7 @@
 // In-Place 3D Quick-Simulate Popup Modal
 // Lets users play, step through, and switch between multiple optimal/case solutions without leaving Solve/Practice/Study
 
-import { algMoveLabels, cameraFor, playerMoves, scrambleDisplayText } from '../../cube/algPresentation.js';
+import { algMoveLabels, cameraFor, placeCamera, playerMoves, scrambleDisplayText } from '../../cube/algPresentation.js';
 import { applyColorsTo3DCube } from '../../caseVisualizer.js';
 import { escapeHtml } from '../../services/htmlUtils.js';
 import { copyTextWithButtonFeedback } from '../../services/clipboard.js';
@@ -535,10 +535,7 @@ export function createQuickSimModal({ modalManager, appStore } = {}) {
         p.scheduleRenderCallback?.();
       }
     } catch {}
-    applyCamera();
-    try {
-      displayEl.player.experimentalModel?.twistySceneModel?.orbitCoordinatesRequest?.set?.("auto");
-    } catch {}
+    placeCamera(displayEl?.player, mountedPuzzle, cameraFor(mountedPuzzle, getActiveSolution()?.view));
   }
 
   function teardown() {

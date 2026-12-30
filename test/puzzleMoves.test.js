@@ -114,7 +114,7 @@ test('FTO turns can be undone together and read by the simulator', async () => {
   assert.deepEqual(parse(alg.join(" ")).moves, alg);
   assert.deepEqual(parse("(R BL')2").moves, ["R", "BL'", "R", "BL'"]);
   assert.equal(parse("R x").ok, false);
-  assert.equal(parse("Uw").ok, false);
+  assert.deepEqual(parse("Uw Uo").moves, ["u", "Uv"], "the names that people write are read too");
   assert.equal(parseScrambleInput("R BL").ok, false, "a cube has no BL face");
 
   // Three equal face turns, or four of T, do nothing.

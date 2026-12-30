@@ -103,7 +103,7 @@ const cubossList = [
   },
   {
     id: "fto-cuboss-corner-flip",
-    name: "Flip Two Top Corners (Sledge)",
+    name: "Corner Flip (Sledge)",
     group: "Top Corners",
     description: "Hold a corner in front with the two wrong corners on the right side. Two corners are wrong or none is. After the sledge all corners fit after a turn of the top.",
     algs: ["R' L R L'"]

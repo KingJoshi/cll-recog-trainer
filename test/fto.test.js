@@ -88,6 +88,10 @@ test('FTO algorithms and setups are moves that cubing.js can play', async () => 
   const kpuzzle = await puzzles.fto.kpuzzle();
   for (const c of allCases) {
     assert.equal(cleanAlg(c.setup, { puzzle: 'fto' }), c.setup, `${c.id}: no turns to join in the setup`);
+    for (const a of c.algs) {
+      assert.equal(cleanAlg(a.alg, { puzzle: 'fto' }), a.alg, `${a.id}: no turns to join`);
+      assert.equal(a.labels.length, a.alg.split(' ').length, `${a.id}: a label for each turn`);
+    }
     for (const text of [c.setup, ...c.algs.map(a => a.alg)]) {
       assert.doesNotThrow(() => kpuzzle.algToTransformation(new Alg(text)), `${c.id}: ${text}`);
     }

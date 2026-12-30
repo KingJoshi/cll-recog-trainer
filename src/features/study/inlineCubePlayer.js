@@ -3,7 +3,7 @@
 
 import { applyColorsTo3DCube } from '../../caseVisualizer.js';
 import { cleanAlg } from '../../algParser.js';
-import { cameraFor, playerMoves } from '../../cube/algPresentation.js';
+import { cameraFor, placeCamera, playerMoves } from '../../cube/algPresentation.js';
 import { escapeHtml } from '../../services/htmlUtils.js';
 import {
   ICON_PLAY,
@@ -42,15 +42,7 @@ export async function resetCubeCamera(el, puzzle = '333', view = null) {
       p.scheduleRenderCallback?.();
     }
   } catch {}
-  try {
-    const { latitude, longitude } = cameraFor(puzzle, view, { latitude: 25, longitude: 30 });
-    el.player.cameraLatitude = latitude;
-    el.player.cameraLongitude = longitude;
-    el.player.cameraDistance = puzzle === '444' || puzzle === '555' ? 6.6 : 6;
-  } catch {}
-  try {
-    el.player.experimentalModel?.twistySceneModel?.orbitCoordinatesRequest?.set?.('auto');
-  } catch {}
+  placeCamera(el.player, puzzle, cameraFor(puzzle, view, { latitude: 25, longitude: 30 }), puzzle === '444' || puzzle === '555' ? 6.6 : 6);
 }
 
 function seekPlayerToMoveCount(el, idx, setupCount, totalCount, targetCount) {

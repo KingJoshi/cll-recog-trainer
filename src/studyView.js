@@ -649,7 +649,7 @@ export class StudyView {
       const rawSetup = activeAlg?.mirroredSetup || c.setup || c.scramble || "";
       const setupStr = (whiteBottom && rawSetup && !/^z2\b/i.test(rawSetup) ? `z2 ${rawSetup}` : rawSetup).trim();
       const algStr = cleanAlg(activeAlg?.alg || "", { puzzle: this.currentPuzzle });
-      const parsedAlg = algStr ? parseScrambleInput(algStr) : { ok: false };
+      const parsedAlg = algStr ? parseScrambleInput(algStr, { puzzle: this.currentPuzzle }) : { ok: false };
       const algMovesList = parsedAlg.ok ? parsedAlg.moves : (algStr ? algStr.split(/\s+/).filter(Boolean) : []);
       const algMoveCount = algMovesList.length;
       const camLng = Number.isFinite(c.cameraLongitude) ? c.cameraLongitude : 30;

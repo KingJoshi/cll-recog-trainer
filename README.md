@@ -15,6 +15,7 @@ Built with vanilla ES modules, Vite, [`cubing`](https://github.com/cubing/cubing
 | **3x3 OH** | Dedicated session & puzzle-scoped preferred algorithms for Cross, F2L, OLL, and PLL |
 | **4x4** | **OLL & PLL Parity** algorithms & wide/slice trainer |
 | **5x5** | **L2E & Lucas Parity** algorithms |
+| **FTO** (Settings → Experimental) | **Cuboss** and **Bencisco** guides, a **step-by-step walkthrough** of any scramble, and **Cuboss (12)**, **L2C (93)**, **OLP (10)**, **TCP (21)** and **1L3T (179)** algorithms |
 
 ## Modes & Key Capabilities
 

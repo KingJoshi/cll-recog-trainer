@@ -735,8 +735,10 @@ export function getTrack(puzzleId, trackId) {
   return p.tracks.find(t => t.id === trackId) || null;
 }
 
+const CUBOSS_CASES = FTO_TRACKS.find(t => t.id === "cuboss").caseById;
+
 function formatFtoCaseId(set, rest) {
-  if (set === "cuboss") return `Cuboss ${rest.replace(/-/g, " ")}`;
+  if (set === "cuboss") return CUBOSS_CASES.get(`fto-cuboss-${rest}`)?.name || rest.replace(/-/g, " ");
   if (rest.startsWith("2look-")) return `2-Look ${rest.slice(6).replace(/-/g, " ")}`;
   if (set === "l2c") return `L2C ${rest.replace(/-0?/, ".")}`;
   if (set === "olp") return `OLP ${rest.toUpperCase()}`;

@@ -1,6 +1,6 @@
 // Scramble and Algorithm Parser for 2x2, 3x3, and Big Cubes (4x4, 5x5, ...)
 // Supports standard face turns, wide turns, slice turns (e.g. 2R, 3R), rotations, and layer ranges.
-// FTO algorithms take their own path: pass { puzzle: "fto" }, or they are recognised by moves that no cube has.
+// FTO algorithms take their own path: pass { puzzle: "fto" }.
 
 import {
   cleanFtoAlg,
@@ -10,32 +10,10 @@ import {
   tokenizeFtoAlg
 } from './cube/ftoEngine.js';
 
-const FTO_ONLY_TOKEN = /(?:^|[\s(])(?:2?(?:BL|BR)[wsov]?|bl|br|[URFLBD][sov]|T)(?:2'|2|')?(?=[\s)]|$)/;
-
-function usesFtoMoves(algStr, puzzle) {
-  if (puzzle) return puzzle === 'fto';
-  return FTO_ONLY_TOKEN.test(String(algStr || ''));
-}
-
 export const MOVE_TOKEN_REGEX = /^(?:(?:(\d+(?:-\d+)?)?([RUFBLD]w|[rufbld]|[RUFBLD]))|([MESxyz]))(2'|'2|3'|'3|''|2"|[23'])?$/;
 
-// FTO (cubing.js notation): 8 faces, lowercase wide turns, rotations such as Uv, and T.
-const FTO_TOKEN_REGEX = /^(T|(?:BL|BR|[URFLBD])v?|bl|br|[urflbd])(2'|[2'])?$/;
-
-function parseFtoToken(token) {
-  const match = token.match(FTO_TOKEN_REGEX);
-  if (!match) return null;
-  // Faces turn by thirds, so two turns are one turn back. T turns by quarters.
-  const order = match[1] === "T" ? 4 : 3;
-  let amount = (match[2] || "").includes("2") ? 2 : 1;
-  if (match[2]?.includes("'")) amount = order - amount;
-  const mod = amount === 1 ? "" : (amount === order - 1 ? "'" : "2");
-  // Callers read 3 as one turn back.
-  return { fullFace: match[1], mod, amount: mod === "'" ? 3 : amount, order };
-}
-
 function invertToken(token) {
-  const parsed = parseToken(token) || parseFtoToken(token);
+  const parsed = parseToken(token);
   if (!parsed) return token;
   if (parsed.amount === 2) return token;
   return parsed.amount === 1 ? `${parsed.fullFace}'` : parsed.fullFace;
@@ -68,8 +46,7 @@ function normalizePunctuation(raw) {
     .trim();
 }
 
-function parseToken(token, puzzle = null) {
-  if (puzzle === "fto") return parseFtoToken(token);
+function parseToken(token) {
   const match = token.match(MOVE_TOKEN_REGEX);
   if (!match) return null;
   const layer = match[1] || "";
@@ -93,25 +70,22 @@ function parseToken(token, puzzle = null) {
  */
 export function cleanAlg(algStr, { puzzle = null } = {}) {
   if (!algStr) return "";
-  if (usesFtoMoves(algStr, puzzle)) return ftoAlgToCubing(cleanFtoAlg(algStr));
+  if (puzzle === 'fto') return ftoAlgToCubing(cleanFtoAlg(algStr));
   const cleaned = normalizePunctuation(algStr);
   const tokens = cleaned ? cleaned.split(/\s+/) : [];
   const result = [];
 
   for (const token of tokens) {
-    const parsed = parseToken(token, puzzle);
+    const parsed = parseToken(token);
     if (!parsed) {
       result.push(token);
       continue;
     }
 
     if (result.length > 0) {
-      const prevParsed = parseToken(result[result.length - 1], puzzle);
+      const prevParsed = parseToken(result[result.length - 1]);
       if (prevParsed && prevParsed.fullFace === parsed.fullFace) {
-        const signed = m => (m.amount === 3 ? -1 : m.amount);
-        const order = parsed.order || 4;
-        const turns = (signed(prevParsed) + signed(parsed) + 2 * order) % order;
-        const total = turns === order - 1 ? 3 : turns;
+        const total = (prevParsed.amount + parsed.amount) % 4;
         result.pop();
         if (total === 1) result.push(prevParsed.fullFace);
         else if (total === 2) result.push(prevParsed.fullFace + "2");
@@ -133,9 +107,9 @@ export function cleanAlg(algStr, { puzzle = null } = {}) {
 /**
  * Normalizes algorithm for comparison (e.g. converting 2' to 2).
  */
-export function normalizeAlgForCompare(algStr) {
+export function normalizeAlgForCompare(algStr, options) {
   if (!algStr) return "";
-  return cleanAlg(algStr).replace(/2'/g, "2");
+  return cleanAlg(algStr, options).replace(/2'/g, "2");
 }
 
 /**
@@ -147,7 +121,7 @@ export function parseScrambleInput(raw, { puzzle = null } = {}) {
   if (!raw || typeof raw !== "string") {
     return { ok: false, error: "Please enter a scramble string." };
   }
-  if (usesFtoMoves(raw, puzzle)) {
+  if (puzzle === 'fto') {
     const tokens = tokenizeFtoAlg(raw);
     if (!tokens.length) return { ok: false, error: "Scramble cannot be empty." };
     const bad = tokens.find(token => !isValidFtoAlg(token));
@@ -173,11 +147,11 @@ export function parseScrambleInput(raw, { puzzle = null } = {}) {
   const tokens = cleaned.split(/\s+/).filter(Boolean);
   const moves = [];
   for (const token of tokens) {
-    const parsed = parseToken(token, puzzle);
+    const parsed = parseToken(token);
     if (!parsed) {
       return {
         ok: false,
-        error: puzzle === "fto" ? `Invalid move token "${token}". Allowed moves: U, L, R, F, B, BL, BR, D, wide moves in lowercase (e.g. u, bl), and rotations (Uv, Rv, Lv, Fv, T), each with an optional '.` : `Invalid move token "${token}". Allowed moves: R, U, F, B, L, D, M, E, S, x, y, z, slice moves (e.g. 2R, 3R), and wide moves (e.g. Rw, 2Rw, 3Rw) with optional 2, ', or 2'.`
+        error: `Invalid move token "${token}". Allowed moves: R, U, F, B, L, D, M, E, S, x, y, z, slice moves (e.g. 2R, 3R), and wide moves (e.g. Rw, 2Rw, 3Rw) with optional 2, ', or 2'.`
       };
     }
     const suffix = parsed.amount === 1
@@ -205,7 +179,7 @@ const Y_ROTATION_REGEX = /^y(?:2'|'2|3'|'3|''|2"|[23'])?$/;
  */
 export function countAlgMoves(algStr, { puzzle = null } = {}) {
   if (!algStr || typeof algStr !== "string") return 0;
-  if (usesFtoMoves(algStr, puzzle)) return countFtoMoves(algStr);
+  if (puzzle === 'fto') return countFtoMoves(algStr);
   const cleaned = cleanAlg(algStr);
   if (!cleaned) return 0;
 

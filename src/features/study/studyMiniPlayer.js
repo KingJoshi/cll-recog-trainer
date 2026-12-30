@@ -2,7 +2,7 @@
 
 import { loadScrambleDisplay } from '../../cube/scrambleDisplayLoader.js';
 import { renderCaseSvg, applyColorsTo3DCube } from '../../caseVisualizer.js';
-import { algMoveLabels, cameraFor, playerMoves } from '../../cube/algPresentation.js';
+import { algMoveLabels, cameraFor, placeCamera, playerMoves } from '../../cube/algPresentation.js';
 import { SIM_SPEED_OPTIONS } from '../../state/appStore.js';
 import {
   ICON_PLAY,
@@ -408,16 +408,7 @@ export function createStudyMiniPlayer({
                 p.scheduleRenderCallback?.();
               }
             } catch {}
-            try {
-              activeDisplay3d.player.cameraLatitude = camLat;
-              activeDisplay3d.player.cameraLongitude = camLng;
-              activeDisplay3d.player.cameraDistance = 6;
-            } catch {}
-            try {
-              if (activeDisplay3d.player.experimentalModel?.twistySceneModel?.orbitCoordinatesRequest) {
-                activeDisplay3d.player.experimentalModel.twistySceneModel.orbitCoordinatesRequest.set("auto");
-              }
-            } catch {}
+            placeCamera(activeDisplay3d.player, mountedPuzzle, { latitude: camLat, longitude: camLng });
           };
         }
 

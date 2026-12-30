@@ -5,7 +5,7 @@ import { applyColorsTo3DCube } from '../caseVisualizer.js';
 import { applyThemeColorsToCss } from '../services/themeColors.js';
 import { smartCube } from '../smartCube.js';
 import { PUZZLES } from '../data/algRegistry.js';
-import { cameraFor } from '../cube/algPresentation.js';
+import { cameraFor, placeCamera } from '../cube/algPresentation.js';
 
 export function createCubeStageController({
   appStore,
@@ -35,17 +35,7 @@ export function createCubeStageController({
       }
     }).catch(() => {});
 
-    try {
-      el.player.cameraLatitude = latitude;
-      el.player.cameraLongitude = longitude;
-      el.player.cameraDistance = distance;
-    } catch {}
-
-    try {
-      if (el.player.experimentalModel?.twistySceneModel?.orbitCoordinatesRequest) {
-        el.player.experimentalModel.twistySceneModel.orbitCoordinatesRequest.set("auto");
-      }
-    } catch {}
+    placeCamera(el.player, el.event, { latitude, longitude }, distance);
   }
 
   /** The usual angle: a corner or an edge in front for an FTO, else the front and right faces. */
@@ -230,14 +220,20 @@ export function createCubeStageController({
     return resetCubeOrientation();
   }
 
+  /** Hold of the FTO case on the stage. The camera follows, unless the person has a fixed view. */
+  function setView(view) {
+    const changed = view?.hold !== stageView?.hold || view?.cameraLongitude !== stageView?.cameraLongitude;
+    stageView = view;
+    if (changed && el?.event === "fto" && !twoSidedLocked) applyHomeCamera();
+  }
+
   function applyScrambleToDisplay(scrambleString, { view = null } = {}) {
     currentBaseDisplayScramble = scrambleString || "";
-    const viewChanged = view?.hold !== stageView?.hold || view?.cameraLongitude !== stageView?.cameraLongitude;
-    stageView = view;
     onScrambleApplied?.(currentBaseDisplayScramble);
     if (smartCube) {
       smartCube.setScramble(currentBaseDisplayScramble, appStore.state.currentPuzzle);
     }
+    setView(view);
     if (!el) return;
     el.scramble = currentBaseDisplayScramble;
     if (el.player) {
@@ -250,7 +246,6 @@ export function createCubeStageController({
       } catch {}
     }
     applyColorsTo3DCube(el);
-    if (viewChanged && el.event === "fto" && !twoSidedLocked) applyHomeCamera();
   }
 
   if (resetOrientationBtn) {
@@ -268,6 +263,7 @@ export function createCubeStageController({
     setBaseDisplayScramble: (s) => { currentBaseDisplayScramble = s || ""; },
     mountScrambleDisplay,
     applyScrambleToDisplay,
+    setView,
     resetCubeOrientation,
     clearViewRotations,
     setTwoSidedCameraLock,
