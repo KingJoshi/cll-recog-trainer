@@ -25,6 +25,51 @@ test("the Cuboss guide shows each example in its hold and plays it", async ({ pa
   await expect(card.locator(".tut-3d-status")).toHaveText(/^(\d+)\/\1$/, { timeout: 20000 });
 });
 
+test("every example on a big screen shows its 3D view, also after scrolling back", async ({ page }) => {
+  await page.setViewportSize({ width: 1560, height: 1250 });
+  await openFto(page, "mode=study&track=cuboss-guide");
+  const wraps = page.locator(".tut-3d-wrap");
+  const onScreen = () => wraps.evaluateAll(els => {
+    const seen = els.filter(el => {
+      const box = el.getBoundingClientRect();
+      return box.bottom > 0 && box.top < innerHeight;
+    });
+    return { seen: seen.length, blank: seen.filter(el => !el.querySelector("scramble-display")).length };
+  });
+  const last = await wraps.count() - 1;
+  let most = 0;
+  for (const index of [0, 9, last, 9, 0]) {
+    await wraps.nth(index).evaluate(el => el.scrollIntoView({ block: "center" }));
+    await expect.poll(async () => (await onScreen()).blank).toBe(0);
+    most = Math.max(most, (await onScreen()).seen);
+  }
+  expect(most).toBeGreaterThan(6);
+});
+
+test("names and notes on the FTO cards are never cut off", async ({ page }) => {
+  await openFto(page, "mode=study&track=cuboss");
+  for (const width of [1560, 1280, 820, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const track of ["cuboss", "olp", "tcp"]) {
+      await page.click(`[data-track="${track}"]`);
+      await expect(page.locator(".study-card-visual .case-svg-fto").first()).toBeVisible();
+      const cut = await page.locator(".study-card").evaluateAll(cards => cards.flatMap(card => {
+        const box = card.getBoundingClientRect();
+        return [...card.querySelectorAll(".study-card-id, .study-card-name, .study-card-group, .study-card-alg-note")]
+          .filter(el => {
+            const text = document.createRange();
+            text.selectNodeContents(el);
+            const size = text.getBoundingClientRect();
+            const clips = getComputedStyle(el).overflowX !== "visible" && el.scrollWidth > el.clientWidth;
+            return clips || size.right > box.right || size.bottom > box.bottom;
+          })
+          .map(el => el.textContent);
+      }));
+      expect(cut, `${track} at ${width}px`).toEqual([]);
+    }
+  }
+});
+
 test("the walkthrough solves a scramble that is typed in, and says what is wrong with a bad one", async ({ page }) => {
   await openFto(page, "mode=study&track=cuboss-guide");
   await page.click('[data-tut-tab="walkthrough"]');

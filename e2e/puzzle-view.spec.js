@@ -194,8 +194,10 @@ test.describe("rotations in the side panel", () => {
     await expect(page.locator("body")).not.toHaveClass(/is-focus-mode/);
     expect(await chips(page)).toHaveLength(4);
     await start(page);
+    // Any key stops the solve. The next scramble starts without free turns: X was not a rotation.
     await page.keyboard.press("x");
-    expect(await chips(page)).toHaveLength(4);
+    await expect(page.locator("#solveOverlay")).toBeHidden();
+    await expect.poll(() => chips(page)).toEqual([]);
   });
 
   test("turn only the view in Learn, until the view is reset", async ({ page }) => {

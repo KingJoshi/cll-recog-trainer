@@ -169,7 +169,7 @@ test('cubeStageController lazy-loads ScrambleDisplay once, applies queued scramb
   }
 });
 
-test('inlineCubePlayer enforces hard maxLive cap even when all mounted cards are intersecting', async () => {
+test('inlineCubePlayer keeps every card on screen live and applies maxLive to the cards off screen', async () => {
   class FakeInlineDisplay {
     constructor() {
       this.event = '';
@@ -240,10 +240,19 @@ test('inlineCubePlayer enforces hard maxLive cap even when all mounted cards are
     ioCallback(wraps.map(w => ({ target: w, isIntersecting: true })));
     await new Promise(r => setTimeout(r, 20));
 
-    const mountedCount = wraps.filter(w =>
-      w.childNodes.some(child => child instanceof FakeInlineDisplay)
-    ).length;
-    assert.strictEqual(mountedCount, 2);
+    const mounted = () => wraps
+      .filter(w => w.childNodes.some(child => child instanceof FakeInlineDisplay))
+      .map(w => w.dataset.cubeId);
+    assert.deepStrictEqual(mounted(), ['c1', 'c2', 'c3', 'c4']);
+
+    // Scrolling the first three away brings the count back to the cap
+    ioCallback(wraps.slice(0, 3).map(w => ({ target: w, isIntersecting: false })));
+    assert.deepStrictEqual(mounted(), ['c3', 'c4']);
+
+    // and a card that comes back is live again
+    ioCallback([{ target: wraps[0], isIntersecting: true }]);
+    await new Promise(r => setTimeout(r, 20));
+    assert.ok(mounted().includes('c1'));
   } finally {
     mgr.teardown();
     restore();

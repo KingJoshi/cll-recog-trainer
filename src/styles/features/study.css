@@ -1045,6 +1045,12 @@
     margin-top: 2px;
 }
 
+.study-alg-note {
+    font-size: 0.78rem;
+    line-height: 1.35;
+    color: var(--muted);
+}
+
 .study-auf-badge,
 .study-auf-pill {
     display: inline-flex;

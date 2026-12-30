@@ -17,6 +17,8 @@ import {
 } from '../../ui/transportIcons.js';
 import { loadScrambleDisplay } from '../../cube/scrambleDisplayLoader.js';
 
+const loadingLabel = puzzle => (puzzle === 'fto' ? '3D FTO' : '3D Cube');
+
 async function getScrambleDisplay() {
   return loadScrambleDisplay();
 }
@@ -123,21 +125,21 @@ export function createInlineCubeManager({ maxLive = 6, loadDisplay = getScramble
     state.activePlayingId = exceptId;
   }
 
+  // cubing.js shares one renderer after the first two displays, so the cap is about memory and applies
+  // to the cards off screen. Every card on screen keeps its display: a removed one would stay blank.
   function touchLru(id) {
     const idx = state.lru.indexOf(id);
     if (idx >= 0) state.lru.splice(idx, 1);
     state.lru.push(id);
+    trimLive(id);
+  }
+
+  function trimLive(keepId = null) {
     while (state.lru.length > maxLive) {
-      let victimIdx = state.lru.findIndex(candId => {
+      const victimIdx = state.lru.findIndex(candId => {
         const c = state.cards.get(candId);
-        return c && !c.intersecting && !c.playing && candId !== state.activePlayingId;
+        return candId !== keepId && candId !== state.activePlayingId && (!c || (!c.intersecting && !c.playing));
       });
-      if (victimIdx < 0) {
-        victimIdx = state.lru.findIndex(candId => {
-          const c = state.cards.get(candId);
-          return candId !== id && candId !== state.activePlayingId && (!c || !c.playing);
-        });
-      }
       if (victimIdx < 0) break;
       const [victimId] = state.lru.splice(victimIdx, 1);
       const victim = state.cards.get(victimId);
@@ -152,7 +154,7 @@ export function createInlineCubeManager({ maxLive = 6, loadDisplay = getScramble
         victim.indexer = null;
         victim.mountPromise = null;
         if (victim.wrapEl?.isConnected) {
-          victim.wrapEl.innerHTML = '<span class="study-visual-loading">3D Cube</span>';
+          victim.wrapEl.innerHTML = `<span class="study-visual-loading">${loadingLabel(victim.puzzle)}</span>`;
         }
       }
     }
@@ -265,7 +267,7 @@ export function createInlineCubeManager({ maxLive = 6, loadDisplay = getScramble
       } catch {
         return null;
       } finally {
-        entry.mountPromise = null;
+        if (lGen === entry.loadGen) entry.mountPromise = null;
       }
     })();
 
@@ -436,6 +438,7 @@ export function createInlineCubeManager({ maxLive = 6, loadDisplay = getScramble
           entry.intersecting = ioEntry.isIntersecting;
           if (ioEntry.isIntersecting) void ensureMounted(entry);
         }
+        trimLive();
       }, { rootMargin: '220px 0px', threshold: 0.01 });
 
       for (const entry of state.cards.values()) {
@@ -505,7 +508,6 @@ export function renderTutorialStepSectionsHtml(steps = [], puzzle = '222') {
     byStage.get(key).items.push({ step: st, idx });
   });
 
-  const loadingLabel = puzzle === 'fto' ? '3D FTO' : '3D Cube';
   return `
     <div class="tut-stage-groups">
       ${stageOrder.map(stKey => {
@@ -532,7 +534,7 @@ export function renderTutorialStepSectionsHtml(steps = [], puzzle = '222') {
                     ${renderHighlightPiecePill(step.highlightPiece)}
 
                     <div class="tut-3d-wrap tut-step-3d-wrap" data-cube-id="${escapeHtml(step.id)}" data-cube-puzzle="${escapeHtml(puzzle)}" data-cube-setup="${escapeHtml(step.setupBefore || '')}" data-cube-moves="${escapeHtml(step.moves || '')}"${maskAttr}${viewAttr}>
-                      <span class="study-visual-loading">${loadingLabel}</span>
+                      <span class="study-visual-loading">${loadingLabel(puzzle)}</span>
                     </div>
 
                     <div class="tut-3d-controls" role="group" aria-label="3D animation controls for Step ${idx + 1}">
