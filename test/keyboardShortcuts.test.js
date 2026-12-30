@@ -247,3 +247,22 @@ test('timerController enforces configurable postSolveCooldownSec (default 3s) af
     smartCube.isVirtual = prevIsVirtual;
   }
 });
+
+test('X, Y and Z rotate the cube, and Shift+Z stays with Zen mode', () => {
+  const map = getEffectiveShortcutsMap({});
+  assert.strictEqual(findActionForCombo(map, 'KeyX'), 'move:x');
+  assert.strictEqual(findActionForCombo(map, 'Shift+KeyX'), "move:x'");
+  assert.strictEqual(findActionForCombo(map, 'Shift+KeyY'), "move:y'");
+  assert.strictEqual(findActionForCombo(map, 'KeyZ'), 'move:z');
+  assert.strictEqual(findActionForCombo(map, 'Shift+KeyZ'), 'action:toggleFocusMode');
+  assert.ok(!map["move:z'"]);
+  const combos = Object.values(DEFAULT_SHORTCUTS);
+  assert.strictEqual(new Set(combos).size, combos.length);
+});
+
+test('a key that the user already gave to an action is not taken by a new default', () => {
+  const map = getEffectiveShortcutsMap({ 'action:newScramble': 'KeyX' });
+  assert.strictEqual(findActionForCombo(map, 'KeyX'), 'action:newScramble');
+  assert.strictEqual(map['move:x'], '');
+  assert.strictEqual(map['move:y'], 'KeyY');
+});

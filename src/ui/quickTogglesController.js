@@ -106,6 +106,7 @@ export function createQuickTogglesController({
   solverWidgets = null,
   getStatsCtrl = () => null,
   getTooltipCtrl = () => null,
+  rotatePanel = null,
   storage = typeof localStorage !== 'undefined' ? localStorage : null
 } = {}) {
   const dock = typeof document !== 'undefined' ? document.getElementById('quickTogglesDock') : null;
@@ -116,6 +117,7 @@ export function createQuickTogglesController({
   const inspectionBtn = typeof document !== 'undefined' ? document.getElementById('quickToggleInspectionBtn') : null;
   const solutionsBtn = typeof document !== 'undefined' ? document.getElementById('quickToggleSolutionsBtn') : null;
   const statsBtn = typeof document !== 'undefined' ? document.getElementById('quickToggleStatsBtn') : null;
+  const rotateBtn = typeof document !== 'undefined' ? document.getElementById('quickToggleRotateBtn') : null;
 
   const compact = globalThis.matchMedia?.('(max-width: 900px)');
   let desktopCollapsed = false;
@@ -189,6 +191,7 @@ export function createQuickTogglesController({
     syncButton(inspectionBtn, view.inspection);
     syncButton(solutionsBtn, view.solutions);
     syncButton(statsBtn, view.stats);
+    rotatePanel?.sync();
   }
 
   function finishClick(btn, e) {
@@ -297,6 +300,12 @@ export function createQuickTogglesController({
     finishClick(statsBtn, e);
   }
 
+  function onRotateClick(e) {
+    finishClick(rotateBtn, e);
+    // On a phone this closed the side panel, so nothing covers the puzzle.
+    rotatePanel?.toggle({ keyboard: e?.detail === 0 });
+  }
+
   compact?.addEventListener?.('change', onViewportChange);
   dock?.ownerDocument?.addEventListener('pointerdown', onOutsideInteraction);
   dock?.ownerDocument?.addEventListener('focusin', onOutsideInteraction);
@@ -307,6 +316,7 @@ export function createQuickTogglesController({
   inspectionBtn?.addEventListener('click', onInspectionClick);
   solutionsBtn?.addEventListener('click', onSolutionsClick);
   statsBtn?.addEventListener('click', onStatsClick);
+  rotateBtn?.addEventListener('click', onRotateClick);
 
   const REACTIVE_EVENTS = new Set([
     'reflection',
@@ -335,6 +345,7 @@ export function createQuickTogglesController({
     inspectionBtn?.removeEventListener('click', onInspectionClick);
     solutionsBtn?.removeEventListener('click', onSolutionsClick);
     statsBtn?.removeEventListener('click', onStatsClick);
+    rotateBtn?.removeEventListener('click', onRotateClick);
     unsubscribe?.();
   }
 

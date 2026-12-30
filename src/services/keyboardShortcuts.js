@@ -136,7 +136,8 @@ export const SHORTCUT_ACTIONS = [
 
 export const SHORTCUT_ACTION_IDS = new Set(SHORTCUT_ACTIONS.map(a => a.id));
 
-// Standard Free Face Turns defaults (overrides can rebind or unbind with "")
+// Standard Free Face Turns defaults (overrides can rebind or unbind with "").
+// Shift+Z is Zen mode, so z' has no default key.
 export const DEFAULT_SHORTCUTS = {
   "move:U": "KeyU",
   "move:U'": "Shift+KeyU",
@@ -150,6 +151,11 @@ export const DEFAULT_SHORTCUTS = {
   "move:F'": "Shift+KeyF",
   "move:B": "KeyB",
   "move:B'": "Shift+KeyB",
+  "move:x": "KeyX",
+  "move:x'": "Shift+KeyX",
+  "move:y": "KeyY",
+  "move:y'": "Shift+KeyY",
+  "move:z": "KeyZ",
   "action:undoFreeMove": "Backspace",
   "action:toggleFocusMode": "Shift+KeyZ"
 };
@@ -261,11 +267,17 @@ export function sanitizeShortcutOverrides(raw) {
 
 /**
  * Merge user override map onto DEFAULT_SHORTCUTS to obtain the full effective binding map.
+ * A key that the user gave to another action stays with it, also when a later
+ * version adds a default for the same key.
  */
 export function getEffectiveShortcutsMap(overrides = {}) {
   const cleanOverrides = sanitizeShortcutOverrides(overrides);
+  const taken = new Set(Object.values(cleanOverrides).filter(Boolean));
+  const defaults = Object.fromEntries(
+    Object.entries(DEFAULT_SHORTCUTS).map(([id, combo]) => [id, taken.has(combo) ? "" : combo])
+  );
   return {
-    ...DEFAULT_SHORTCUTS,
+    ...defaults,
     ...cleanOverrides
   };
 }

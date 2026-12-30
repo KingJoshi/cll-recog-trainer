@@ -20,6 +20,7 @@ import { createShortcutActions } from './ui/shortcutActions.js';
 import { createAlgorithmLabels } from './features/study/algorithmLabels.js';
 import { createTooltipController } from './ui/tooltipController.js';
 import { createQuickTogglesController } from './ui/quickTogglesController.js';
+import { createRotatePanel } from './ui/rotatePanel.js';
 import { createCubeStageController } from './ui/cubeStageController.js';
 import { createFreeMovesController } from './ui/freeMovesController.js';
 import { createCasePickerController } from './ui/casePickerController.js';
@@ -411,7 +412,14 @@ quickTogglesCtrl = createQuickTogglesController({
   appStore,
   solverWidgets,
   getStatsCtrl: () => statsCtrl,
-  getTooltipCtrl: () => tooltipCtrl
+  getTooltipCtrl: () => tooltipCtrl,
+  rotatePanel: createRotatePanel({
+    appStore,
+    cubeStage,
+    freeMovesCtrl,
+    isSolving: () => timerCtrl?.getSolveState?.() === "running",
+    getTooltipCtrl: () => tooltipCtrl
+  })
 });
 
 const aboutModal = document.getElementById("aboutModal");
