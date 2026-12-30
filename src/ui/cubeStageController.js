@@ -267,7 +267,6 @@ export function createCubeStageController({
     resetCubeOrientation,
     clearViewRotations,
     setTwoSidedCameraLock,
-    isTwoSidedLocked: () => twoSidedLocked,
     applyReflection,
     applyTheme,
     setDarkMode

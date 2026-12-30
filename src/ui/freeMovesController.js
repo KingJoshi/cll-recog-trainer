@@ -221,7 +221,12 @@ export function createFreeMovesController({
 
     if (panelEl) {
       panelEl.open = Boolean(appStore.state.freeMovesOpen);
+      // A sync or an imported backup can bring a different value.
+      appStore.subscribe?.(evt => {
+        if (evt === "hydrate") panelEl.open = Boolean(appStore.state.freeMovesOpen);
+      });
       panelEl.addEventListener("toggle", () => {
+        if (panelEl.open === Boolean(appStore.state.freeMovesOpen)) return;
         appStore.state.freeMovesOpen = panelEl.open;
         appStore.saveSettings();
       });

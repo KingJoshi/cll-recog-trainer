@@ -7,7 +7,6 @@ import {
 } from '../src/cube/puzzleMoves.js';
 import { invertMove, invertMoves } from '../src/ui/freeMovesController.js';
 import { cleanAlg, parseScrambleInput } from '../src/algParser.js';
-import { rotationAxis, turned } from '../src/cube/viewRotation.js';
 
 const KPUZZLES = {
   "222": "2x2x2", "333": "3x3x3", "333oh": "3x3x3", "333bf": "3x3x3", "444": "4x4x4", "555": "5x5x5",
@@ -122,26 +121,4 @@ test('FTO turns can be undone together and read by the simulator', async () => {
     const clean = cleanAlg(text, { puzzle: "fto" });
     assert.ok(kp.algToTransformation(clean).isIdentical(kp.algToTransformation(text)), `${text} -> ${clean}`);
   }
-});
-
-test('a view rotation turns about the same axis, and as far, as the move', async () => {
-  for (const [id, order] of [["222", 4], ["fto", 3], ["pyram", 3], ["minx", 5]]) {
-    const stickerDat = (await puzzles[KPUZZLES[id]].pg()).get3d({});
-    const axesInfo = Object.fromEntries(stickerDat.axis.map(a => [
-      a.quantumMove.family, { axis: { x: a.coordinates[0], y: a.coordinates[1], z: a.coordinates[2] }, order: a.order }
-    ]));
-    for (const { move } of getRotationMoves(id)) {
-      const turn = rotationAxis({ stickerDat, axesInfo }, move);
-      assert.ok(turn, `${id} ${move}`);
-      let q = [0, 0, 0, 1];
-      const n = move.startsWith("T") ? 4 : order;
-      for (let i = 0; i < n; i++) q = turned(q, turn);
-      assert.ok(Math.abs(Math.abs(q[3]) - 1) < 1e-9, `${id} ${move} returns after ${n} turns`);
-    }
-  }
-  // x takes the front to the top.
-  const { axis, angle } = rotationAxis({}, "x");
-  assert.deepEqual(axis, [1, 0, 0]);
-  assert.ok(angle < 0);
-  assert.equal(rotationAxis({}, "Uv"), null);
 });

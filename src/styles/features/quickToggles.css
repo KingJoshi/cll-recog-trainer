@@ -39,7 +39,7 @@
     border-radius: 9px;
     background: transparent;
   }
-  .quick-toggle-btn[aria-pressed="true"], .quick-toggle-btn[aria-expanded="true"] {
+  .quick-toggle-btn[aria-pressed="true"] {
     color: var(--primary-dark);
     background: var(--accent-subtle);
   }
@@ -50,55 +50,11 @@
   .quick-toggle-svg { width: 21px; height: 21px; }
   .toggle-label, .dismiss-panel-icon, .is-collapsed .close-panel-icon,
   .quick-toggles-dock:not(.is-collapsed) .open-panel-icon { display: none; }
-  body.is-focus-mode .quick-toggles-dock, body.is-focus-mode .rotate-panel { display: none; }
-
-  /* Rotation keys. They take the place of the side panel, or go to the bottom
-     edge on a phone, so that they never cover the puzzle. */
-  .rotate-panel {
-    position: fixed;
-    z-index: var(--z-sticky);
-    right: max(8px, env(safe-area-inset-right));
-    top: 50%;
-    transform: translateY(-50%);
-    max-height: calc(100dvh - 16px);
-    overflow-y: auto;
-    padding: 5px;
-    border: 1px solid var(--border);
-    border-radius: 15px;
-    background: var(--surface);
-    box-shadow: 0 4px 20px rgb(15 23 42 / 12%);
-  }
-  .rotate-panel[hidden] { display: none; }
-  .rotate-panel-head { display: grid; justify-items: center; padding-bottom: 5px; }
-  .rotate-panel-title { order: 1; font-size: .72rem; font-weight: 700; color: var(--muted); }
-  .rotate-panel-keys { display: grid; gap: 5px; }
-  .rotate-key, .rotate-panel-close {
-    display: grid;
-    place-items: center;
-    min-width: var(--tap);
-    min-height: var(--tap);
-    padding: 0;
-    cursor: pointer;
-    color: var(--text);
-    border-radius: 9px;
-    touch-action: manipulation;
-  }
-  .rotate-key {
-    font: 700 .95rem ui-monospace, SFMono-Regular, monospace;
-    border: 1px solid var(--border);
-    background: var(--surface-2);
-  }
-  .rotate-panel-close { border: 0; color: var(--muted); background: transparent; }
-  .rotate-key:active { color: var(--primary-dark); background: var(--accent-subtle); }
-  @media (hover: hover) {
-    .rotate-key:hover { border-color: var(--primary); }
-    .rotate-panel-close:hover { color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
-  }
+  body.is-focus-mode .quick-toggles-dock { display: none; }
 
   /* Keep the fixed controls clear of the cards and solve log. */
   @media (min-width: 901px) {
     body:not(.is-focus-mode) .app { max-width: min(1280px, 100% - 96px); padding-inline: 24px; }
-    .quick-toggles-dock.is-rotating { visibility: hidden; }
   }
   @media (max-width: 900px) {
     /* Anchor the popover to the header so the closed tab never blocks a control. */
@@ -143,18 +99,6 @@
       border: 1px solid currentColor;
     }
     .quick-toggle-btn[aria-pressed="true"]::after { background: currentColor; }
-    .rotate-panel {
-      top: auto;
-      right: 50%;
-      bottom: max(8px, env(safe-area-inset-bottom));
-      transform: translateX(50%);
-      width: max-content;
-      max-width: calc(100vw - 16px);
-    }
-    .rotate-panel-head { display: flex; align-items: center; justify-content: space-between; padding: 0; }
-    .rotate-panel-title { order: 0; padding-left: 7px; font-size: .85rem; }
-    /* Each rotation above its inverse. */
-    .rotate-panel-keys { grid-template: repeat(2, auto) / none; grid-auto-flow: column; grid-auto-columns: minmax(var(--tap), 1fr); }
   }
   @media (max-width: 800px) {
     .quick-toggles-dock { grid-column: 3; grid-row: 2; }

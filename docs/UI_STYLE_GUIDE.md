@@ -72,5 +72,6 @@ Never blend view filters, bulk preference shortcuts, data-restructuring commands
 | Settings &rarr; Sessions Data Actions (`+ New Session`, `Merge…`, `Split Mixed…`) | Create / restructure | `.ui-action-bar` with `.btn-primary` CTA + `.btn-secondary` modal/panel triggers |
 | Settings &rarr; Sessions `Dropdown:` (`Show All`, `Hide Empty`) | Bulk visibility utility | Labeled `.ui-action-group` above list using `.btn-subtle` |
 | Settings &rarr; Sessions `Delete All Empty` / Row Delete | Destructive action | Isolated `.ui-action-group-danger` with `.btn-danger` + confirmation dialog |
-| Side panel → Rotate (`#rotatePanel`) and the Free Face Turns keypad | Commands (no selected state) | Keys from `src/cube/puzzleMoves.js` for the puzzle shown; `aria-expanded` on the opener, at least 44px each in the Rotate panel |
+| Side panel buttons (`.quick-toggle-btn`) | On/off toggles only | `aria-pressed`; each shows or hides something on the page and never opens keys or commands of its own |
+| Free Face Turns keypad | Commands (no selected state) | Keys from `src/cube/puzzleMoves.js` for the puzzle shown |
 | Stats Mode, Visibility, OLL/PLL Look mode, 2x2 Method, F2L Tier, Playback Speed, OH Hand / Style | Single-select | Connected segmented controls |

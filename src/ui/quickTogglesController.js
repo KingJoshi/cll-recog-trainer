@@ -3,13 +3,14 @@
 import { PUZZLES } from '../data/algRegistry.js';
 import { isTimerViewMode, isSimulateViewMode } from '../state/appStore.js';
 import { showToast } from './toastService.js';
+import { getKeypadRows } from '../cube/puzzleMoves.js';
 
 export const QUICK_TOGGLES_COLLAPSED_KEY = 'cll_quick_toggles_collapsed';
 
 /**
  * Pure computation of visibility, active state, labels, and tooltips for the quick display controls.
  */
-export function computeQuickTogglesViewState(state = {}) {
+export function computeQuickTogglesViewState(state = {}, { stageShown = true } = {}) {
   const puzzle = state.currentPuzzle || '333';
   const isTimer = isTimerViewMode(state);
   const isSim = isSimulateViewMode(state);
@@ -70,6 +71,16 @@ export function computeQuickTogglesViewState(state = {}) {
     ariaLabel: solutionsActive ? `Hide ${solutionsLabel}` : `Show ${solutionsLabel}`
   };
 
+  // The turn and rotation buttons are in the card of the main stage's puzzle, so only where that is shown.
+  const freeTurnsActive = state.showFreeFaceTurns === true;
+  const freeTurns = {
+    visible: stageShown && getKeypadRows(puzzle).length > 0,
+    active: freeTurnsActive,
+    label: 'Free Face Turns',
+    tooltip: freeTurnsActive ? 'Turn and rotation buttons: Shown (click to hide)' : 'Turn and rotation buttons: Hidden (click to show)',
+    ariaLabel: freeTurnsActive ? 'Hide Free Face Turns' : 'Show Free Face Turns'
+  };
+
   const statsMode = state.statsDisplayMode
     || (state.showStatsPanel === false ? 'none' : (state.advancedMode ? 'advanced' : 'basic'));
   const panelVis = state.statsPanelVisibility
@@ -94,6 +105,7 @@ export function computeQuickTogglesViewState(state = {}) {
     cube,
     inspection,
     solutions,
+    freeTurns,
     stats
   };
 }
@@ -106,7 +118,6 @@ export function createQuickTogglesController({
   solverWidgets = null,
   getStatsCtrl = () => null,
   getTooltipCtrl = () => null,
-  rotatePanel = null,
   storage = typeof localStorage !== 'undefined' ? localStorage : null
 } = {}) {
   const dock = typeof document !== 'undefined' ? document.getElementById('quickTogglesDock') : null;
@@ -117,7 +128,9 @@ export function createQuickTogglesController({
   const inspectionBtn = typeof document !== 'undefined' ? document.getElementById('quickToggleInspectionBtn') : null;
   const solutionsBtn = typeof document !== 'undefined' ? document.getElementById('quickToggleSolutionsBtn') : null;
   const statsBtn = typeof document !== 'undefined' ? document.getElementById('quickToggleStatsBtn') : null;
-  const rotateBtn = typeof document !== 'undefined' ? document.getElementById('quickToggleRotateBtn') : null;
+  const freeTurnsBtn = typeof document !== 'undefined' ? document.getElementById('quickToggleFreeTurnsBtn') : null;
+
+  const stageCard = typeof document !== 'undefined' ? document.querySelector('.cube-card') : null;
 
   const compact = globalThis.matchMedia?.('(max-width: 900px)');
   let desktopCollapsed = false;
@@ -181,7 +194,7 @@ export function createQuickTogglesController({
   }
 
   function render() {
-    const view = computeQuickTogglesViewState(appStore?.state || {});
+    const view = computeQuickTogglesViewState(appStore?.state || {}, { stageShown: !stageCard?.hidden });
     if (dock) {
       dock.hidden = view.dockHidden;
     }
@@ -190,8 +203,8 @@ export function createQuickTogglesController({
     syncButton(cubeBtn, view.cube);
     syncButton(inspectionBtn, view.inspection);
     syncButton(solutionsBtn, view.solutions);
+    syncButton(freeTurnsBtn, view.freeTurns);
     syncButton(statsBtn, view.stats);
-    rotatePanel?.sync();
   }
 
   function finishClick(btn, e) {
@@ -300,10 +313,20 @@ export function createQuickTogglesController({
     finishClick(statsBtn, e);
   }
 
-  function onRotateClick(e) {
-    finishClick(rotateBtn, e);
-    // On a phone this closed the side panel, so nothing covers the puzzle.
-    rotatePanel?.toggle({ keyboard: e?.detail === 0 });
+  function onFreeTurnsClick(e) {
+    const next = appStore.state.showFreeFaceTurns !== true;
+    // Open it too: the toggle is for the buttons, not for a closed bar. Saved with the setting.
+    if (next) appStore.state.freeMovesOpen = true;
+    appStore.setWidgetVisibility?.('showFreeFaceTurns', next);
+    if (next) {
+      const panel = document.getElementById('freeMovesPanel');
+      if (panel) {
+        panel.open = true;
+        panel.scrollIntoView?.({ block: 'nearest' });
+      }
+    }
+    showToast(next ? 'Free Face Turns: Shown' : 'Free Face Turns: Hidden', 'info', 1800);
+    finishClick(freeTurnsBtn, e);
   }
 
   compact?.addEventListener?.('change', onViewportChange);
@@ -316,7 +339,7 @@ export function createQuickTogglesController({
   inspectionBtn?.addEventListener('click', onInspectionClick);
   solutionsBtn?.addEventListener('click', onSolutionsClick);
   statsBtn?.addEventListener('click', onStatsClick);
-  rotateBtn?.addEventListener('click', onRotateClick);
+  freeTurnsBtn?.addEventListener('click', onFreeTurnsClick);
 
   const REACTIVE_EVENTS = new Set([
     'reflection',
@@ -334,7 +357,12 @@ export function createQuickTogglesController({
     }
   });
 
+  // The page, the case picker and the cube toggle each show and hide the puzzle.
+  const stageObserver = stageCard && typeof MutationObserver !== 'undefined' ? new MutationObserver(render) : null;
+  stageObserver?.observe(stageCard, { attributes: true, attributeFilter: ['hidden'] });
+
   function destroy() {
+    stageObserver?.disconnect();
     compact?.removeEventListener?.('change', onViewportChange);
     dock?.ownerDocument?.removeEventListener('pointerdown', onOutsideInteraction);
     dock?.ownerDocument?.removeEventListener('focusin', onOutsideInteraction);
@@ -345,7 +373,7 @@ export function createQuickTogglesController({
     inspectionBtn?.removeEventListener('click', onInspectionClick);
     solutionsBtn?.removeEventListener('click', onSolutionsClick);
     statsBtn?.removeEventListener('click', onStatsClick);
-    rotateBtn?.removeEventListener('click', onRotateClick);
+    freeTurnsBtn?.removeEventListener('click', onFreeTurnsClick);
     unsubscribe?.();
   }
 
