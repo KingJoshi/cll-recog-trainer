@@ -102,6 +102,18 @@ function createMockDocument() {
   };
 }
 
+test('the Free Face Turns toggle follows the setting and is there only with the puzzle of the main stage', () => {
+  const view = state => computeQuickTogglesViewState({ currentPuzzle: 'fto', mode: 'solve', solveShowCube: true, ...state }).freeTurns;
+  assert.deepEqual([view({}).visible, view({}).active], [true, false]);
+  assert.equal(view({ showFreeFaceTurns: true }).active, true);
+  assert.equal(view({ solveShowCube: false }).visible, false);
+  assert.equal(view({ mode: 'study' }).visible, false);
+  assert.equal(view({ mode: 'notation' }).visible, false);
+  assert.equal(view({ mode: 'practice', trainSubMode: 'simulate', solveShowCube: false }).visible, true);
+  assert.equal(view({ currentPuzzle: 'sq1' }).visible, false);
+  assert.equal(view({ currentPuzzle: 'clock' }).visible, false);
+});
+
 test('computeQuickTogglesViewState adapts cleanly across puzzles, modes, and focusMode', () => {
   const s333Solve = computeQuickTogglesViewState({
     currentPuzzle: '333',
