@@ -705,6 +705,8 @@ export function createNavController({
     s.scrambleMoves = "";
     s.scramble = "";
     s.currentSolveScramble = "";
+    // The turns and scramble of the last puzzle do not fit this one.
+    freeMovesCtrl?.setBaseScramble?.("");
     cubeStage?.mountScrambleDisplay?.(s.currentPuzzle);
 
     renderPuzzleSelect();

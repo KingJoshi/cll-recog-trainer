@@ -1,5 +1,6 @@
 import { sessionInput } from "../services/solveIdentity.js";
 import { PUZZLES } from "../data/algRegistry.js";
+import { isMoveSupported } from "../cube/puzzleMoves.js";
 import { isTimerViewMode, isSimulateViewMode } from "../state/appStore.js";
 import { eventToKeyCombo, findActionForCombo, formatKeyCombo } from "../services/keyboardShortcuts.js";
 import { showToast } from "./toastService.js";
@@ -46,6 +47,7 @@ export function createShortcutActions({
         return false;
       }
       const move = actionId.slice(5);
+      if (!isMoveSupported(s.currentPuzzle, move)) return false;
       e.preventDefault();
       void freeMovesCtrl.applyFreeMove(move);
       return true;

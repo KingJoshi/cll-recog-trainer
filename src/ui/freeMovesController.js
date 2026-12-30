@@ -3,6 +3,8 @@
 import { escapeHtml } from '../services/htmlUtils.js';
 import { applyColorsTo3DCube } from '../caseVisualizer.js';
 import { isTimerViewMode, isSimulateViewMode } from '../state/appStore.js';
+import { getKeypadRows, getMoveLabel, isMoveSupported } from '../cube/puzzleMoves.js';
+import { formatKeyCombo } from '../services/keyboardShortcuts.js';
 
 export function invertMove(m) {
   if (!m) return "";
@@ -26,15 +28,40 @@ export function createFreeMovesController({
 } = {}) {
   let userFreeMoves = [];
   let freeMoveBaseScramble = "";
+  let renderedKeypad = "";
+
+  // The keys are the turns of this puzzle, each with its keyboard shortcut if it has one.
+  function renderKeypad() {
+    const keypad = document.getElementById("freeMovesKeypad");
+    if (!keypad) return;
+    const rows = getKeypadRows(appStore.state.currentPuzzle);
+    const shortcuts = appStore.getKeyboardShortcuts?.() || {};
+    const html = rows.map(row => `
+      <div class="free-moves-line" data-row="${row.id}" style="--keys:${row.columns}">
+        <span class="free-moves-row-label">${row.label}</span>
+        <div class="free-moves-keys">${row.moves.map(m => {
+          const key = formatKeyCombo(shortcuts[`move:${m.move}`]);
+          const tip = escapeHtml(m.title + (key ? ` · Keyboard: ${key}` : ""));
+          return `<button type="button" class="btn-face-turn" data-move="${escapeHtml(m.move)}" aria-label="${escapeHtml(`${m.label}: ${m.title}`)}" data-tooltip="${tip}">${escapeHtml(m.label)}</button>`;
+        }).join("")}</div>
+      </div>`).join("");
+    if (html !== renderedKeypad) {
+      keypad.innerHTML = html;
+      renderedKeypad = html;
+    }
+    // Square-1 and Clock have no face turns, and a custom event can have no puzzle.
+    const wrap = panelEl?.closest?.(".free-moves-wrap");
+    wrap?.classList.toggle("has-no-moves", rows.length === 0);
+  }
 
   function updateUI() {
     if (typeof document === "undefined") return;
+    renderKeypad();
     const countBadge = document.getElementById("freeMovesCountBadge");
     const undoBtn = document.getElementById("freeMoveUndoBtn");
     const reverseBtn = document.getElementById("freeMoveReverseBtn");
     const listEl = document.getElementById("freeMovesList");
     const wrapEl = document.getElementById("freeMovesHistoryWrap");
-    const wideWrap = document.getElementById("freeMovesWideWrap");
 
     if (countBadge) {
       countBadge.textContent = `${userFreeMoves.length} turn${userFreeMoves.length === 1 ? "" : "s"}`;
@@ -42,18 +69,13 @@ export function createFreeMovesController({
     if (undoBtn) undoBtn.disabled = userFreeMoves.length === 0;
     if (reverseBtn) reverseBtn.disabled = userFreeMoves.length === 0;
 
-    if (wideWrap) {
-      const puz = appStore.state.currentPuzzle;
-      wideWrap.hidden = !(puz === "444" || puz === "555");
-    }
-
     if (wrapEl && listEl) {
       wrapEl.hidden = false;
       if (userFreeMoves.length === 0) {
         listEl.innerHTML = '<span class="free-moves-empty">None</span>';
       } else {
         listEl.innerHTML = userFreeMoves.map((m, idx) =>
-          `<span class="free-move-chip" data-idx="${idx}">${escapeHtml(m)}</span>`
+          `<span class="free-move-chip" data-idx="${idx}">${escapeHtml(getMoveLabel(appStore.state.currentPuzzle, m))}</span>`
         ).join(" ");
       }
     }
@@ -78,7 +100,8 @@ export function createFreeMovesController({
 
   async function applyFreeMove(move) {
     const el = cubeStage?.getDisplay?.();
-    if (!move || !el) return;
+    // A turn that the puzzle does not have would stop the 3D view.
+    if (!el || !isMoveSupported(appStore.state.currentPuzzle, move)) return;
     userFreeMoves.push(move);
     updateUI();
     applyCurrentSequenceToCube();
@@ -169,12 +192,15 @@ export function createFreeMovesController({
   }
 
   if (typeof document !== "undefined") {
-    document.querySelectorAll(".btn-face-turn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        const move = btn.dataset.move;
-        if (move) void applyFreeMove(move);
-        btn.blur();
-      });
+    document.getElementById("freeMovesKeypad")?.addEventListener("click", e => {
+      const btn = e.target.closest(".btn-face-turn");
+      if (!btn) return;
+      void applyFreeMove(btn.dataset.move);
+      // Give Space back to the timer after a tap, but keep the place of a keyboard user.
+      if (e.detail > 0) btn.blur();
+    });
+    appStore.subscribe?.(evt => {
+      if (evt === "shortcuts") renderKeypad();
     });
 
     const wireBtn = (id, fn) => {

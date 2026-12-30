@@ -6,6 +6,7 @@ import { getEffectiveAlgsForCase } from '../../cube/algMirror.js';
 import { pblCases, pblCaseById } from '../../data/ortegaData.js';
 import { cleanAlg, normalizeAlgForCompare, parseScrambleInput } from '../../algParser.js';
 import { applyColorsTo3DCube } from '../../caseVisualizer.js';
+import { basePuzzleId, isMoveSupported } from '../../cube/puzzleMoves.js';
 import { GROUP_DISPLAY_ORDER, caseById, casesByGroup, isSimulateViewMode, isTrackEnabled } from '../../state/appStore.js';
 import { escapeHtml } from '../../services/htmlUtils.js';
 import { showToast } from '../../ui/toastService.js';
@@ -75,9 +76,11 @@ export function createSimulatorController({
     return cubeStage?.getDisplay?.() || null;
   }
 
+  const notation = () => ({ puzzle: basePuzzleId(appStore.state.currentPuzzle) });
+
   function getSimOriginalCount() {
     if (!simHasSolutionAppended || !simOriginalScramble) return simMoves.length;
-    const parsed = parseScrambleInput(simOriginalScramble);
+    const parsed = parseScrambleInput(simOriginalScramble, notation());
     return parsed.ok ? parsed.moves.length : simMoves.length;
   }
 
@@ -519,7 +522,7 @@ export function createSimulatorController({
   }
 
   function simLoadScramble(raw, { expectedCase = null, isAppended = false, activePresetIndex = null, startAtSolution = false, originalScramble = null } = {}) {
-    const parsed = parseScrambleInput(raw);
+    const parsed = parseScrambleInput(raw, notation());
     if (!parsed.ok) {
       if (simErrorMsg) { simErrorMsg.textContent = parsed.error; simErrorMsg.hidden = false; }
       if (simStatusBadge) { simStatusBadge.textContent = "Error"; simStatusBadge.className = "sim-badge"; }
@@ -610,11 +613,11 @@ export function createSimulatorController({
     if (!caseObj) return;
     const scrambles = caseObj.scrambles?.length ? caseObj.scrambles : [caseObj.scramble];
     const chosenScramble = scrambles[presetIndex] || scrambles[0];
-    const cleanScr = cleanAlg(chosenScramble);
-    const orientation = (appStore.state.alwaysWhiteBottom && !/^z2\b/i.test(cleanScr)) ? "z2" : "";
+    const cleanScr = cleanAlg(chosenScramble, notation());
+    const orientation = (appStore.state.alwaysWhiteBottom && isMoveSupported(appStore.state.currentPuzzle, "z2") && !/^z2\b/i.test(cleanScr)) ? "z2" : "";
     const baseScramble = `${orientation ? orientation + " " : ""}${cleanScr}`.trim();
     const sol = caseObj.solutionAlg || caseObj.solution || "";
-    const cleanSol = sol ? cleanAlg(sol) : "";
+    const cleanSol = sol ? cleanAlg(sol, notation()) : "";
 
     if (cleanSol) {
       const combined = `${baseScramble} ${cleanSol}`.trim();
@@ -922,7 +925,7 @@ export function createSimulatorController({
   }
 
   function simAppendMove(moveStr) {
-    const clean = cleanAlg(moveStr);
+    const clean = cleanAlg(moveStr, notation());
     if (!clean) return false;
     simMoves.push(clean);
     simScrambleText = simMoves.join(" ");
