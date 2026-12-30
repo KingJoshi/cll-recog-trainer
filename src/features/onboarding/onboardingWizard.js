@@ -272,6 +272,36 @@ export function recommendTrainingPlan({ puzzle = "222", level = "beginner", goal
     };
   }
 
+  if (safePuzzle === "fto") {
+    const study = mode === "study";
+    const [trackId, name, summary, nextStepTip] = {
+      beginner: study
+        ? ["cuboss-guide", "Cuboss Guide", "Solve the FTO layer by layer with four short algorithms.", "Open the walkthrough in the guide to see every step for your own scramble."]
+        : ["cuboss", "Cuboss Algorithms", "The algorithms of the Cuboss method, step by step.", "Know these? The triangle cycles in the same set save the most turns."],
+      intermediate: study
+        ? ["bencisco-guide", "Bencisco Guide", "Centres first, then triples, with the sledge and the hedge.", "Then learn OLP: all pairs in one look."]
+        : ["olp", "OLP: One-Look Pairs", "Ten patterns that make all pairs of the last step in one look.", "Next is TCP: corners and triangles together."],
+      advanced: ["tcp", "TCP: Triples in One Look", "Solve corners and triangles together after the pairs.", "L2C has short algorithms for the last two centres."],
+      expert: ["l3t", "1L3T: Last Three Triples", "The whole last step in one algorithm.", "Pick a few groups in Active Cases and add more over time."]
+    }[safeLevel];
+    return {
+      puzzle: safePuzzle,
+      level: safeLevel,
+      goal: safeGoal,
+      ohHand: safeOhHand,
+      ohTableAbuse: safeOhTableAbuse,
+      mode,
+      trackId: safeGoal === "solve" ? "cuboss" : trackId,
+      solveTarget: "full",
+      starterCaseIds: null,
+      studyView: "grid",
+      twoSidedMode: false,
+      title: safeGoal === "solve" ? "FTO Timed Solves" : `FTO ${name}`,
+      summary: safeGoal === "solve" ? "Full WCA FTO scrambles and timer." : summary,
+      nextStepTip: safeGoal === "solve" ? "Press Space to start timing." : nextStepTip
+    };
+  }
+
   // 4x4 & 5x5
   const pLabel = safePuzzle === "444" ? "4x4" : "5x5";
   const paritySolveTarget = safeLevel === "intermediate" ? "parity" : "full";

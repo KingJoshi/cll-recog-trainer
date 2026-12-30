@@ -1,5 +1,6 @@
 // Pure HTML renderers & keypad metadata for PracticeView (Inspection & Recognition Drills)
 
+import { getActiveKeypadGroups } from './ftoKeypad.js';
 import { ICON_POPUP_SIM } from '../../ui/transportIcons.js';
 
 export function escapeHtmlAttr(val) {
@@ -132,8 +133,25 @@ export function getCllKeypadMeta(track) {
   return { groups, numbers, groupCasesMap };
 }
 
-export function renderKeypadForTrack(track, { currentPuzzle, guessGroup, guessCase } = {}) {
+export function renderKeypadForTrack(track, { currentPuzzle, guessGroup, guessCase, getSelectedCases } = {}) {
   if (!track) return '';
+
+  if (currentPuzzle === "fto") {
+    const groups = getActiveKeypadGroups(track, getSelectedCases?.());
+    return `
+        <p class="guess-label">Which ${escapeHtmlAttr(track.shortName)} case is it?</p>
+        <div class="fto-keypad">
+          ${groups.map(({ group, cases }) => `
+            <div class="fto-keypad-group" role="group" aria-label="${escapeHtmlAttr(group)}">
+              <span class="ortega-group-label">${escapeHtmlAttr(group)}</span>
+              <div class="fto-keypad-keys">
+                ${cases.map(({ id, label }) => `<button type="button" class="btn-recog-key ${guessCase === id ? 'active' : ''}" data-case="${id}" aria-pressed="${guessCase === id}">${escapeHtmlAttr(label)}</button>`).join('')}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+  }
 
   if (track.id === "parity") {
     const parityCases = track.cases || [];

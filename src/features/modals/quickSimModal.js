@@ -1,7 +1,7 @@
 // In-Place 3D Quick-Simulate Popup Modal
 // Lets users play, step through, and switch between multiple optimal/case solutions without leaving Solve/Practice/Study
 
-import { parseScrambleInput, cleanAlg } from '../../algParser.js';
+import { algMoveLabels, cameraFor, playerMoves, scrambleDisplayText } from '../../cube/algPresentation.js';
 import { applyColorsTo3DCube } from '../../caseVisualizer.js';
 import { escapeHtml } from '../../services/htmlUtils.js';
 import { copyTextWithButtonFeedback } from '../../services/clipboard.js';
@@ -139,6 +139,7 @@ export function createQuickSimModal({ modalManager, appStore } = {}) {
   let setupMoves = [];
   let solMoves = [];
   let combinedMoves = [];
+  let moveLabels = [];
   let activeMoveCount = 0; // 0..combinedMoves.length
   let speed = appStore?.state?.simSpeed ?? 1;
   let pendingSeek = false;
@@ -188,9 +189,9 @@ export function createQuickSimModal({ modalManager, appStore } = {}) {
           : `Ready (0 / ${solTotal} moves)`;
       } else if (moveNum > origCount) {
         const sNum = moveNum - origCount;
-        stepCounterEl.textContent = `Solution move ${sNum} of ${solTotal}: ${combinedMoves[moveNum - 1] || ""}`;
+        stepCounterEl.textContent = `Solution move ${sNum} of ${solTotal}: ${moveLabels[moveNum - 1] || combinedMoves[moveNum - 1] || ""}`;
       } else {
-        stepCounterEl.textContent = `Scramble move ${moveNum} of ${origCount}: ${combinedMoves[moveNum - 1] || ""}`;
+        stepCounterEl.textContent = `Scramble move ${moveNum} of ${origCount}: ${moveLabels[moveNum - 1] || combinedMoves[moveNum - 1] || ""}`;
       }
     }
 
@@ -340,7 +341,7 @@ export function createQuickSimModal({ modalManager, appStore } = {}) {
       html += `<div class="quick-sim-section-label">Setup / Scramble (${origCount} moves):</div>`;
       html += `<div class="quick-sim-chip-row is-setup">`;
       html += setupMoves.map((mv, idx) =>
-        `<button type="button" class="quick-sim-chip is-setup" data-idx="${idx}" title="Scramble move ${idx + 1}">${escapeHtml(mv)}</button>`
+        `<button type="button" class="quick-sim-chip is-setup" data-idx="${idx}" title="Scramble move ${idx + 1}">${escapeHtml(moveLabels[idx] || mv)}</button>`
       ).join("");
       html += `</div>`;
     }
@@ -352,7 +353,7 @@ export function createQuickSimModal({ modalManager, appStore } = {}) {
     } else {
       html += solMoves.map((mv, sIdx) => {
         const idx = origCount + sIdx;
-        return `<button type="button" class="quick-sim-chip is-solution" data-idx="${idx}" title="Jump to solution move ${sIdx + 1}: ${escapeHtml(mv)}"><span class="chip-num">${sIdx + 1}.</span>${escapeHtml(mv)}</button>`;
+        return `<button type="button" class="quick-sim-chip is-solution" data-idx="${idx}" title="Jump to solution move ${sIdx + 1}: ${escapeHtml(moveLabels[idx] || mv)}"><span class="chip-num">${sIdx + 1}.</span>${escapeHtml(moveLabels[idx] || mv)}</button>`;
       }).join("");
     }
     html += `</div>`;
@@ -392,6 +393,7 @@ export function createQuickSimModal({ modalManager, appStore } = {}) {
         indexer = null;
         applyColorsTo3DCube(el);
         attachPlayerListeners(el);
+        if (normEvent === "fto") applyCamera();
       } catch (err) {
         console.warn("QuickSim failed to mount 3D cube:", err);
         return;
@@ -406,6 +408,7 @@ export function createQuickSimModal({ modalManager, appStore } = {}) {
         displayEl.scramble = combinedStr;
         applyColorsTo3DCube(displayEl);
         indexer = null;
+        if (normEvent === "fto") applyCamera();
       } catch {}
     }
 
@@ -466,19 +469,22 @@ export function createQuickSimModal({ modalManager, appStore } = {}) {
     isPlaying = false;
     const sol = getActiveSolution();
     const baseScramble = sol?.scramble != null ? sol.scramble : (currentSolutions._sharedScramble || "");
-    const parsedSetup = parseScrambleInput(baseScramble);
-    setupMoves = parsedSetup.ok ? parsedSetup.moves : cleanAlg(baseScramble).split(/\s+/).filter(Boolean);
+    const puzzle = sol?.puzzle || currentPuzzle;
+    setupMoves = playerMoves(puzzle, baseScramble);
 
     const solStr = buildFullSolString(sol);
-    const parsedSol = parseScrambleInput(solStr);
-    solMoves = parsedSol.ok ? parsedSol.moves : cleanAlg(solStr).split(/\s+/).filter(Boolean);
+    solMoves = playerMoves(puzzle, solStr);
+    moveLabels = [
+      ...setupMoves.map(mv => scrambleDisplayText(puzzle, mv)),
+      ...algMoveLabels({ labels: sol?.moveLabels }, solMoves.map(mv => scrambleDisplayText(puzzle, mv)))
+    ];
 
     combinedMoves = [...setupMoves, ...solMoves];
     renderSwitcher();
     renderHeaderBadges(sol);
     renderTimeline();
     updateProgress(setupMoves.length, setupMoves.length === 0, combinedMoves.length === 0);
-    void mountAndApplyDisplay(sol?.puzzle || currentPuzzle, combinedMoves.join(" "), setupMoves.length);
+    void mountAndApplyDisplay(puzzle, combinedMoves.join(" "), setupMoves.length);
   }
 
   function togglePlay() {
@@ -509,6 +515,16 @@ export function createQuickSimModal({ modalManager, appStore } = {}) {
     } catch {}
   }
 
+  /** The FTO is shown in the hold that the algorithm starts in; cubes keep their usual angle. */
+  function applyCamera() {
+    try {
+      const { latitude, longitude } = cameraFor(mountedPuzzle, getActiveSolution()?.view);
+      displayEl.player.cameraLatitude = latitude;
+      displayEl.player.cameraLongitude = longitude;
+      displayEl.player.cameraDistance = 6;
+    } catch {}
+  }
+
   async function resetCamera() {
     if (!displayEl?.player) return;
     try {
@@ -519,11 +535,7 @@ export function createQuickSimModal({ modalManager, appStore } = {}) {
         p.scheduleRenderCallback?.();
       }
     } catch {}
-    try {
-      displayEl.player.cameraLatitude = 35;
-      displayEl.player.cameraLongitude = 30;
-      displayEl.player.cameraDistance = 6;
-    } catch {}
+    applyCamera();
     try {
       displayEl.player.experimentalModel?.twistySceneModel?.orbitCoordinatesRequest?.set?.("auto");
     } catch {}
@@ -543,6 +555,7 @@ export function createQuickSimModal({ modalManager, appStore } = {}) {
     setupMoves = [];
     solMoves = [];
     combinedMoves = [];
+    moveLabels = [];
     activeMoveCount = 0;
     openFullSimCb = null;
     updatePlayingUi(false);
@@ -625,10 +638,10 @@ export function createQuickSimModal({ modalManager, appStore } = {}) {
     const scr = sol.scramble != null ? sol.scramble : (currentSolutions._sharedScramble || "");
     const text = [
       (!sol.face && sol.label) ? `Case: ${sol.label}` : "",
-      scr ? `Scramble: ${scr}` : "",
+      scr ? `Scramble: ${scrambleDisplayText(sol.puzzle || currentPuzzle, scr)}` : "",
       sol.face ? `Face: ${capitalize(sol.face)}` : "",
       (sol.inspection && sol.inspection !== "none") ? `Inspection: ${sol.inspection}` : "",
-      `${sol.face ? "Solution" : "Algorithm"}: ${sol.moves || "(already solved)"}`
+      `${sol.face ? "Solution" : "Algorithm"}: ${sol.displayMoves || sol.moves || "(already solved)"}`
     ].filter(Boolean).join("\n");
     void copyTextWithButtonFeedback(text, copyBtn, "Copy Solution");
   });

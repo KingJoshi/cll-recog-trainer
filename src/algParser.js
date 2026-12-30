@@ -1,5 +1,21 @@
 // Scramble and Algorithm Parser for 2x2, 3x3, and Big Cubes (4x4, 5x5, ...)
 // Supports standard face turns, wide turns, slice turns (e.g. 2R, 3R), rotations, and layer ranges.
+// FTO algorithms take their own path: pass { puzzle: "fto" }, or they are recognised by moves that no cube has.
+
+import {
+  cleanFtoAlg,
+  countFtoMoves,
+  ftoAlgToCubing,
+  isValidFtoAlg,
+  tokenizeFtoAlg
+} from './cube/ftoEngine.js';
+
+const FTO_ONLY_TOKEN = /(?:^|[\s(])(?:2?(?:BL|BR)[wsov]?|bl|br|[URFLBD][sov]|T)(?:2'|2|')?(?=[\s)]|$)/;
+
+function usesFtoMoves(algStr, puzzle) {
+  if (puzzle) return puzzle === 'fto';
+  return FTO_ONLY_TOKEN.test(String(algStr || ''));
+}
 
 export const MOVE_TOKEN_REGEX = /^(?:(?:(\d+(?:-\d+)?)?([RUFBLD]w|[rufbld]|[RUFBLD]))|([MESxyz]))(2'|'2|3'|'3|''|2"|[23'])?$/;
 
@@ -58,8 +74,9 @@ function parseToken(token) {
  * Normalizes algorithm strings, strips unwanted characters, expands trigger repeats,
  * and cancels or combines consecutive moves on the exact same layer/face.
  */
-export function cleanAlg(algStr) {
+export function cleanAlg(algStr, { puzzle = null } = {}) {
   if (!algStr) return "";
+  if (usesFtoMoves(algStr, puzzle)) return ftoAlgToCubing(cleanFtoAlg(algStr));
   const cleaned = normalizePunctuation(algStr);
   const tokens = cleaned ? cleaned.split(/\s+/) : [];
   const result = [];
@@ -105,9 +122,21 @@ export function normalizeAlgForCompare(algStr) {
  * Validates and parses raw scramble text into an array of clean move tokens,
  * isolating leading orientation rotations for cube setup.
  */
-export function parseScrambleInput(raw) {
+export function parseScrambleInput(raw, { puzzle = null } = {}) {
   if (!raw || typeof raw !== "string") {
     return { ok: false, error: "Please enter a scramble string." };
+  }
+  if (usesFtoMoves(raw, puzzle)) {
+    const tokens = tokenizeFtoAlg(raw);
+    if (!tokens.length) return { ok: false, error: "Scramble cannot be empty." };
+    const bad = tokens.find(token => !isValidFtoAlg(token));
+    if (bad) {
+      return {
+        ok: false,
+        error: `Invalid move token "${bad}". Allowed FTO moves: U, R, F, L, D, B, BR and BL, wide (Rw), slice (Rs) and whole-puzzle (Ro, T) turns, each with an optional '.`
+      };
+    }
+    return { ok: true, orientation: "", moves: ftoAlgToCubing(raw).split(" "), error: null };
   }
   const cleaned = normalizePunctuation(raw);
   if (!cleaned) {
@@ -153,8 +182,9 @@ const Y_ROTATION_REGEX = /^y(?:2'|'2|3'|'3|''|2"|[23'])?$/;
  * - Ignores mid-algorithm y rotations
  * - Counts x / z rotations as well as all face, wide, and slice turns
  */
-export function countAlgMoves(algStr) {
+export function countAlgMoves(algStr, { puzzle = null } = {}) {
   if (!algStr || typeof algStr !== "string") return 0;
+  if (usesFtoMoves(algStr, puzzle)) return countFtoMoves(algStr);
   const cleaned = cleanAlg(algStr);
   if (!cleaned) return 0;
 

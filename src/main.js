@@ -502,6 +502,7 @@ practiceView = createLazyViewProxy({
     ]);
     return new PracticeView({
       container: document.getElementById("practiceViewContainer"),
+      getSelectedCases: () => appStore.state.selectedCases,
       onGenerateScramble: (trackId) => navCtrl.generatePracticeScramble(trackId),
       onApplyScrambleToDisplay: (scramble) => {
         appStore.state.scrambleMoves = scramble || "";
@@ -539,10 +540,10 @@ algDrillView = createLazyViewProxy({
     return new AlgDrillView({
       container: document.getElementById("algDrillContainer"),
       appStore,
-      onApplyScrambleToDisplay: (scramble) => {
+      onApplyScrambleToDisplay: (scramble, options) => {
         appStore.state.scrambleMoves = scramble || "";
         appStore.state.scramble = scramble || "";
-        cubeStage.applyScrambleToDisplay(scramble || "");
+        cubeStage.applyScrambleToDisplay(scramble || "", options);
       },
       onOpenCasePicker: () => {
         const panel = document.getElementById("settingsPanel");

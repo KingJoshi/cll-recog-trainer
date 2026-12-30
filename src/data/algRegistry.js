@@ -11,6 +11,7 @@ import { f2lCases, f2lCaseById } from './f2lData.js';
 import { collCases, collCaseById } from './collData.js';
 import { cmllCases, cmllCaseById } from './cmllData.js';
 import { wvCases, wvCaseById } from './wvData.js';
+import { FTO_TRACKS, makeFtoAlg } from './ftoData.js';
 import { parity444Cases, parity444CaseById, parity555Cases, parity555CaseById } from './parityData.js';
 
 const C222_CASE_GROUPS = ["H-Group", "P-Group", "U-Group", "T-Group", "L-Group", "S-Group", "A-Group"];
@@ -445,9 +446,8 @@ export const PUZZLES = {
     name: "Face-Turning Octahedron",
     shortName: "FTO",
     wcaEvent: "fto",
-    solveOnly: true,
-    defaultTrack: "full",
-    tracks: []
+    defaultTrack: "cuboss",
+    tracks: FTO_TRACKS
   }
 };
 
@@ -649,6 +649,17 @@ function saveCustomAlgsMap(map) {
   return clean;
 }
 
+// An FTO algorithm is stored as it was entered; the moves and the hold are read from that text.
+function readCustomAlg(puzzleId, text) {
+  if (puzzleId !== "fto") return { alg: text };
+  try {
+    const { alg, display, labels, hold, cameraLongitude, moveCount } = makeFtoAlg("custom", text);
+    return { alg, display, labels, hold, cameraLongitude, moveCount };
+  } catch {
+    return { alg: text };
+  }
+}
+
 export function getCustomAlgsForCase(puzzleId, caseId) {
   if (!caseId) return [];
   const map = loadCustomAlgsMap();
@@ -658,7 +669,7 @@ export function getCustomAlgsForCase(puzzleId, caseId) {
     .filter(item => item && typeof item.alg === "string" && item.alg.trim())
     .map(item => ({
       id: String(item.id),
-      alg: item.alg,
+      ...readCustomAlg(puzzleId, item.alg),
       startAuf: item.startAuf || "",
       trigger: item.trigger || "",
       note: item.trigger || "Custom alg",
@@ -724,8 +735,18 @@ export function getTrack(puzzleId, trackId) {
   return p.tracks.find(t => t.id === trackId) || null;
 }
 
+function formatFtoCaseId(set, rest) {
+  if (set === "cuboss") return `Cuboss ${rest.replace(/-/g, " ")}`;
+  if (rest.startsWith("2look-")) return `2-Look ${rest.slice(6).replace(/-/g, " ")}`;
+  if (set === "l2c") return `L2C ${rest.replace(/-0?/, ".")}`;
+  if (set === "olp") return `OLP ${rest.toUpperCase()}`;
+  return rest.replace("-plus", "+").replace("-minus", "\u2212").toUpperCase();
+}
+
 export function formatCaseDisplayId(id) {
   if (!id) return "";
+  const fto = /^fto-([a-z0-9]+)-(.+)$/.exec(String(id));
+  if (fto) return formatFtoCaseId(fto[1], fto[2]);
   return String(id)
     .replace(/^oll-/i, "OLL-")
     .replace(/^pll-/i, "PLL-")
@@ -745,6 +766,7 @@ export function formatCaseDisplayId(id) {
 
 export function getDistinctCaseName(caseObj) {
   if (!caseObj || !caseObj.name) return "";
+  if (String(caseObj.id).startsWith("fto-") && caseObj.name.replace("-", "\u2212") === formatCaseDisplayId(caseObj.id).replace("-", "\u2212")) return "";
   const idNorm = String(caseObj.id || "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const nameNorm = String(caseObj.name || "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const idNoZero = idNorm.replace(/([a-z])0+(\d+)/g, "$1$2");
@@ -980,6 +1002,57 @@ const SOLVE_TARGETS_BY_PUZZLE = {
       name: "Full Solve (5x5)",
       shortName: "Full Solve",
       description: "Full WCA 5x5 scrambles with wide-move tracking",
+      usesCases: false
+    }
+  ],
+  "fto": [
+    {
+      id: "timer-drill",
+      name: "⏱️ Timer & Handling Drill",
+      shortName: "⏱️ Timer Drill",
+      description: "Practice puzzle pickup & putdown splits from a solved FTO using fixed triggers",
+      usesCases: false
+    },
+    {
+      id: "cuboss",
+      name: "Cuboss Case",
+      shortName: "Cuboss",
+      description: "Timed setup scrambles for your Active Cases Cuboss selection",
+      usesCases: true
+    },
+    {
+      id: "l2c",
+      name: "L2C Case",
+      shortName: "L2C",
+      description: "Timed setup scrambles for your Active Cases last-two-centres selection",
+      usesCases: true
+    },
+    {
+      id: "olp",
+      name: "OLP Case",
+      shortName: "OLP",
+      description: "Timed setup scrambles for your Active Cases pair-formation selection",
+      usesCases: true
+    },
+    {
+      id: "tcp",
+      name: "TCP Case",
+      shortName: "TCP",
+      description: "Timed setup scrambles for your Active Cases TCP selection",
+      usesCases: true
+    },
+    {
+      id: "l3t",
+      name: "1L3T Case",
+      shortName: "1L3T",
+      description: "Timed setup scrambles for your Active Cases 1L3T selection",
+      usesCases: true
+    },
+    {
+      id: "full",
+      name: "Full Solve (FTO)",
+      shortName: "Full Solve",
+      description: "Full WCA FTO scrambles and timer",
       usesCases: false
     }
   ]

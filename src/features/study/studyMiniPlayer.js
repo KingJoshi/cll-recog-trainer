@@ -2,7 +2,7 @@
 
 import { loadScrambleDisplay } from '../../cube/scrambleDisplayLoader.js';
 import { renderCaseSvg, applyColorsTo3DCube } from '../../caseVisualizer.js';
-import { parseScrambleInput, cleanAlg } from '../../algParser.js';
+import { algMoveLabels, cameraFor, playerMoves } from '../../cube/algPresentation.js';
 import { SIM_SPEED_OPTIONS } from '../../state/appStore.js';
 import {
   ICON_PLAY,
@@ -27,6 +27,7 @@ export function createStudyMiniPlayer({
   let activeDisplay3d = null;
   let setupCount = 0;
   let algMoves = [];
+  let moveLabels = [];
   let combinedMoves = [];
   let moveCount = 0;
   let indexer = null;
@@ -51,6 +52,7 @@ export function createStudyMiniPlayer({
     mountedPuzzle = null;
     setupCount = 0;
     algMoves = [];
+    moveLabels = [];
     combinedMoves = [];
     moveCount = 0;
     if (activeDisplay3d) {
@@ -124,7 +126,7 @@ export function createStudyMiniPlayer({
         statusEl.textContent = `Ready · ${algTotal} move${algTotal === 1 ? '' : 's'}`;
       } else {
         const algStep = clamped - setupCount;
-        const mv = algMoves[algStep - 1] || '';
+        const mv = moveLabels[algStep - 1] || algMoves[algStep - 1] || '';
         statusEl.textContent = `Move ${algStep} / ${algTotal}${mv ? `: ${mv}` : ''}`;
       }
     }
@@ -333,22 +335,20 @@ export function createStudyMiniPlayer({
       const normEvent = puzzle === "333oh" ? "333" : puzzle;
       const needsZ2 = ["lbl", "cll", "ortega", "eg1", "eg2", "f2l", "oll", "pll", "coll", "cmll", "wv", "parity"].includes(trackId);
       const rawSetup = (needsZ2 && setupWithAuf && !/^z2\b/i.test(setupWithAuf) ? `z2 ${setupWithAuf}` : setupWithAuf).trim();
-      const parsedSetup = rawSetup ? parseScrambleInput(rawSetup) : { ok: false };
-      const nextSetupMoves = parsedSetup.ok ? parsedSetup.moves : (cleanAlg(rawSetup) ? cleanAlg(rawSetup).split(/\s+/).filter(Boolean) : []);
-      const cleanSolution = cleanAlg(activeAlg?.alg || "");
-      const parsedAlg = cleanSolution ? parseScrambleInput(cleanSolution) : { ok: false };
-      const nextAlgMoves = parsedAlg.ok ? parsedAlg.moves : (cleanSolution ? cleanSolution.split(/\s+/).filter(Boolean) : []);
+      const nextSetupMoves = playerMoves(puzzle, rawSetup);
+      const nextAlgMoves = playerMoves(puzzle, activeAlg?.alg || "");
       const nextCombinedMoves = [...nextSetupMoves, ...nextAlgMoves];
 
       const lGen = ++loadGen;
       setupCount = nextSetupMoves.length;
       algMoves = nextAlgMoves;
+      moveLabels = algMoveLabels(activeAlg, nextAlgMoves);
       combinedMoves = nextCombinedMoves;
       moveCount = nextSetupMoves.length;
       updateProgress(nextSetupMoves.length);
       updatePlayingUi(false);
 
-      const camLng = Number.isFinite(c?.cameraLongitude) ? c.cameraLongitude : 30;
+      const { latitude: camLat, longitude: camLng } = cameraFor(puzzle, puzzle === "fto" ? activeAlg : c);
       const canReuse = Boolean(
         activeDisplay3d &&
         wrapEl.contains(activeDisplay3d) &&
@@ -367,12 +367,12 @@ export function createStudyMiniPlayer({
           el.visualization = "3D";
           const showRefl = getShowReflection ? getShowReflection() : true;
           el.hintFacelets = showRefl ? "floating" : "none";
-          el.cameraLatitude = 35;
+          el.cameraLatitude = camLat;
           el.cameraLongitude = camLng;
           el.scramble = nextCombinedMoves.join(' ');
           if (el.player) {
             el.player.tempoScale = spd;
-            el.player.cameraLatitude = 35;
+            el.player.cameraLatitude = camLat;
             el.player.cameraLongitude = camLng;
           }
           wrapEl.appendChild(el);
@@ -385,7 +385,7 @@ export function createStudyMiniPlayer({
           el.scramble = nextCombinedMoves.join(' ');
           if (el.player) {
             el.player.tempoScale = spd;
-            el.player.cameraLatitude = 35;
+            el.player.cameraLatitude = camLat;
             el.player.cameraLongitude = camLng;
           }
         }
@@ -409,7 +409,7 @@ export function createStudyMiniPlayer({
               }
             } catch {}
             try {
-              activeDisplay3d.player.cameraLatitude = 35;
+              activeDisplay3d.player.cameraLatitude = camLat;
               activeDisplay3d.player.cameraLongitude = camLng;
               activeDisplay3d.player.cameraDistance = 6;
             } catch {}
