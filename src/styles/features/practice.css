@@ -568,6 +568,18 @@
    Practice Recognition Drill Buttons & Feedback
    -------------------------------------------------------------------------- */
 
+.fto-keypad {
+  display: grid;
+  gap: 10px;
+  max-height: 46dvh;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  padding: 3px;
+}
+.fto-keypad-group { display: grid; gap: 5px; }
+.fto-keypad-keys { display: flex; flex-wrap: wrap; gap: 6px; }
+.fto-keypad-keys .btn-recog-key { min-width: 48px; }
+
 .btn-recog-key {
     display: inline-flex;
     align-items: center;
@@ -1748,7 +1760,7 @@
   @media (max-width: 639.98px) {
     .casual-recognition .keypad-range { display: inline; color: var(--muted); }
     .casual-recognition .guess-label { display: block; line-height: 28px; }
-    .casual-recognition .numbered-cases {
+    .casual-recognition .numbered-cases, .casual-recognition .fto-keypad {
       /* Reserve the cube's 26dvh plus the header, question and action row. */
       max-height: clamp(116px, 74dvh - 390px, 234px);
       overflow-y: auto;

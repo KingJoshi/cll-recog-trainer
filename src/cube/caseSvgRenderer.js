@@ -7,6 +7,7 @@ import {
   CENTER_FACE_LETTERS,
   getKpuzzle
 } from './cubeUtils.js';
+import { renderFtoCaseSvg } from './ftoCaseSvg.js';
 import { CUBE_COLORS, FACE_COLORS, onCubeColorsChange } from './cubeColors.js';
 
 function getKp2() {
@@ -245,6 +246,8 @@ export async function renderCaseSvg(puzzleId, trackId, caseObj) {
       svg = render444ParitySvg(caseObj);
     } else if (puzzleId === "555") {
       svg = render555ParitySvg(caseObj);
+    } else if (puzzleId === "fto") {
+      svg = renderFtoCaseSvg(caseObj);
     } else {
       // 333 and 333oh
       if (trackId === "pll") {

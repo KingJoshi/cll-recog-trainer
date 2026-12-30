@@ -1,6 +1,7 @@
 import { Alg } from "cubing/alg";
 import { puzzles } from "cubing/puzzles";
 import { ORIENTATIONS_24, getKpuzzle } from "./cubeUtils.js";
+import { checkFtoAlgForCase } from "../data/ftoData.js";
 
 const U_AUFS = ["", "U", "U'", "U2"];
 const D_AUFS = ["", "D", "D'", "D2"];
@@ -250,6 +251,7 @@ function matchesTrackCompletion(pattern, tables, puzzleId, trackId, caseObj) {
  * on a KPuzzle simulation (testing standard execution and U/U'/U2 pre-AUF offsets).
  */
 export async function verifyCustomAlgForCase(puzzleId, trackId, caseObj, rawAlgStr) {
+  if (puzzleId === "fto") return verifyFtoAlg(caseObj, rawAlgStr);
   const normalizedAlg = normalizeAlgText(rawAlgStr);
   if (!normalizedAlg) {
     return {
@@ -341,6 +343,27 @@ export async function verifyCustomAlgForCase(puzzleId, trackId, caseObj, rawAlgS
     normalizedAlg,
     startAuf: "",
     reason: "This algorithm does not solve the case from any U angle."
+  };
+}
+
+// The text is kept as entered (without brackets): it can name a hold, such as {U,R}.
+function verifyFtoAlg(caseObj, rawAlgStr) {
+  const text = String(rawAlgStr || "").replace(/[’′`]/g, "'").replace(/[()[\]]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!text) return { valid: false, normalizedAlg: "", startAuf: "", reason: "Enter an algorithm (e.g. R B' R' B)." };
+  let check;
+  try {
+    check = checkFtoAlgForCase(caseObj, text);
+  } catch (err) {
+    return { valid: false, normalizedAlg: text, startAuf: "", reason: `Invalid move notation: ${err.message}` };
+  }
+  if (!check.ok) {
+    return { valid: false, normalizedAlg: text, startAuf: "", reason: "This algorithm does not solve the case, also not after a turn of the top. Letters are for a corner in front; start with {U,R} or {U,L} for an edge in front." };
+  }
+  return {
+    valid: true,
+    normalizedAlg: text,
+    startAuf: check.startAuf,
+    reason: check.startAuf ? `Checked: it solves the case after ${check.startAuf}.` : "Checked: it solves the case."
   };
 }
 

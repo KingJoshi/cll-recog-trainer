@@ -2,7 +2,8 @@
 // Manages IntersectionObserver + LRU cap so multiple interactive 3D widgets run smoothly on mobile & desktop.
 
 import { applyColorsTo3DCube } from '../../caseVisualizer.js';
-import { cleanAlg, parseScrambleInput } from '../../algParser.js';
+import { cleanAlg } from '../../algParser.js';
+import { cameraFor, placeCamera, playerMoves } from '../../cube/algPresentation.js';
 import { escapeHtml } from '../../services/htmlUtils.js';
 import {
   ICON_PLAY,
@@ -20,18 +21,9 @@ async function getScrambleDisplay() {
   return loadScrambleDisplay();
 }
 
-function parseCombinedMoves(setupStr, algStr) {
-  const cleanSetup = cleanAlg(setupStr || '');
-  const parsedSetup = cleanSetup ? parseScrambleInput(cleanSetup) : { ok: false };
-  const setupMoves = parsedSetup.ok
-    ? parsedSetup.moves
-    : (cleanSetup ? cleanSetup.split(/\s+/).filter(Boolean) : []);
-
-  const cleanSol = cleanAlg(algStr || '');
-  const parsedSol = cleanSol ? parseScrambleInput(cleanSol) : { ok: false };
-  const algMoves = parsedSol.ok
-    ? parsedSol.moves
-    : (cleanSol ? cleanSol.split(/\s+/).filter(Boolean) : []);
+function parseCombinedMoves(setupStr, algStr, puzzle) {
+  const setupMoves = playerMoves(puzzle, cleanAlg(setupStr || '', { puzzle }));
+  const algMoves = playerMoves(puzzle, cleanAlg(algStr || '', { puzzle }));
 
   return {
     setupMoves,
@@ -40,7 +32,7 @@ function parseCombinedMoves(setupStr, algStr) {
   };
 }
 
-export async function resetCubeCamera(el, puzzle = '333') {
+export async function resetCubeCamera(el, puzzle = '333', view = null) {
   if (!el?.player) return;
   try {
     const p = await el.player.experimentalCurrentThreeJSPuzzleObject?.();
@@ -50,14 +42,7 @@ export async function resetCubeCamera(el, puzzle = '333') {
       p.scheduleRenderCallback?.();
     }
   } catch {}
-  try {
-    el.player.cameraLatitude = 25;
-    el.player.cameraLongitude = 30;
-    el.player.cameraDistance = puzzle === '444' || puzzle === '555' ? 6.6 : 6;
-  } catch {}
-  try {
-    el.player.experimentalModel?.twistySceneModel?.orbitCoordinatesRequest?.set?.('auto');
-  } catch {}
+  placeCamera(el.player, puzzle, cameraFor(puzzle, view, { latitude: 25, longitude: 30 }), puzzle === '444' || puzzle === '555' ? 6.6 : 6);
 }
 
 function seekPlayerToMoveCount(el, idx, setupCount, totalCount, targetCount) {
@@ -275,7 +260,7 @@ export function createInlineCubeManager({ maxLive = 6, loadDisplay = getScramble
         }
 
         await seekEntry(entry, entry.setupCount);
-        void resetCubeCamera(el, entry.puzzle);
+        void resetCubeCamera(el, entry.puzzle, entry.view);
         return el;
       } catch {
         return null;
@@ -363,7 +348,7 @@ export function createInlineCubeManager({ maxLive = 6, loadDisplay = getScramble
     if (resetBtn) {
       resetBtn.onclick = async () => {
         const el = await ensureMounted(entry);
-        if (el) await resetCubeCamera(el, entry.puzzle);
+        if (el) await resetCubeCamera(el, entry.puzzle, entry.view);
       };
     }
   }
@@ -411,7 +396,10 @@ export function createInlineCubeManager({ maxLive = 6, loadDisplay = getScramble
       const moves = wrapEl.dataset.cubeMoves || '';
       const stickeringMask = wrapEl.dataset.cubeMask || '';
       const cardEl = wrapEl.closest('.tut-3d-card');
-      const { setupMoves, algMoves, combinedMoves } = parseCombinedMoves(setup, moves);
+      const { setupMoves, algMoves, combinedMoves } = parseCombinedMoves(setup, moves, puzzle);
+      const view = wrapEl.dataset.cubeHold
+        ? { hold: wrapEl.dataset.cubeHold, cameraLongitude: Number(wrapEl.dataset.cubeLongitude) || 0 }
+        : null;
 
       const entry = {
         id,
@@ -425,6 +413,7 @@ export function createInlineCubeManager({ maxLive = 6, loadDisplay = getScramble
         algMoves,
         combinedMoves,
         stickeringMask,
+        view,
         moveCount: setupMoves.length,
         playing: false,
         pendingSeek: false,
@@ -516,6 +505,7 @@ export function renderTutorialStepSectionsHtml(steps = [], puzzle = '222') {
     byStage.get(key).items.push({ step: st, idx });
   });
 
+  const loadingLabel = puzzle === 'fto' ? '3D FTO' : '3D Cube';
   return `
     <div class="tut-stage-groups">
       ${stageOrder.map(stKey => {
@@ -525,9 +515,10 @@ export function renderTutorialStepSectionsHtml(steps = [], puzzle = '222') {
             <h3 class="tut-stage-title">${escapeHtml(grp.label)}</h3>
             <div class="tut-steps-grid">
               ${grp.items.map(({ step, idx }) => {
-                const moveCount = step.moves ? step.moves.split(/\s+/).filter(Boolean).length : 0;
-                const algTotal = moveCount;
+                const algTotal = step.moves ? step.moves.split(/\s+/).filter(Boolean).length : 0;
+                const moveCount = step.moveCount ?? algTotal;
                 const maskAttr = step.stickeringMask ? ` data-cube-mask="${escapeHtml(step.stickeringMask)}"` : '';
+                const viewAttr = step.view ? ` data-cube-hold="${escapeHtml(step.view.hold)}" data-cube-longitude="${step.view.cameraLongitude}"` : '';
                 return `
                   <article class="guide-card tut-step-card tut-3d-card" data-tut-step-id="${escapeHtml(step.id)}">
                     <div class="tut-step-head">
@@ -540,8 +531,8 @@ export function renderTutorialStepSectionsHtml(steps = [], puzzle = '222') {
 
                     ${renderHighlightPiecePill(step.highlightPiece)}
 
-                    <div class="tut-3d-wrap tut-step-3d-wrap" data-cube-id="${escapeHtml(step.id)}" data-cube-puzzle="${escapeHtml(puzzle)}" data-cube-setup="${escapeHtml(step.setupBefore || '')}" data-cube-moves="${escapeHtml(step.moves || '')}"${maskAttr}>
-                      <span class="study-visual-loading">3D Cube</span>
+                    <div class="tut-3d-wrap tut-step-3d-wrap" data-cube-id="${escapeHtml(step.id)}" data-cube-puzzle="${escapeHtml(puzzle)}" data-cube-setup="${escapeHtml(step.setupBefore || '')}" data-cube-moves="${escapeHtml(step.moves || '')}"${maskAttr}${viewAttr}>
+                      <span class="study-visual-loading">${loadingLabel}</span>
                     </div>
 
                     <div class="tut-3d-controls" role="group" aria-label="3D animation controls for Step ${idx + 1}">
@@ -575,7 +566,7 @@ export function renderTutorialStepSectionsHtml(steps = [], puzzle = '222') {
                     <div class="tut-alg-bar">
                       <div>
                         <div class="tut-alg-label">${moveCount > 0 ? `Moves (${moveCount})` : 'No Moves Needed'}</div>
-                        <code class="tut-alg-code">${moveCount > 0 ? escapeHtml(step.moves) : 'Already aligned'}</code>
+                        <code class="tut-alg-code">${moveCount > 0 ? escapeHtml(step.displayMoves || step.moves) : 'Already aligned'}</code>
                       </div>
                       <div class="tut-alg-actions">
                         <button type="button" class="btn btn-xs tut-step-quicksim-btn" data-tut-step-idx="${idx}">${ICON_POPUP_SIM}<span>Popup</span></button>
@@ -607,9 +598,12 @@ export function bindTutorialStepSimButtons(
   const simSolutions = steps.map((st, idx) => ({
     label: `Step ${idx + 1}: ${st.title}`,
     shortLabel: `Step ${idx + 1}`,
-    face: 'white',
+    face: puzzle === 'fto' ? null : 'white',
     moves: st.moves || '',
-    moveCount: st.moves ? st.moves.split(/\s+/).filter(Boolean).length : 0,
+    displayMoves: st.displayMoves || null,
+    moveLabels: st.labels || null,
+    view: st.view || null,
+    moveCount: st.moveCount ?? (st.moves ? st.moves.split(/\s+/).filter(Boolean).length : 0),
     inspection: 'none',
     scramble: st.setupBefore || '',
     note: st.description || st.algName || ''

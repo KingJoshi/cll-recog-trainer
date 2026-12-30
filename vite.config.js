@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import pkg from './package.json'
+import { opaquePuzzleBody } from './scripts/opaque-puzzle-body.js'
 
 // Both Workers use production bundles. Only the dev branch gets the blue cube.
 const isDev = (process.env.WORKERS_CI_BRANCH ?? process.env.GITHUB_REF_NAME) === 'dev'
@@ -118,6 +119,7 @@ export default defineConfig({
         }
       }
     },
+    opaquePuzzleBody(),
     {
       name: 'legal-clean-urls',
       configureServer(server) {

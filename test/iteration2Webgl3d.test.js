@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { ensure3x3FoundationOpaque } from '../src/cube/cubeColors.js';
 import { createCubeStageController } from '../src/ui/cubeStageController.js';
 import { createInlineCubeManager } from '../src/features/study/inlineCubePlayer.js';
 
@@ -64,35 +63,6 @@ function makeFakeElement(tag = 'div') {
   };
   return node;
 }
-
-test('ensure3x3FoundationOpaque is a no-op that never mounts throwaway 3D elements on body', async () => {
-  let bodyAppends = 0;
-  let customElementLookups = 0;
-  const restore = installGlobals({
-    window: {},
-    customElements: {
-      get: () => {
-        customElementLookups += 1;
-        return null;
-      }
-    },
-    document: {
-      body: {
-        appendChild() {
-          bodyAppends += 1;
-        }
-      }
-    }
-  });
-
-  try {
-    await ensure3x3FoundationOpaque();
-    assert.strictEqual(bodyAppends, 0);
-    assert.strictEqual(customElementLookups, 0);
-  } finally {
-    restore();
-  }
-});
 
 test('cubeStageController lazy-loads ScrambleDisplay once, applies queued scramble, and reuses instance across puzzles', async () => {
   let constructed = 0;

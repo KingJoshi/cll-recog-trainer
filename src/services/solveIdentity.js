@@ -1,7 +1,8 @@
 // Shared solve identity and legacy inference policy for local storage and sync.
 const KNOWN_CASE_TARGETS = new Set([
   "cll", "pll", "oll", "f2l", "ortega", "eg1", "eg2",
-  "lbl", "coll", "cmll", "wv", "parity", "timer-drill"
+  "lbl", "coll", "cmll", "wv", "parity", "timer-drill",
+  "cuboss", "l2c", "olp", "tcp", "l3t"
 ]);
 
 export function isCaseTarget(target) {

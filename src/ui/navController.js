@@ -334,7 +334,8 @@ export function createNavController({
       ? applyTrainingBottomOrientation(s.currentSolveScramble, s.trainingBottomFaces)
       : s.currentSolveScramble;
     solvePanel?.updateSolveScrambleDisplay?.(displayScr);
-    cubeStage?.applyScrambleToDisplay?.(displayScr);
+    const ftoCase = s.currentPuzzle === "fto" ? getTrack("fto", s.currentTrackId)?.caseById?.get(s.currentCaseId) : null;
+    cubeStage?.applyScrambleToDisplay?.(displayScr, { view: ftoCase });
     cubeStage?.applyReflection?.();
     if (s.currentPuzzle === "333" || s.currentPuzzle === "333oh") {
       widgets?.updateCrossSolutions?.(s.scrambleMoves || displayScr);
@@ -552,7 +553,7 @@ export function createNavController({
 
     appStore.saveSettings();
     if (isTimerViewMode(s)) {
-      if (["cross", "face", "layer", "lbl", "pll", "oll", "f2l", "coll", "cmll", "wv", "cll", "eg1", "eg2", "parity"].includes(trackId)) {
+      if (["cross", "face", "layer", "lbl", "pll", "oll", "f2l", "coll", "cmll", "wv", "cll", "eg1", "eg2", "parity"].includes(trackId) || (s.currentPuzzle === "fto" && track.cases?.length)) {
         s.solveTarget = trackId;
       }
       if (s.currentPuzzle === "222" && (trackId === "face" || trackId === "layer")) {
@@ -705,6 +706,8 @@ export function createNavController({
     s.scrambleMoves = "";
     s.scramble = "";
     s.currentSolveScramble = "";
+    // The turns and scramble of the last puzzle do not fit this one.
+    freeMovesCtrl?.setBaseScramble?.("");
     cubeStage?.mountScrambleDisplay?.(s.currentPuzzle);
 
     renderPuzzleSelect();

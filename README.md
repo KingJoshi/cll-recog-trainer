@@ -15,6 +15,7 @@ Built with vanilla ES modules, Vite, [`cubing`](https://github.com/cubing/cubing
 | **3x3 OH** | Dedicated session & puzzle-scoped preferred algorithms for Cross, F2L, OLL, and PLL |
 | **4x4** | **OLL & PLL Parity** algorithms & wide/slice trainer |
 | **5x5** | **L2E & Lucas Parity** algorithms |
+| **FTO** (Settings → Experimental) | **Cuboss** and **Bencisco** guides, a **step-by-step walkthrough** of any scramble, and **Cuboss (12)**, **L2C (93)**, **OLP (10)**, **TCP (21)** and **1L3T (179)** algorithms |
 
 ## Modes & Key Capabilities
 
@@ -27,7 +28,7 @@ Built with vanilla ES modules, Vite, [`cubing`](https://github.com/cubing/cubing
 - **Bluetooth Smart Cube & GAN Timer**: Real-time turn tracking, Scramble Assistant with off-track undo recovery, Virtual Keyboard Cube fallback, automatic CFOP phase analysis, GAN Timer Pickup/Cube/Putdown splits, 3D Solve Replay Viewer, Diagnostics logging, and CSV export in **Stats & History**.
 - **Quick Setup** is available in an empty trainer and in Settings. Tooltips support mouse hover and keyboard focus. Check **Settings → Sync** for offline readiness before disconnecting.
 - **App updates** install automatically when you open or refresh the app and haven’t started using it. An open tab checks again when you return, reconnect, or spend 30 minutes in the app. Choose **Update now** to reload or **Later** to keep practising. Open **Settings → About** to see the running version and build ID, check for updates, or install a deferred update. Updates wait for active timers, drills, local saves and sync to finish.
-- **Settings & Offline Support** includes dark/light theme, Always White Bottom (`z2`) & AUF options, a floating side panel with a **Hidden faces** toggle for stickers on the far side of the cube, 2D diagram color customization (`Bright`, `High Contrast Neon`, `Competition Matte`, or custom HEX), and full offline PWA caching.
+- **Settings & Offline Support** includes dark/light theme, Always White Bottom (`z2`) & AUF options, a floating side panel with a **Hidden faces** toggle for stickers on the far side of the cube and **Rotate** keys for the puzzle on screen (`x y z`, or `Uo Ro Lo Fo T` for the FTO), 2D diagram color customization (`Bright`, `High Contrast Neon`, `Competition Matte`, or custom HEX), and full offline PWA caching.
 - **Optional Google Drive sync** merges solves, settings and training progress between devices. You can also export and import JSON backups offline.
 
 ## Google Drive Cloud Sync Setup

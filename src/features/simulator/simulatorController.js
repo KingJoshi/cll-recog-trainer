@@ -1,11 +1,13 @@
 // 3D Move-by-Move Algorithm & Scramble Simulator Controller
 
 import { Alg } from 'cubing/alg';
-import { getTrack, getPreferredAlg } from '../../data/algRegistry.js';
+import { PUZZLES, getTrack, getPreferredAlg } from '../../data/algRegistry.js';
 import { getEffectiveAlgsForCase } from '../../cube/algMirror.js';
 import { pblCases, pblCaseById } from '../../data/ortegaData.js';
 import { cleanAlg, normalizeAlgForCompare, parseScrambleInput } from '../../algParser.js';
 import { applyColorsTo3DCube } from '../../caseVisualizer.js';
+import { algDisplayText, scrambleDisplayText } from '../../cube/algPresentation.js';
+import { basePuzzleId, isMoveSupported } from '../../cube/puzzleMoves.js';
 import { GROUP_DISPLAY_ORDER, caseById, casesByGroup, isSimulateViewMode, isTrackEnabled } from '../../state/appStore.js';
 import { escapeHtml } from '../../services/htmlUtils.js';
 import { showToast } from '../../ui/toastService.js';
@@ -48,6 +50,7 @@ export function createSimulatorController({
   let simScrambleText = "";
   let simOriginalScramble = "";
   let simMoves = [];
+  let simMoveLabels = []; // names of simMoves for people; on FTO they follow the hold of the solution
   let simOrientation = "z2";
   let simSpeed = appStore?.state?.simSpeed ?? 1;
   let simActiveIndex = 0;
@@ -75,9 +78,28 @@ export function createSimulatorController({
     return cubeStage?.getDisplay?.() || null;
   }
 
+  const notation = () => ({ puzzle: basePuzzleId(appStore.state.currentPuzzle) });
+
+  const shownScramble = text => scrambleDisplayText(notation().puzzle, text);
+  const moveLabel = index => simMoveLabels[index] || simMoves[index] || "";
+
+  function updateMoveLabels() {
+    simMoveLabels = simMoves.map(shownScramble);
+    const labels = simExpectedCaseObj?.moveLabels;
+    const start = getSimOriginalCount();
+    if (labels && simHasSolutionAppended && labels.length === simMoves.length - start) {
+      simMoveLabels.splice(start, labels.length, ...labels);
+    }
+  }
+
+  // On FTO an algorithm has its own hold: show it as it is written and let the camera follow.
+  const solutionView = algObj => (notation().puzzle === "fto" && algObj?.hold
+    ? { moveLabels: algObj.labels || null, view: { hold: algObj.hold, cameraLongitude: algObj.cameraLongitude } }
+    : {});
+
   function getSimOriginalCount() {
     if (!simHasSolutionAppended || !simOriginalScramble) return simMoves.length;
-    const parsed = parseScrambleInput(simOriginalScramble);
+    const parsed = parseScrambleInput(simOriginalScramble, notation());
     return parsed.ok ? parsed.moves.length : simMoves.length;
   }
 
@@ -94,8 +116,8 @@ export function createSimulatorController({
     while (startIdx < moves.length && /^[xyz]/i.test(moves[startIdx])) startIdx++;
     const caseMovesOnly = moves.slice(startIdx).join(" ");
     const allMoves = moves.join(" ");
-    const normCaseMoves = normalizeAlgForCompare(caseMovesOnly);
-    const normAllMoves = normalizeAlgForCompare(allMoves);
+    const normCaseMoves = normalizeAlgForCompare(caseMovesOnly, notation());
+    const normAllMoves = normalizeAlgForCompare(allMoves, notation());
 
     const { currentPuzzle, currentTrackId } = appStore.state;
     const curTrack = getTrack(currentPuzzle, currentTrackId);
@@ -115,8 +137,9 @@ export function createSimulatorController({
         const list = caseObj.scrambles?.length ? caseObj.scrambles : [caseObj.setup || caseObj.scramble];
         for (const sc of list) {
           if (!sc) continue;
-          const normSc = normalizeAlgForCompare(sc);
+          const normSc = normalizeAlgForCompare(sc, notation());
           if (normSc === normCaseMoves || normSc === normAllMoves || sc.trim() === caseMovesOnly || sc.trim() === allMoves) {
+            if (currentPuzzle === "fto") return wrapTrackCaseForSim(tr, caseObj);
             return {
               id: caseObj.id,
               displayName: `${tr.shortName || tr.name}: ${caseObj.shortName || caseObj.name}`,
@@ -131,6 +154,8 @@ export function createSimulatorController({
         }
       }
     }
+
+    if (currentPuzzle === "fto") return null; // the cases below are of the 2x2
 
     for (const caseObj of caseById.values()) {
       const list = caseObj.scrambles?.length ? caseObj.scrambles : [caseObj.scramble];
@@ -240,10 +265,10 @@ export function createSimulatorController({
     if (simStepCounter) {
       if (hasSolution) {
         simStepCounter.textContent = currentMoveNumber > origCount
-          ? `Solution move ${currentMoveNumber - origCount} of ${solCount}: ${simMoves[activeIndex] || ""}`
-          : `Scramble move ${currentMoveNumber} of ${origCount}: ${simMoves[activeIndex] || ""}`;
+          ? `Solution move ${currentMoveNumber - origCount} of ${solCount}: ${moveLabel(activeIndex)}`
+          : `Scramble move ${currentMoveNumber} of ${origCount}: ${moveLabel(activeIndex)}`;
       } else {
-        simStepCounter.textContent = `Move ${currentMoveNumber} of ${total}: ${simMoves[activeIndex] || ""}`;
+        simStepCounter.textContent = `Move ${currentMoveNumber} of ${total}: ${moveLabel(activeIndex)}`;
       }
     }
     if (simTimelineResetBtn) simTimelineResetBtn.dataset.tooltip = hasSolution ? "Reset to Case State" : "Reset to beginning";
@@ -334,8 +359,8 @@ export function createSimulatorController({
     if (matchedIdx === null) {
       const origCount = getSimOriginalCount();
       const strippedMoves = simMoves.slice(0, origCount).filter(m => !/^[xyz]/i.test(m)).join(" ");
-      const normStripped = normalizeAlgForCompare(strippedMoves);
-      matchedIdx = scrambles.findIndex(s => s && (normalizeAlgForCompare(s) === normStripped || s.trim() === strippedMoves));
+      const normStripped = normalizeAlgForCompare(strippedMoves, notation());
+      matchedIdx = scrambles.findIndex(s => s && (normalizeAlgForCompare(s, notation()) === normStripped || s.trim() === strippedMoves));
       if (matchedIdx === -1) matchedIdx = 0;
     }
 
@@ -344,14 +369,14 @@ export function createSimulatorController({
       btn.type = "button";
       btn.className = `btn btn-small sim-preset-btn ${idx === matchedIdx ? "active" : ""}`;
       btn.textContent = `Scramble ${idx + 1}`;
-      btn.title = `Load preset scramble ${idx + 1}: ${sc}`;
+      btn.title = `Load preset scramble ${idx + 1}: ${shownScramble(sc)}`;
       btn.addEventListener("click", () => simLoadCaseWithSolution(caseObj, idx));
       simPresetButtons.appendChild(btn);
     });
 
     if (simScrambleSelect) {
       simScrambleSelect.innerHTML = scrambles.map((sc, idx) =>
-        `<option value="${idx}">Scramble ${idx + 1}: ${escapeHtml(sc)}</option>`
+        `<option value="${idx}">Scramble ${idx + 1}: ${escapeHtml(shownScramble(sc))}</option>`
       ).join("");
       simScrambleSelect.value = String(matchedIdx);
       if (simScrambleSelectWrap) simScrambleSelectWrap.hidden = false;
@@ -359,6 +384,7 @@ export function createSimulatorController({
   }
 
   function renderSimTimeline(isAppended = false) {
+    updateMoveLabels();
     if (!simMoveList) return;
     simMoveList.innerHTML = "";
     if (simMoves.length === 0) {
@@ -387,7 +413,7 @@ export function createSimulatorController({
       simMoveList.appendChild(scDiv);
     }
 
-    simMoves.forEach((move, i) => {
+    simMoveLabels.forEach((move, i) => {
       if (hasSolution && i === originalCount && solCount > 0) {
         const solDiv = document.createElement("div");
         solDiv.className = "sim-timeline-divider";
@@ -519,7 +545,7 @@ export function createSimulatorController({
   }
 
   function simLoadScramble(raw, { expectedCase = null, isAppended = false, activePresetIndex = null, startAtSolution = false, originalScramble = null } = {}) {
-    const parsed = parseScrambleInput(raw);
+    const parsed = parseScrambleInput(raw, notation());
     if (!parsed.ok) {
       if (simErrorMsg) { simErrorMsg.textContent = parsed.error; simErrorMsg.hidden = false; }
       if (simStatusBadge) { simStatusBadge.textContent = "Error"; simStatusBadge.className = "sim-badge"; }
@@ -551,6 +577,8 @@ export function createSimulatorController({
     simMoves = parsed.moves;
     simOrientation = parsed.orientation;
     simExpectedCaseObj = expectedCase || findCaseByScrambleMoves(simMoves);
+
+    cubeStage?.setView?.(simExpectedCaseObj?.view || null);
 
     if (simExpectedCaseObj) {
       if (simCaseTag) simCaseTag.textContent = `Case: ${simExpectedCaseObj.displayName || simExpectedCaseObj.id}`;
@@ -610,15 +638,15 @@ export function createSimulatorController({
     if (!caseObj) return;
     const scrambles = caseObj.scrambles?.length ? caseObj.scrambles : [caseObj.scramble];
     const chosenScramble = scrambles[presetIndex] || scrambles[0];
-    const cleanScr = cleanAlg(chosenScramble);
-    const orientation = (appStore.state.alwaysWhiteBottom && !/^z2\b/i.test(cleanScr)) ? "z2" : "";
+    const cleanScr = cleanAlg(chosenScramble, notation());
+    const orientation = (appStore.state.alwaysWhiteBottom && isMoveSupported(appStore.state.currentPuzzle, "z2") && !/^z2\b/i.test(cleanScr)) ? "z2" : "";
     const baseScramble = `${orientation ? orientation + " " : ""}${cleanScr}`.trim();
     const sol = caseObj.solutionAlg || caseObj.solution || "";
-    const cleanSol = sol ? cleanAlg(sol) : "";
+    const cleanSol = sol ? cleanAlg(sol, notation()) : "";
 
     if (cleanSol) {
       const combined = `${baseScramble} ${cleanSol}`.trim();
-      if (simScrambleInput) simScrambleInput.value = combined;
+      if (simScrambleInput) simScrambleInput.value = shownScramble(combined);
       simOriginalScramble = baseScramble;
       simHasSolutionAppended = true;
       simLoadScramble(combined, {
@@ -629,7 +657,7 @@ export function createSimulatorController({
         originalScramble: baseScramble
       });
     } else {
-      if (simScrambleInput) simScrambleInput.value = baseScramble;
+      if (simScrambleInput) simScrambleInput.value = shownScramble(baseScramble);
       simOriginalScramble = baseScramble;
       simHasSolutionAppended = false;
       simLoadScramble(baseScramble, {
@@ -715,8 +743,9 @@ export function createSimulatorController({
       shortName: caseObj.shortName,
       scrambles: scrList,
       scramble: setupWithAuf,
-      solution: chosenAlg ? (chosenAlg.note || chosenAlg.label || chosenAlg.alg) : (caseObj.alg || ""),
-      solutionAlg: chosenAlg ? (chosenAlg.alg || "") : (caseObj.alg || "")
+      solution: chosenAlg ? (chosenAlg.display || chosenAlg.note || chosenAlg.label || chosenAlg.alg) : (caseObj.alg || ""),
+      solutionAlg: chosenAlg ? (chosenAlg.alg || "") : (caseObj.alg || ""),
+      ...solutionView(chosenAlg)
     };
   }
 
@@ -738,6 +767,21 @@ export function createSimulatorController({
         });
         simCaseSelect.appendChild(g);
       }
+      return;
+    }
+
+    if (puz === "fto") {
+      PUZZLES[puz].tracks.filter(tr => tr.cases.length && isTrackEnabled(appStore.state, puz, tr.id)).forEach(tr => {
+        const g = document.createElement("optgroup");
+        g.label = tr.name;
+        tr.cases.forEach(c => {
+          const opt = document.createElement("option");
+          opt.value = `${puz}:${tr.id}:${c.id}`;
+          opt.textContent = `${c.name} (${c.group}): ${algDisplayText(c.algs[0])}`;
+          g.appendChild(opt);
+        });
+        simCaseSelect.appendChild(g);
+      });
       return;
     }
 
@@ -896,6 +940,7 @@ export function createSimulatorController({
     } else {
       const defaultAltTrack = (["f2l", "oll", "pll", "coll", "cmll", "wv", "parity", "ortega", "cll"]
         .map(tid => getTrack(s.currentPuzzle, tid))
+        .concat(s.currentPuzzle === "fto" ? PUZZLES.fto.tracks : [])
         .find(tr => tr?.cases?.length));
       if (defaultAltTrack) {
         simLoadCaseWithSolution(wrapTrackCaseForSim(defaultAltTrack, defaultAltTrack.cases[0]), 0);
@@ -922,11 +967,11 @@ export function createSimulatorController({
   }
 
   function simAppendMove(moveStr) {
-    const clean = cleanAlg(moveStr);
+    const clean = cleanAlg(moveStr, notation());
     if (!clean) return false;
     simMoves.push(clean);
     simScrambleText = simMoves.join(" ");
-    if (simScrambleInput) simScrambleInput.value = simScrambleText;
+    if (simScrambleInput) simScrambleInput.value = shownScramble(simScrambleText);
     const el = getEl();
     if (el?.player) {
       try { el.scramble = simScrambleText; el.player.controller.jumpToEnd({ flash: false }); } catch {}
@@ -953,7 +998,7 @@ export function createSimulatorController({
     const chosenAlg = algObj ? algObj.alg : (caseObj.algs?.[0]?.alg || caseObj.solutionAlg || caseObj.solution || "");
     const scr = caseObj.setup || caseObj.scramble || caseObj.scrambles?.[0] || "";
     if (scr) {
-      simLoadCaseWithSolution({ ...caseObj, scrambles: [scr], scramble: scr, solution: chosenAlg, solutionAlg: chosenAlg }, 0);
+      simLoadCaseWithSolution({ ...caseObj, scrambles: [scr], scramble: scr, solution: algDisplayText(algObj) || chosenAlg, solutionAlg: chosenAlg, ...solutionView(algObj || caseObj.algs?.[0]) }, 0);
     } else {
       if (simScrambleInput) simScrambleInput.value = chosenAlg;
       simLoadScramble(chosenAlg, { expectedCase: caseObj, startAtSolution: false });
@@ -961,7 +1006,7 @@ export function createSimulatorController({
   }
 
   function loadExternalScramble(scr) {
-    if (simScrambleInput) simScrambleInput.value = scr || "";
+    if (simScrambleInput) simScrambleInput.value = shownScramble(scr);
     return simLoadScramble(scr);
   }
 
@@ -995,7 +1040,7 @@ export function createSimulatorController({
       }
     }
     if (s.scramble) {
-      if (simScrambleInput) simScrambleInput.value = s.scramble;
+      if (simScrambleInput) simScrambleInput.value = shownScramble(s.scramble);
       simLoadScramble(s.scramble);
     }
   });
@@ -1003,7 +1048,7 @@ export function createSimulatorController({
   simCaseSelect?.addEventListener("change", () => {
     const caseId = simCaseSelect.value;
     if (!caseId) { if (simScrambleSelectWrap) simScrambleSelectWrap.hidden = true; return; }
-    if (/^(222|333|333oh|444|555):/.test(caseId)) {
+    if (/^(222|333|333oh|444|555|fto):/.test(caseId)) {
       const [puz, trackId, cId] = caseId.split(":");
       const tr = getTrack(puz, trackId);
       const c = tr?.caseById?.get(cId);
@@ -1035,12 +1080,12 @@ export function createSimulatorController({
     }
     if (simHasSolutionAppended) {
       simLoadScramble(simOriginalScramble, { expectedCase: simExpectedCaseObj });
-      if (simScrambleInput) simScrambleInput.value = simOriginalScramble;
+      if (simScrambleInput) simScrambleInput.value = shownScramble(simOriginalScramble);
     } else {
-      const solClean = cleanAlg(sol);
+      const solClean = cleanAlg(sol, notation());
       const base = simOriginalScramble || simScrambleText;
       const combined = `${base} ${solClean}`.trim();
-      if (simScrambleInput) simScrambleInput.value = combined;
+      if (simScrambleInput) simScrambleInput.value = shownScramble(combined);
       simLoadScramble(combined, { expectedCase: simExpectedCaseObj, isAppended: true, startAtSolution: true, originalScramble: base });
     }
   });
@@ -1133,7 +1178,7 @@ export function createSimulatorController({
         }
         renderSimTimeline();
         if (simStatusBadge) { simStatusBadge.textContent = "Solved"; simStatusBadge.className = "sim-badge"; }
-        if (simStepCounter) simStepCounter.textContent = "Solved cube · ready for Free Turns";
+        if (simStepCounter) simStepCounter.textContent = `Solved ${notation().puzzle === "fto" ? "puzzle" : "cube"} · ready for Free Turns`;
       }
       return false;
     }

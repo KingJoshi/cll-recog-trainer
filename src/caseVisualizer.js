@@ -8,7 +8,6 @@ export {
   applyCubeColorsToCss,
   hexToRgb,
   applyColorsToThreeJSPuzzle,
-  ensure3x3FoundationOpaque,
   applyColorsTo3DCube
 } from './cube/cubeColors.js';
 

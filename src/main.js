@@ -20,6 +20,7 @@ import { createShortcutActions } from './ui/shortcutActions.js';
 import { createAlgorithmLabels } from './features/study/algorithmLabels.js';
 import { createTooltipController } from './ui/tooltipController.js';
 import { createQuickTogglesController } from './ui/quickTogglesController.js';
+import { createRotatePanel } from './ui/rotatePanel.js';
 import { createCubeStageController } from './ui/cubeStageController.js';
 import { createFreeMovesController } from './ui/freeMovesController.js';
 import { createCasePickerController } from './ui/casePickerController.js';
@@ -411,7 +412,14 @@ quickTogglesCtrl = createQuickTogglesController({
   appStore,
   solverWidgets,
   getStatsCtrl: () => statsCtrl,
-  getTooltipCtrl: () => tooltipCtrl
+  getTooltipCtrl: () => tooltipCtrl,
+  rotatePanel: createRotatePanel({
+    appStore,
+    cubeStage,
+    freeMovesCtrl,
+    isSolving: () => timerCtrl?.getSolveState?.() === "running",
+    getTooltipCtrl: () => tooltipCtrl
+  })
 });
 
 const aboutModal = document.getElementById("aboutModal");
@@ -502,6 +510,7 @@ practiceView = createLazyViewProxy({
     ]);
     return new PracticeView({
       container: document.getElementById("practiceViewContainer"),
+      getSelectedCases: () => appStore.state.selectedCases,
       onGenerateScramble: (trackId) => navCtrl.generatePracticeScramble(trackId),
       onApplyScrambleToDisplay: (scramble) => {
         appStore.state.scrambleMoves = scramble || "";
@@ -539,10 +548,10 @@ algDrillView = createLazyViewProxy({
     return new AlgDrillView({
       container: document.getElementById("algDrillContainer"),
       appStore,
-      onApplyScrambleToDisplay: (scramble) => {
+      onApplyScrambleToDisplay: (scramble, options) => {
         appStore.state.scrambleMoves = scramble || "";
         appStore.state.scramble = scramble || "";
-        cubeStage.applyScrambleToDisplay(scramble || "");
+        cubeStage.applyScrambleToDisplay(scramble || "", options);
       },
       onOpenCasePicker: () => {
         const panel = document.getElementById("settingsPanel");
