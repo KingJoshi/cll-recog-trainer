@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import pkg from './package.json'
+import { opaquePuzzleBody } from './scripts/opaque-puzzle-body.js'
 
 // A release number can span several deployments. Stamp the running HTML
 // so a cached page still identifies its own build when an update is waiting.
@@ -93,6 +94,7 @@ export default defineConfig({
     }
   },
   plugins: [
+    opaquePuzzleBody(),
     {
       name: 'legal-clean-urls',
       configureServer(server) {

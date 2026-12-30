@@ -104,7 +104,8 @@ export function applyColorsToThreeJSPuzzle(p, colors = CUBE_COLORS) {
 
   let needsRender = false;
 
-  // 1. Force 100% black opacity on 3x3 Cube3D foundation meshes
+  // 1. Keep the 3x3 body black and opaque. The build already does this for every
+  // display (scripts/opaque-puzzle-body.js); do not rely on this step alone.
   if (p.experimentalFoundationMeshes && p.experimentalFoundationMeshes.length > 0) {
     try {
       p.experimentalSetFoundationOpacity?.(1.0);
@@ -287,11 +288,6 @@ export function applyColorsToThreeJSPuzzle(p, colors = CUBE_COLORS) {
     p.scheduleRenderCallback?.();
   }
   return needsRender;
-}
-
-export async function ensure3x3FoundationOpaque() {
-  // No-op: avoid constructing a throwaway off-screen 3D cube at boot (saves a WebGL renderer and defers Three.js loading)
-  return undefined;
 }
 
 export async function applyColorsTo3DCube(scrambleDisplayEl, colors = CUBE_COLORS) {
