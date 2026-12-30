@@ -9,6 +9,7 @@ import {
   createQuickTogglesController,
   QUICK_TOGGLES_COLLAPSED_KEY
 } from '../src/ui/quickTogglesController.js';
+import { createFreeMovesController } from '../src/ui/freeMovesController.js';
 
 function createMemoryStorage() {
   const data = new Map();
@@ -76,10 +77,12 @@ function createMockDocument() {
   const inspectionBtn = createMockElement('button', 'quickToggleInspectionBtn');
   const solutionsBtn = createMockElement('button', 'quickToggleSolutionsBtn');
   const statsBtn = createMockElement('button', 'quickToggleStatsBtn');
+  const freeTurnsBtn = createMockElement('button', 'quickToggleFreeTurnsBtn');
+  const freeMovesPanel = createMockElement('details', 'freeMovesPanel');
   const crossWidget = createMockElement('details', 'crossSolutionsWidget');
   const layerWidget = createMockElement('details', 'layerSolutionsWidget');
 
-  for (const el of [dock, collapseBtn, listEl, reflectionBtn, cubeBtn, inspectionBtn, solutionsBtn, statsBtn, crossWidget, layerWidget]) {
+  for (const el of [dock, collapseBtn, listEl, reflectionBtn, cubeBtn, inspectionBtn, solutionsBtn, statsBtn, freeTurnsBtn, freeMovesPanel, crossWidget, layerWidget]) {
     byId.set(el.id, el);
   }
 
@@ -103,15 +106,43 @@ function createMockDocument() {
 }
 
 test('the Free Face Turns toggle follows the setting and is there only with the puzzle of the main stage', () => {
-  const view = state => computeQuickTogglesViewState({ currentPuzzle: 'fto', mode: 'solve', solveShowCube: true, ...state }).freeTurns;
+  const view = (state, options) => computeQuickTogglesViewState({ currentPuzzle: 'fto', mode: 'solve', ...state }, options).freeTurns;
   assert.deepEqual([view({}).visible, view({}).active], [true, false]);
   assert.equal(view({ showFreeFaceTurns: true }).active, true);
-  assert.equal(view({ solveShowCube: false }).visible, false);
-  assert.equal(view({ mode: 'study' }).visible, false);
-  assert.equal(view({ mode: 'notation' }).visible, false);
-  assert.equal(view({ mode: 'practice', trainSubMode: 'simulate', solveShowCube: false }).visible, true);
+  assert.equal(view({}, { stageShown: false }).visible, false);
   assert.equal(view({ currentPuzzle: 'sq1' }).visible, false);
   assert.equal(view({ currentPuzzle: 'clock' }).visible, false);
+});
+
+test('the Free Face Turns keypad opens and closes with a synced setting, without saving it again', () => {
+  const originalDoc = globalThis.document;
+  globalThis.document = createMockDocument();
+  try {
+    const listeners = [];
+    let saves = 0;
+    const appStore = {
+      state: { currentPuzzle: '333', freeMovesOpen: false },
+      subscribe(fn) { listeners.push(fn); },
+      saveSettings() { saves++; }
+    };
+    const panel = createMockElement('details', 'freeMovesPanel');
+    let onToggle = null;
+    panel.addEventListener = (type, fn) => { if (type === 'toggle') onToggle = fn; };
+    createFreeMovesController({ appStore, cubeStage: null, panelEl: panel });
+    for (const open of [true, false]) {
+      appStore.state.freeMovesOpen = open;
+      listeners.forEach(fn => fn('hydrate', { source: 'sync' }));
+      onToggle();
+      assert.equal(panel.open, open);
+    }
+    assert.equal(saves, 0);
+    // The user opens it by its title bar
+    panel.open = true;
+    onToggle();
+    assert.deepEqual([appStore.state.freeMovesOpen, saves], [true, 1]);
+  } finally {
+    globalThis.document = originalDoc;
+  }
 });
 
 test('computeQuickTogglesViewState adapts cleanly across puzzles, modes, and focusMode', () => {
@@ -361,6 +392,18 @@ test('createQuickTogglesController toggles all 5 options, persists collapse stat
     assert.equal(reflBtn.classList.contains('is-active'), false);
     assert.equal(reflBtn.blurred, true);
 
+    // Free Face Turns ON: the keypad is open too, and one save holds both
+    const turnsBtn = mockDoc.getElementById('quickToggleFreeTurnsBtn');
+    assert.deepEqual([turnsBtn.hidden, turnsBtn.getAttribute('aria-pressed')], [false, 'false']);
+    turnsBtn.dispatchClick();
+    assert.equal(turnsBtn.getAttribute('aria-pressed'), 'true');
+    assert.equal(mockDoc.getElementById('freeMovesPanel').open, true);
+    const saved = JSON.parse(mem.getItem(STORAGE_KEYS.SETTINGS));
+    assert.deepEqual([saved.showFreeFaceTurns, saved.freeMovesOpen], [true, true]);
+    turnsBtn.dispatchClick();
+    assert.equal(store.state.showFreeFaceTurns, false);
+    assert.equal(turnsBtn.getAttribute('aria-pressed'), 'false');
+
     // 2. Toggle 3D Cube OFF
     cubeBtn.dispatchClick();
     assert.equal(store.state.solveShowCube, false);
@@ -457,6 +500,7 @@ test('HTML and CSS contain a header event picker, compact solve layout and float
   assert.ok(html.includes('id="quickToggleInspectionBtn"'));
   assert.ok(html.includes('id="quickToggleSolutionsBtn"'));
   assert.ok(html.includes('id="quickToggleStatsBtn"'));
+  assert.ok(html.includes('id="quickToggleFreeTurnsBtn"'));
 
   assert.match(html, /<header class="app-header">[^]*?<select id="puzzleSelect"[^]*?<\/header>/);
   assert.doesNotMatch(html, /workspace-bar|puzzle-seg|>Mirrors</);

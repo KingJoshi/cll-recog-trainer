@@ -183,10 +183,29 @@ test.describe("the turn and rotation buttons", () => {
     await page.click('.mode-btn[data-mode="study"]');
     await both(false);
     await page.click('.mode-btn[data-mode="practice"]');
-    for (const submode of ["recog", "alg-drill", "timed-drill", "simulate"]) {
-      await page.locator(`[data-train-submode="${submode}"]`).first().click();
+    const open = async name => {
+      const tab = page.locator(`.track-btn[data-train-submode="${name}"]`);
+      await tab.click();
+      await expect(tab).toHaveAttribute("aria-pressed", "true");
+    };
+    for (const name of ["alg-drill", "timed-drill", "simulate", "recog"]) {
+      await open(name);
       await both(true);
     }
+    // Without a chosen case there is no puzzle to turn, except where one is always shown.
+    await page.click("#settingsToggle");
+    await page.click("#clearAllBtn");
+    await both(false);
+    await open("simulate");
+    await both(true);
+    // The alg drill has a case of its own then, until the choice is cleared again.
+    await open("alg-drill");
+    await both(true);
+    await page.click("#addAllBtn");
+    await page.click("#clearAllBtn");
+    await both(false);
+    await page.click("#addAllBtn");
+    await both(true);
   });
 
   test("have the keys X, Y and Z, except while solving or typing", async ({ page }) => {

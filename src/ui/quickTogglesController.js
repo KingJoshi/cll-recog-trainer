@@ -10,7 +10,7 @@ export const QUICK_TOGGLES_COLLAPSED_KEY = 'cll_quick_toggles_collapsed';
 /**
  * Pure computation of visibility, active state, labels, and tooltips for the quick display controls.
  */
-export function computeQuickTogglesViewState(state = {}) {
+export function computeQuickTogglesViewState(state = {}, { stageShown = true } = {}) {
   const puzzle = state.currentPuzzle || '333';
   const isTimer = isTimerViewMode(state);
   const isSim = isSimulateViewMode(state);
@@ -71,10 +71,10 @@ export function computeQuickTogglesViewState(state = {}) {
     ariaLabel: solutionsActive ? `Hide ${solutionsLabel}` : `Show ${solutionsLabel}`
   };
 
-  // The turn and rotation buttons are under the puzzle of the main stage, so only where that is shown.
+  // The turn and rotation buttons are in the card of the main stage's puzzle, so only where that is shown.
   const freeTurnsActive = state.showFreeFaceTurns === true;
   const freeTurns = {
-    visible: (isTimer ? cubeActive && !customNoScramble : isSim || state.mode === 'practice') && getKeypadRows(puzzle).length > 0,
+    visible: stageShown && getKeypadRows(puzzle).length > 0,
     active: freeTurnsActive,
     label: 'Free Face Turns',
     tooltip: freeTurnsActive ? 'Turn and rotation buttons: Shown (click to hide)' : 'Turn and rotation buttons: Hidden (click to show)',
@@ -129,6 +129,8 @@ export function createQuickTogglesController({
   const solutionsBtn = typeof document !== 'undefined' ? document.getElementById('quickToggleSolutionsBtn') : null;
   const statsBtn = typeof document !== 'undefined' ? document.getElementById('quickToggleStatsBtn') : null;
   const freeTurnsBtn = typeof document !== 'undefined' ? document.getElementById('quickToggleFreeTurnsBtn') : null;
+
+  const stageCard = typeof document !== 'undefined' ? document.querySelector('.cube-card') : null;
 
   const compact = globalThis.matchMedia?.('(max-width: 900px)');
   let desktopCollapsed = false;
@@ -192,7 +194,7 @@ export function createQuickTogglesController({
   }
 
   function render() {
-    const view = computeQuickTogglesViewState(appStore?.state || {});
+    const view = computeQuickTogglesViewState(appStore?.state || {}, { stageShown: !stageCard?.hidden });
     if (dock) {
       dock.hidden = view.dockHidden;
     }
@@ -313,9 +315,10 @@ export function createQuickTogglesController({
 
   function onFreeTurnsClick(e) {
     const next = appStore.state.showFreeFaceTurns !== true;
+    // Open it too: the toggle is for the buttons, not for a closed bar. Saved with the setting.
+    if (next) appStore.state.freeMovesOpen = true;
     appStore.setWidgetVisibility?.('showFreeFaceTurns', next);
     if (next) {
-      // Open it too: the toggle is for the buttons, not for a closed bar.
       const panel = document.getElementById('freeMovesPanel');
       if (panel) {
         panel.open = true;
@@ -354,7 +357,12 @@ export function createQuickTogglesController({
     }
   });
 
+  // The page, the case picker and the cube toggle each show and hide the puzzle.
+  const stageObserver = stageCard && typeof MutationObserver !== 'undefined' ? new MutationObserver(render) : null;
+  stageObserver?.observe(stageCard, { attributes: true, attributeFilter: ['hidden'] });
+
   function destroy() {
+    stageObserver?.disconnect();
     compact?.removeEventListener?.('change', onViewportChange);
     dock?.ownerDocument?.removeEventListener('pointerdown', onOutsideInteraction);
     dock?.ownerDocument?.removeEventListener('focusin', onOutsideInteraction);
